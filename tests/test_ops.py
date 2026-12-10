@@ -415,6 +415,7 @@ class GabaritUnraid(unittest.TestCase):
                 "/opt/fivem/server-data/resources/[sol]/gf_lobby/data",
                 "/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs",
                 "/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom",
+                "/opt/fivem/server-data/resources/carspack",
                 "/opt/fivem/txData",
             },
         )
@@ -473,6 +474,99 @@ class GabaritUnraid(unittest.TestCase):
                 self.assertIn(nom, configs)
                 self.assertEqual(configs[nom].get("Required"), "false")
         self.assertEqual(configs["DISCORD_REQUIRED"].text, "true")
+
+    def test_voitures_du_pack_en_lecture_seule(self) -> None:
+        # docker-compose.prod.yml monte le pack hors Git (ADR 0009) en lecture
+        # seule ; facultatif, le serveur démarre sans lui.
+        pack = self.configs()["/opt/fivem/server-data/resources/carspack"]
+        self.assertEqual(pack.get("Type"), "Path")
+        self.assertEqual(pack.get("Mode"), "ro")
+        self.assertEqual(pack.get("Required"), "false")
+        self.assertEqual(pack.text, "/mnt/user/appdata/sol/carspack")
+
+    def test_garde_fous_alignes_sur_compose(self) -> None:
+        # Mêmes limites que le service fxserver de docker-compose.yml : une
+        # production Unraid ne doit pas tourner moins protégée que Compose.
+        compose = lire(RACINE / "docker-compose.yml")
+        service = compose.split("\n  fxserver:\n", 1)[1].split("\n  mariadb:\n", 1)[0]
+        memoire = re.search(r"mem_limit: \$\{FXSERVER_MEMORY_LIMIT:-(\w+)\}", service)
+        processus = re.search(r"pids_limit: (\d+)", service)
+        souple = re.search(r"soft: (\d+)", service)
+        dur = re.search(r"hard: (\d+)", service)
+        tmp = re.search(r'"/tmp:(size=\w+)"', service)
+        sante = re.search(r'"(http://127\.0\.0\.1:30120/[^"]+)"', service)
+        for trouve in (memoire, processus, souple, dur, tmp, sante):
+            self.assertIsNotNone(trouve, "service fxserver de docker-compose.yml illisible")
+        options = self.racine().findtext("ExtraParams") or ""
+        attendues = (
+            "--restart=unless-stopped",
+            "--init",
+            "--hostname fxserver",
+            f"--memory={memoire[1]}",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            f"--pids-limit={processus[1]}",
+            f"--ulimit nofile={souple[1]}:{dur[1]}",
+            f"--tmpfs=/tmp:{tmp[1]}",
+            "--stop-timeout=30",
+            sante[1],
+        )
+        for option in attendues:
+            with self.subTest(option=option):
+                self.assertIn(option, options)
+
+
+class IdentiteGabaritsUnraid(unittest.TestCase):
+    """Nom, logo et adresse des gabarits suivent le serveur renommé SOL."""
+
+    DOSSIER = RACINE / "deploy" / "unraid"
+    BRUT = "https://raw.githubusercontent.com/quentingimenez/SOL/main/"
+    GABARITS = ("SOL-FXServer.xml", "SOL-DiscordBot.xml")
+
+    def racine(self, nom: str) -> ET.Element:
+        return ET.parse(self.DOSSIER / nom).getroot()
+
+    def test_icone_publiee_et_carree(self) -> None:
+        for nom in self.GABARITS:
+            with self.subTest(gabarit=nom):
+                icone = self.racine(nom).findtext("Icon") or ""
+                self.assertTrue(icone.startswith(self.BRUT), "icône hors du dépôt")
+                fichier = RACINE / icone[len(self.BRUT):]
+                self.assertTrue(fichier.is_file(), f"icône absente du dépôt : {fichier}")
+                entete = fichier.read_bytes()[:24]
+                self.assertEqual(entete[:8], b"\x89PNG\r\n\x1a\n", "l'icône doit être un PNG")
+                largeur = int.from_bytes(entete[16:20], "big")
+                hauteur = int.from_bytes(entete[20:24], "big")
+                self.assertEqual(largeur, hauteur, "Unraid affiche les icônes au carré")
+                self.assertGreaterEqual(largeur, 128)
+
+    def test_adresse_du_gabarit(self) -> None:
+        for nom in self.GABARITS:
+            with self.subTest(gabarit=nom):
+                self.assertEqual(
+                    self.racine(nom).findtext("TemplateURL"),
+                    f"{self.BRUT}deploy/unraid/{nom}",
+                )
+
+    def test_nom_du_serveur_par_defaut(self) -> None:
+        # Même nom par défaut que docker/entrypoint.sh et le bot.
+        entrypoint = lire(RACINE / "docker" / "entrypoint.sh")
+        attendu = re.search(r'SERVER_NAME:-([^}"]+)\}', entrypoint)
+        self.assertIsNotNone(attendu)
+        for nom in self.GABARITS:
+            with self.subTest(gabarit=nom):
+                config = next(
+                    c for c in self.racine(nom).findall("Config")
+                    if c.get("Target") == "SERVER_NAME"
+                )
+                self.assertEqual(config.get("Default"), attendu[1])
+                self.assertEqual(config.text, attendu[1])
+
+    def test_aucun_ancien_nom(self) -> None:
+        for nom in self.GABARITS:
+            with self.subTest(gabarit=nom):
+                texte = (self.DOSSIER / nom).read_text(encoding="utf-8").lower()
+                self.assertNotIn("gunfight", texte)
 
 
 class GabaritBotDiscord(unittest.TestCase):

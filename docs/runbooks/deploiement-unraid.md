@@ -105,7 +105,7 @@ les crochets dans `resources/[sol]/...` exigent des guillemets doubles.
    ls -l /mnt/user/appdata/sol/characters/
 
    # Photos des menus et véhicules : dossiers vides, remplis au démarrage
-   # depuis l'image (GF_SEED_DATA=true), puis par /thumbs.
+   # depuis l'image (GF_SEED_DATA=true), puis à l'arrivée d'un admin au lobby.
    mkdir -p /mnt/user/appdata/sol/thumbs /mnt/user/appdata/sol/vehicles
    chown -R 10001:10001 /mnt/user/appdata/sol/thumbs /mnt/user/appdata/sol/vehicles
    ```
@@ -182,6 +182,43 @@ digest `@sha256:...` relevé avec `docker buildx imagetools inspect`, comme dans
 [`mise-a-jour.md`](mise-a-jour.md). Le digest exige un renouvellement explicite à
 chaque mise à jour, mais il rend le déploiement reproductible.
 
+## Mettre à jour le gabarit d'un conteneur installé
+
+Le dépôt fait évoluer les gabarits `deploy/unraid/SOL-FXServer.xml` et
+`deploy/unraid/SOL-DiscordBot.xml` (icône, garde-fous, chemins, textes). Un
+conteneur déjà installé ne les suit pas tout seul : Unraid garde ses réglages
+dans `/boot/config/plugins/dockerMan/templates-user/my-SOL-FXServer.xml`, **avec
+les valeurs secrètes** (licence, mot de passe de la base, jeton du bot). Ne
+remplace jamais ce fichier par celui du dépôt : ces valeurs seraient perdues.
+Reporte les changements dans l'UI :
+
+1. Onglet **Docker**, clic sur `SOL-FXServer`, **Edit**, puis bascule
+   **Basic View** → **Advanced View** (en haut à droite).
+2. **Icon URL** :
+   `https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/sol-icon.png`.
+3. **Extra Parameters** : remplace la valeur par le contenu de la balise
+   `<ExtraParams>` du gabarit du dépôt (mêmes garde-fous que
+   `docker-compose.yml` : mémoire, capacités retirées, nombre de processus,
+   descripteurs, `/tmp` en mémoire, contrôle de santé).
+4. Compare les chemins et variables au gabarit : ajoute ce qui manque
+   (**Add another Path, Port, Variable, Label or Device**), sans toucher aux
+   valeurs secrètes. Le chemin des voitures du pack se règle comme dit dans
+   [Voitures du pack](#voitures-du-pack).
+5. `SERVER_NAME` reste libre ; le dépôt propose `SOL PVP` par défaut. Le nom
+   affiché dans la liste publique se règle sur `portal.cfx.re`.
+6. **Apply** : Unraid recrée le conteneur avec la même image. Fais-le hors
+   match, puis lance les contrôles de la section [Vérification](#vérification).
+
+Pour `SOL-DiscordBot`, seule l'**Icon URL** change (même adresse).
+
+Une nouvelle installation n'a rien à reporter : elle part du gabarit du dépôt,
+puis **Add Container** > **Template** : `SOL-FXServer`.
+
+```bash
+wget -O /boot/config/plugins/dockerMan/templates-user/my-SOL-FXServer.xml \
+  https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/SOL-FXServer.xml
+```
+
 ## Vérification
 
 La vérification porte sur trois points : le montage, la convar et le rendu en
@@ -196,10 +233,15 @@ docker logs SOL-FXServer 2>&1 | grep -E 'Build|Started resource gf_'
 - la première commande affiche `set gf_build_sha "<sha>"`, sans `dev` ni valeur
   ancienne ;
 - le `docker inspect` ne contient aucun montage dont la cible est exactement
-  `/opt/fivem/server-data` ; il contient exactement les trois cibles
+  `/opt/fivem/server-data` ; il contient les cibles
   `/opt/fivem/server-data/resources/[sol]/gf_maps/data`,
-  `/opt/fivem/server-data/resources/[sol]/gf_lobby/data` et
-  `/opt/fivem/txData` ;
+  `/opt/fivem/server-data/resources/[sol]/gf_lobby/data`,
+  `/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs`,
+  `/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom` et
+  `/opt/fivem/txData`, plus `/opt/fivem/server-data/resources/carspack` en
+  lecture seule si les voitures du pack sont installées ;
+- `docker inspect SOL-FXServer --format '{{.State.Health.Status}}'` vaut
+  `healthy` deux minutes après le démarrage (avec `TXADMIN=false`) ;
 - les tables `gf_stats_players` et `gf_schema_version` existent dans la base
   `sol` (commandes du paragraphe Prérequis) ;
 - si un ancien `characters.json` existait, les logs affichent une fois

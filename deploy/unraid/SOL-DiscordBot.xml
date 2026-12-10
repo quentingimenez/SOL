@@ -13,7 +13,8 @@
   <Overview>Bot Discord du serveur SOL PVP : message de bienvenue, tickets avec transcript en MP, giveaways, /tempmute, /clear et reglement valide par la coche. Il n ecoute sur aucun port et n a pas besoin de la base. Les identifiants du serveur Discord SOLPVP (salons, roles) sont pre-remplis ; seul le jeton du bot est a saisir, donne en prive par le proprietaire du serveur Discord, jamais dans le depot. Le dossier discordbot garde les numeros de tickets et les giveaways en cours ; il doit appartenir a l uid 1000 (chown -R 1000:1000). Un seul bot par jeton : couper toute autre copie avant de demarrer celle-ci.</Overview>
   <Category>Tools:</Category>
   <WebUI/>
-  <TemplateURL/>
+  <TemplateURL>https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/SOL-DiscordBot.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/sol-icon.png</Icon>
   <ExtraParams>--restart=unless-stopped --read-only --tmpfs=/tmp:size=16m --cap-drop=ALL --security-opt=no-new-privileges:true --memory=256m --pids-limit=128</ExtraParams>
   <PostArgs/>
   <CPUset/>
@@ -33,5 +34,5 @@
   <Config Name="DISCORD_INVITE" Target="DISCORD_INVITE" Default="" Mode="" Description="Invitation https://discord.gg/... du serveur" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="FIVEM_CONNECT_URL" Target="FIVEM_CONNECT_URL" Default="" Mode="" Description="Lien cfx.re/join/... du bouton Rejoindre le serveur de la bienvenue" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="DISCORD_COLOR" Target="DISCORD_COLOR" Default="#3DFF57" Mode="" Description="Couleur des messages du bot (vert trefle par defaut)" Type="Variable" Display="advanced" Required="false" Mask="false">#3DFF57</Config>
-  <Config Name="SERVER_NAME" Target="SERVER_NAME" Default="SOL PVP FR" Mode="" Description="Nom du serveur cite dans les messages du bot" Type="Variable" Display="advanced" Required="false" Mask="false">SOL PVP FR</Config>
+  <Config Name="SERVER_NAME" Target="SERVER_NAME" Default="SOL PVP" Mode="" Description="Nom du serveur cite dans les messages du bot" Type="Variable" Display="advanced" Required="false" Mask="false">SOL PVP</Config>
 </Container>
