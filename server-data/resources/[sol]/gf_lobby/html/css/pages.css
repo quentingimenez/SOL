@@ -1,22 +1,83 @@
 @font-face {font-family:Sol; src:url(../fonts/sol-display-800-italic.woff2)}
 @font-face {font-family:Body; src:url(../fonts/saira-condensed-500.woff2)}
 @font-face {font-family:Mono; src:url(../fonts/jetbrains-mono-700.woff2)}
-.hub-backdrop {--g:#60fc69; --l:#ffffff1a; --d:#a4b2ad; --gold:#ffcf65; --p:3.7vw; --bar:8.6vh}
+.hub-backdrop {--g:#60fc69; --l:#ffffff1a; --d:#a4b2ad; --gold:#ffcf65; --p:3.7vw; --bar:var(--lobby-bar)}
 .hub-backdrop {margin:0; background:radial-gradient(ellipse at 86% 0%,#15372c88,transparent 46%),linear-gradient(130deg,#10161a,#090e11 68%); color:#f4f7f5; font:1.28vw Body; overflow:hidden}
 .hub-backdrop:before {content:''; position:fixed; inset:0; pointer-events:none; background:linear-gradient(90deg,#ffffff06 1px,transparent 1px),linear-gradient(#ffffff06 1px,transparent 1px); background-size:4.5vw 4.5vw; mask-image:linear-gradient(180deg,black,transparent 90%)}
 
 body[data-hub] #lobby-chrome > :not(#topbar):not(.hub-backdrop) {display:none!important}
-#topbar {grid-template-columns:auto minmax(0,1fr) auto auto auto; gap:1vw; padding:0 3.7vw; height:8.6vh}
-body[data-hub] #topbar {z-index:45; background:#080d10; border-bottom:1px solid #ffffff25; pointer-events:auto}
-#topbar .brand-text,body[data-hub] #build-badge,body[data-hub] #topbar-status,#topbar:after {display:none}
-#topbar .brand-mark {width:5.2vw; height:6.7vh}
+/* Le profil et l'escouade commencent à 88 px même sur les écrans hauts. */
+#lobby-chrome { --lobby-bar:clamp(54px,6.6vh,72px); }
+#topbar {
+  grid-template-columns:auto minmax(0,1fr) auto auto auto;
+  gap:clamp(8px,.85vw,18px);
+  padding:0 clamp(16px,2.4vw,60px);
+  height:var(--lobby-bar);
+  background:linear-gradient(110deg,#090f12 10%,#101a1c 60%,#090f12);
+  border-bottom:1px solid #ffffff20;
+  box-shadow:0 6px 18px #0003;
+}
+body[data-hub] #topbar {z-index:45; pointer-events:auto}
+#topbar .brand-text,#topbar:after {display:none}
+#topbar .brand-mark {width:clamp(54px,4.6vw,82px); height:calc(var(--lobby-bar) - 12px)}
 #topbar .brand-mark .sol-logo {width:100%; height:100%; object-fit:contain}
-#topbar #main-nav {display:flex; align-items:stretch; justify-content:flex-start; clip-path:none; padding:0; border:0; gap:.22vw; height:100%; overflow:visible}
-#topbar #main-nav .cust-tab {height:100%; min-height:0; padding:0 .8vw; font:1.23vw Sol; letter-spacing:.03em; white-space:nowrap; position:relative; background:none; box-shadow:none; border:0; color:#bdc8ca; clip-path:none}
+#topbar .brand {gap:.6vw}
+#topbar .lobby-volume-range {width:clamp(40px,3.8vw,72px)}
+/* Dimensionner les six libellés selon l'espace laissé par les soldes et le statut. */
+#topbar #main-nav {
+  container-type:inline-size;
+  justify-self:stretch;
+  display:flex;
+  align-items:stretch;
+  justify-content:center;
+  height:100%;
+  gap:0;
+  padding:0;
+  border:0;
+  clip-path:none;
+  background:none;
+}
+#topbar #main-nav .cust-tab {
+  position:relative;
+  height:100%;
+  min-height:0;
+  padding:0 .55vw;
+  font:min(1vw,18px) Sol;
+  padding:0 min(1.48cqw,20px);
+  font:min(2.42cqw,20px) Sol;
+  letter-spacing:.025em;
+  white-space:nowrap;
+  color:#b9c5c6;
+  background:none;
+  border:0;
+  box-shadow:none;
+  clip-path:none;
+  outline-offset:-4px;
+  transition:color .16s,background-color .16s;
+}
 #topbar #main-nav .cust-tab:before {display:none}
-#topbar #main-nav .cust-tab:hover {color:white; background:#ffffff0b}
-#topbar #main-nav .cust-tab[aria-current] {color:#60fc69; background:linear-gradient(transparent,#62ff6818); box-shadow:inset 0 -3px #60fc69}
-#topbar #main-nav .cust-tab[aria-current]:after {content:''; position:absolute; bottom:2px; left:45%; border:5px solid transparent; border-bottom-color:#60fc69}
+#topbar #main-nav .cust-tab:hover {color:white; background-color:#ffffff09}
+#topbar #main-nav .cust-tab[aria-current] {
+  color:#70ff84;
+  background:linear-gradient(transparent 8%,#62ff6817);
+}
+#topbar #main-nav .cust-tab[aria-current]:after {
+  content:'';
+  position:absolute;
+  bottom:0;
+  left:12%;
+  right:12%;
+  height:3px;
+  border-radius:3px 3px 0 0;
+  background:#60fc69;
+  box-shadow:0 -3px 12px #60fc6955;
+}
+@media (max-width:1750px) {
+  #topbar #build-badge {display:none}
+}
+@media (max-width:1600px) {
+  #topbar :is(.status-label,.online-chip span) {display:none}
+}
 .hub-backdrop {position:fixed; inset:0; pointer-events:auto; z-index:40; padding-top:var(--bar); font-size:min(1.28vw,2.4vh)}
 .hub-panel {height:100%; position:relative; padding:0 var(--p); display:flex; flex-direction:column}
 .hub-head,.hub-tools,.hub-foot,.hub-panel .actions,.crate-price {display:flex; align-items:center}
@@ -97,7 +158,7 @@ body[data-hub] #topbar {z-index:45; background:#080d10; border-bottom:1px solid 
 .line th {text-align:inherit}
 .line.labels {padding-right:1.6vw}
 .line.me td {color:var(--g)}
-body[data-hub=crates] .hub-body {display:flex; flex-direction:column; margin-right:0; padding:0; scrollbar-gutter:auto}
+body[data-hub=crates] .hub-body {display:flex; flex-direction:column; margin-right:0; padding:0; overflow:clip; scrollbar-gutter:auto}
 .crate-armes {--c:#ff6756}
 .crate-voitures {--c:#3ce7dc}
 .crate-price,.crate-open {display:inline-flex; align-items:center; justify-content:center; gap:.6vw}
@@ -137,7 +198,8 @@ body[data-hub=crates] .hub-body {display:flex; flex-direction:column; margin-rig
 @keyframes reveal {from {transform:translateY(3vh) scale(.93); opacity:0}60% {box-shadow:inset 0 0 4vw var(--c)}to {opacity:1; transform:none}}
 .unlock {height:38vh; width:48vw; object-fit:contain; animation:unlock 1.3s both}
 @keyframes unlock {0% {opacity:0; transform:scale(.7)}25% {opacity:1; transform:scale(1.02)}60% {transform:translateX(-.35vw)}65%,75%,85% {transform:translateX(.35vw)}70%,80% {transform:translateX(-.35vw)}100% {filter:brightness(6) drop-shadow(0 0 3vw white); transform:scale(1.14); opacity:0}}
-.multi {display:grid; grid-template-columns:repeat(5,1fr); gap:1vw; width:100%; margin:6vh 0}
+/* Laisser de la place au zoom final de 14 % des caisses extérieures. */
+.multi {display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1vw; width:96%; margin:6vh 0}
 .multi .unlock {height:20vh; width:100%; animation-delay:calc(var(--ix)*.095s); filter:drop-shadow(0 1vw 1vw #0008)}
 @media(min-aspect-ratio:2/1) {.rewards {gap:2vh}
 .prize img {height:14vh; padding:.65vw}
@@ -183,7 +245,6 @@ body[data-hub=boutique] .hub-tools {flex:1; margin:0; justify-content:space-betw
   .hub-panel .hub-photo {height:9vh}
 }
 @media (max-width:1500px) {
-  #topbar #build-badge {display:none}
   #topbar .hub-topicons {gap:.4vw}
   #topbar :is(.trefle-pill,.coin-pill,.hub-topicon) {font-size:12px; padding:.3vw; height:34px}
 }
@@ -200,7 +261,6 @@ body[data-hub=boutique] .hub-tools {flex:1; margin:0; justify-content:space-betw
   #topbar {padding:0 2vw}
   #topbar .brand {gap:.4vw}
   #topbar .lobby-volume-range {width:4vw}
-  #topbar #main-nav .cust-tab {padding:0 .68vw}
 }
 @media (min-aspect-ratio:5/2) {
   .hub-panel .rewards h2 {font-size:8vh}
