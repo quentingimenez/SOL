@@ -28,13 +28,13 @@
 						<HitBoat>DONTCARE</HitBoat>
 						<HitPlane>DONTCARE</HitPlane>
 					</Explosion>
-					<FireType>DELAYED_HIT</FireType>
-					<WheelSlot>WHEEL_SNIPER</WheelSlot>
-					<Group>GROUP_SNIPER</Group>
-					<AmmoInfo ref="AMMO_SNIPER"/>
-					<AimingInfo ref="RIFLE_HI_BASE_STRAFE"/>
-					<ClipSize value="10"/>
-					<AccuracySpread value="5.000000"/>
+					<FireType>INSTANT_HIT</FireType>
+					<WheelSlot>WHEEL_PISTOL</WheelSlot>
+					<Group>GROUP_PISTOL</Group>
+					<AmmoInfo ref="AMMO_PISTOL"/>
+					<AimingInfo ref="PISTOL_2H_BASE_STRAFE"/>
+					<ClipSize value="1"/>
+					<AccuracySpread value="0.350000"/>
 					<AccurateModeAccuracyModifier value="0.500000"/>
 					<RunAndGunAccuracyModifier value="2.000000"/>
 					<RunAndGunAccuracyMaxModifier value="0.500000"/>
@@ -49,7 +49,7 @@
 					<MinHeadShotDistancePlayer value="5.000000"/>
 					<MaxHeadShotDistancePlayer value="300.000000"/>
 					<HeadShotDamageModifierPlayer value="18.000000"/>
-					<Damage value="101.000000"/>
+					<Damage value="210.000000"/>
 					<DamageTime value="0.000000"/>
 					<DamageTimeInVehicle value="0.000000"/>
 					<DamageTimeInVehicleHeadShot value="0.000000"/>
@@ -87,9 +87,9 @@
 					<ReloadTimeMP value="-1.000000"/>
 					<ReloadTimeSP value="-1.000000"/>
 					<VehicleReloadTime value="2.500000"/>
-					<AnimReloadRate value="1.000000"/>
+					<AnimReloadRate value="0.850000"/>
 					<BulletsPerAnimLoop value="1"/>
-					<TimeBetweenShots value="1.567000"/>
+					<TimeBetweenShots value="1.150000"/>
 					<TimeLeftBetweenShotsWhereShouldFireIsCached value="-1.000000"/>
 					<SpinUpTime value="0.000000"/>
 					<SpinTime value="0.000000"/>
@@ -146,19 +146,19 @@
 					<NetworkPedDamageModifier value="1.000000"/>
 					<NetworkHeadShotPlayerDamageModifier value="1.000000"/>
 					<LockOnRange value="50.000000"/>
-					<WeaponRange value="1500.000000"/>
+					<WeaponRange value="450.000000"/>
 					<BulletDirectionOffsetInDegrees value="0.000000"/>
 					<AiSoundRange value="-1.000000"/>
 					<AiPotentialBlastEventRange value="-1.000000"/>
-					<DamageFallOffRangeMin value="1500.000000"/>
-					<DamageFallOffRangeMax value="1500.000000"/>
-					<DamageFallOffModifier value="0.300000"/>
+					<DamageFallOffRangeMin value="400.000000"/>
+					<DamageFallOffRangeMax value="450.000000"/>
+					<DamageFallOffModifier value="1.000000"/>
 					<VehicleWeaponHash/>
-					<DefaultCameraHash>SNIPER_LOW_ZOOM_AIM_CAMERA</DefaultCameraHash>
-					<CoverCameraHash>MELEE_AIM_IN_COVER_CAMERA</CoverCameraHash>
-					<CoverReadyToFireCameraHash>SNIPER_LOW_ZOOM_AIM_CAMERA</CoverReadyToFireCameraHash>
+					<DefaultCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_CAMERA</DefaultCameraHash>
+					<CoverCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_IN_COVER_CAMERA</CoverCameraHash>
+					<CoverReadyToFireCameraHash/>
 					<RunAndGunCameraHash>DEFAULT_THIRD_PERSON_PED_RUN_AND_GUN_CAMERA</RunAndGunCameraHash>
-					<CinematicShootingCameraHash/>
+					<CinematicShootingCameraHash>DEFAULT_THIRD_PERSON_PED_CINEMATIC_SHOOTING_CAMERA</CinematicShootingCameraHash>
 					<AlternativeOrScopedCameraHash/>
 					<RunAndGunAlternativeOrScopedCameraHash/>
 					<CinematicShootingAlternativeOrScopedCameraHash/>
@@ -205,8 +205,8 @@
 					<ReticuleMinSizeStanding value="0.600000"/>
 					<ReticuleMinSizeCrouched value="0.500000"/>
 					<ReticuleScale value="0.050000"/>
-					<ReticuleStyleHash>WEAPONTYPE_RIFLE</ReticuleStyleHash>
-					<FirstPersonReticuleStyleHash>SNIPER_LARGE</FirstPersonReticuleStyleHash>
+					<ReticuleStyleHash>WEAPON_PISTOL</ReticuleStyleHash>
+					<FirstPersonReticuleStyleHash/>
 					<PickupHash>PICKUP_WEAPON_SNIPERRIFLE</PickupHash>
 					<MPPickupHash>PICKUP_AMMO_BULLET_MP</MPPickupHash>
 					<HumanNameHash>WEAPON_BONEPER</HumanNameHash>
@@ -255,7 +255,7 @@
 					</AttachPoints>
 					<GunFeedBone/>
 					<TargetSequenceGroup/>
-					<WeaponFlags>CarriedInHand FirstPersonScope Gun CanFreeAim TwoHanded AnimReload AnimCrouchFire UsableOnFoot UsableInCover HasLowCoverReloads HasLowCoverSwaps UseFPSAimIK UseFPSSecondaryMotion UseFPSAnimatedRecoil DisableFPSAimForScope</WeaponFlags>
+					<WeaponFlags>CarriedInHand Gun CanFreeAim TwoHanded AnimReload AnimCrouchFire UsableOnFoot UsableInCover HasLowCoverReloads HasLowCoverSwaps UseFPSAimIK UseFPSSecondaryMotion UseFPSAnimatedRecoil</WeaponFlags>
 					<TintSpecValues ref="TINT_DEFAULT"/>
 					<FiringPatternAliases ref="NULL"/>
 					<ReloadUpperBodyFixupExpressionData ref="default"/>

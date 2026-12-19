@@ -345,7 +345,7 @@ end)
 -- =============================================================================
 --  3. gf_pass:pass : état complet du pass, sans aucune notification
 -- =============================================================================
-cas('pass : état complet d\'Alice (95 XP, free n1 prise), 60 récompenses, ordre et photos', function()
+cas('pass : état complet d\'Alice (95 XP, free n1 prise), 58 récompenses, ordre et photos', function()
     local sb = serveur()
     local saison = saisonDe(sb)
     sb.verdicts[1] = { xp = 95, premium = 0 }
@@ -371,10 +371,11 @@ cas('pass : état complet d\'Alice (95 XP, free n1 prise), 60 récompenses, ordr
         T.equal(d.premium, false, 'pass : premium non acquis (TINYINT converti)')
         T.equal(d.prix, 5000, 'pass : prix premium de la config')
         T.equal(d.etat.niveau, 1, 'pass : palier 1 atteint avec 95 xp')
-        T.equal(#d.rewards, 60, 'pass : 60 récompenses')
+        T.equal(#d.rewards, 58, 'pass : 58 récompenses')
 
         local ordre = true
-        for i, r in ipairs(d.rewards) do
+        for index, r in ipairs(d.rewards) do
+            local i = index + (index >= 15 and 1 or 0) + (index >= 25 and 1 or 0)
             if r.niveau ~= math.floor((i - 1) / 2) + 1
                 or r.piste ~= ((i % 2 == 1) and 'free' or 'premium') then
                 ordre = false
@@ -398,7 +399,7 @@ cas('pass : état complet d\'Alice (95 XP, free n1 prise), 60 récompenses, ordr
             { n2free.niveau, n2free.piste, n2free.recuperable, n2free.pris },
             { 2, 'free', false, false },
             'pass : palier 2 non atteint avec 95 xp')
-        local dernier = d.rewards[60]
+        local dernier = d.rewards[58]
         T.deepEqual({ dernier.niveau, dernier.piste }, { 30, 'premium' }, 'pass : dernière récompense = n30 premium')
     end
     T.equal(#sb.prints, 0, 'pass : aucune notification ni journal au succès')

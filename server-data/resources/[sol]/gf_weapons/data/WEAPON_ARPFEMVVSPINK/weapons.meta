@@ -107,9 +107,9 @@
 					<ReloadTimeMP value="-1.000000"/>
 					<ReloadTimeSP value="-1.000000"/>
 					<VehicleReloadTime value="1.000000"/>
-					<AnimReloadRate value="1.200000"/>
+					<AnimReloadRate value="1.035000"/>
 					<BulletsPerAnimLoop value="1"/>
-					<TimeBetweenShots value="0.135000"/>
+					<TimeBetweenShots value="0.108000"/>
 					<TimeLeftBetweenShotsWhereShouldFireIsCached value="-1.000000"/>
 					<SpinUpTime value="0.000000"/>
 					<SpinTime value="0.000000"/>
@@ -171,15 +171,15 @@
 					<RumbleIntensityFps value="1.000000"/>
 					<NetworkPlayerDamageModifier value="1.000000"/>
 					<NetworkPedDamageModifier value="1.000000"/>
-					<NetworkHeadShotPlayerDamageModifier value="1.700000"/>
+					<NetworkHeadShotPlayerDamageModifier value="1.500000"/>
 					<LockOnRange value="65.000000"/>
-					<WeaponRange value="190.000000"/>
+					<WeaponRange value="305.000000"/>
 					<BulletDirectionOffsetInDegrees value="0.000000"/>
 					<AiSoundRange value="-1.000000"/>
 					<AiPotentialBlastEventRange value="-1.000000"/>
-					<DamageFallOffRangeMin value="47.500000"/>
-					<DamageFallOffRangeMax value="120.000000"/>
-					<DamageFallOffModifier value="0.300000"/>
+					<DamageFallOffRangeMin value="77.000000"/>
+					<DamageFallOffRangeMax value="305.000000"/>
+					<DamageFallOffModifier value="0.580000"/>
 					<VehicleWeaponHash/>
 					<DefaultCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_CAMERA</DefaultCameraHash>
 					<CoverCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_IN_COVER_CAMERA</CoverCameraHash>

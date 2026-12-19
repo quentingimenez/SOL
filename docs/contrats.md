@@ -630,7 +630,6 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - OffrirTrefles
 - Exports consommés
   - gf_admin:LogAction
-  - gf_core:GetStarterWeapons
   - gf_core:GetWeaponCatalog
   - gf_core:Notify
   - gf_core:Peut

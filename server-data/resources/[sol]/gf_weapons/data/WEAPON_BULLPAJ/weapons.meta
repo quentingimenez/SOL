@@ -72,7 +72,7 @@
           <MinHeadShotDistancePlayer value="5.000000" />
           <MaxHeadShotDistancePlayer value="40.000000" />
           <HeadShotDamageModifierPlayer value="18.000000" />
-          <Damage value="32.000000" />
+          <Damage value="35.000000" />
           <DamageTime value="0.000000" />
           <DamageTimeInVehicle value="0.000000" />
           <DamageTimeInVehicleHeadShot value="0.000000" />
@@ -130,9 +130,9 @@
           <ReloadTimeMP value="-1.000000" />
           <ReloadTimeSP value="-1.000000" />
           <VehicleReloadTime value="1.000000" />
-          <AnimReloadRate value="1.000000" />
+          <AnimReloadRate value="1.070000" />
           <BulletsPerAnimLoop value="1" />
-          <TimeBetweenShots value="0.120000" />
+          <TimeBetweenShots value="0.121000" />
           <TimeLeftBetweenShotsWhereShouldFireIsCached value="-1.000000" />
           <SpinUpTime value="0.000000" />
           <SpinTime value="0.000000" />
@@ -194,15 +194,15 @@
           <RumbleIntensityFps value="1.000000" />
           <NetworkPlayerDamageModifier value="1.000000" />
           <NetworkPedDamageModifier value="1.000000" />
-          <NetworkHeadShotPlayerDamageModifier value="1.700000" />
+          <NetworkHeadShotPlayerDamageModifier value="1.500000" />
           <LockOnRange value="65.000000" />
-          <WeaponRange value="120.000000" />
+          <WeaponRange value="350.000000" />
           <BulletDirectionOffsetInDegrees value="0.000000" />
           <AiSoundRange value="-1.000000" />
           <AiPotentialBlastEventRange value="-1.000000" />
-          <DamageFallOffRangeMin value="47.500000" />
-          <DamageFallOffRangeMax value="120.000000" />
-          <DamageFallOffModifier value="0.300000" />
+          <DamageFallOffRangeMin value="89.000000" />
+          <DamageFallOffRangeMax value="350.000000" />
+          <DamageFallOffModifier value="0.580000" />
           <VehicleWeaponHash />
           <DefaultCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_CAMERA</DefaultCameraHash>
           <CoverCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_IN_COVER_CAMERA</CoverCameraHash>

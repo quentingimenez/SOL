@@ -10,7 +10,6 @@
   ],
   "consomme": [
     "gf_admin:LogAction",
-    "gf_core:GetStarterWeapons",
     "gf_core:GetWeaponCatalog",
     "gf_core:Notify",
     "gf_core:Peut",

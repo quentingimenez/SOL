@@ -32,9 +32,9 @@
           <WheelSlot>WHEEL_SHOTGUN</WheelSlot>
           <Group>GROUP_SHOTGUN</Group>
           <AmmoInfo ref="AMMO_SHOTGUN" />
-          <AimingInfo ref="RIFLE_LO_DBSHOT_STRAFE" />
+          <AimingInfo ref="PISTOL_2H_BASE_STRAFE" />
           <ClipSize value="1" />
-          <AccuracySpread value="2.500000" />
+          <AccuracySpread value="0.350000" />
           <AccurateModeAccuracyModifier value="0.500000" />
           <RunAndGunAccuracyModifier value="2.000000" />
           <RunAndGunAccuracyMinOverride value="-1.000000" />
@@ -49,7 +49,7 @@
           <MinHeadShotDistancePlayer value="5.000000" />
           <MaxHeadShotDistancePlayer value="40.000000" />
           <HeadShotDamageModifierPlayer value="1.000000" />
-          <Damage value="500.000000" />
+          <Damage value="210.000000" />
           <DamageTime value="0.000000" />
           <DamageTimeInVehicle value="0.000000" />
           <DamageTimeInVehicleHeadShot value="0.000000" />
@@ -94,13 +94,13 @@
           <DropForwardVelocity value="0.000000" />
           <Speed value="2000.000000" />
           <BulletsInBatch value="1" />
-          <BatchSpread value="0.110000" />
+          <BatchSpread value="0.000000" />
           <ReloadTimeMP value="-1.000000" />
           <ReloadTimeSP value="-1.000000" />
           <VehicleReloadTime value="1.500000" />
-          <AnimReloadRate value="1.000000" />
+          <AnimReloadRate value="0.850000" />
           <BulletsPerAnimLoop value="1" />
-          <TimeBetweenShots value="0.100000" />
+          <TimeBetweenShots value="1.150000" />
           <TimeLeftBetweenShotsWhereShouldFireIsCached value="-1.000000" />
           <SpinUpTime value="0.000000" />
           <SpinTime value="0.000000" />
@@ -165,28 +165,28 @@
           <NetworkPedDamageModifier value="1.000000" />
           <NetworkHeadShotPlayerDamageModifier value="1.000000" />
           <LockOnRange value="30.000000" />
-          <WeaponRange value="30.000000" />
+          <WeaponRange value="450.000000" />
           <BulletDirectionOffsetInDegrees value="0.000000" />
           <AiSoundRange value="-1.000000" />
           <AiPotentialBlastEventRange value="-1.000000" />
-          <DamageFallOffRangeMin value="5.000000" />
-          <DamageFallOffRangeMax value="30.000000" />
+          <DamageFallOffRangeMin value="400.000000" />
+          <DamageFallOffRangeMax value="450.000000" />
           <DamageFallOffModifier value="1.000000" />
           <VehicleWeaponHash />
-          <DefaultCameraHash>SHOTGUN_AIM_CAMERA</DefaultCameraHash>
+          <DefaultCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_CAMERA</DefaultCameraHash>
           <AimCameraHash />
           <FireCameraHash />
-          <CoverCameraHash>SHOTGUN_AIM_IN_COVER_CAMERA</CoverCameraHash>
-          <CoverReadyToFireCameraHash />
-          <RunAndGunCameraHash>SHOTGUN_RUN_AND_GUN_CAMERA</RunAndGunCameraHash>
-          <CinematicShootingCameraHash>SHOTGUN_CINEMATIC_SHOOTING_CAMERA</CinematicShootingCameraHash>
+          <CoverCameraHash>DEFAULT_THIRD_PERSON_PED_AIM_IN_COVER_CAMERA</CoverCameraHash>
+          <CoverReadyToFireCameraHash/>
+          <RunAndGunCameraHash>DEFAULT_THIRD_PERSON_PED_RUN_AND_GUN_CAMERA</RunAndGunCameraHash>
+          <CinematicShootingCameraHash>DEFAULT_THIRD_PERSON_PED_CINEMATIC_SHOOTING_CAMERA</CinematicShootingCameraHash>
           <AlternativeOrScopedCameraHash />
           <RunAndGunAlternativeOrScopedCameraHash />
           <CinematicShootingAlternativeOrScopedCameraHash />
           <CameraFov value="45.000000" />
           <FirstPersonAimFovMin value="42.000000" />
           <FirstPersonAimFovMax value="47.000000" />
-          <FirstPersonScopeFov value="30.000000" />
+          <FirstPersonScopeFov value="45.000000" />
           <FirstPersonScopeAttachmentFov value="0.000000" />
           <FirstPersonDrivebyIKOffset x="0.000000" y="0.000000" z="0.000000" />
           <FirstPersonRNGOffset x="0.000000" y="0.000000" z="0.000000" />
@@ -247,8 +247,8 @@
           <ReticuleMinSizeStanding value="1.000000" />
           <ReticuleMinSizeCrouched value="1.000000" />
           <ReticuleScale value="0.000000" />
-          <ReticuleStyleHash>WEAPONTYPE_SHOTGUN</ReticuleStyleHash>
-          <FirstPersonReticuleStyleHash />
+          <ReticuleStyleHash>WEAPON_PISTOL</ReticuleStyleHash>
+          <FirstPersonReticuleStyleHash/>
           <PickupHash>PICKUP_WEAPON_DBSHOTGUN</PickupHash>
           <MPPickupHash>PICKUP_AMMO_BULLET_MP</MPPickupHash>
           <HumanNameHash>WEAPON_dbcarrot</HumanNameHash>

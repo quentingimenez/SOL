@@ -3,6 +3,14 @@
 --  Noms affichés des armes ajoutées et de leurs accessoires
 --  (data/<ARME>/names.json, écrit par scripts/ajouter_arme.py).
 -- =============================================================================
+-- Le Perfo reste natif. Adapter son impact au build chargé sur le client.
+local ap = joaat('WEAPON_APPISTOL')
+local base = GetWeaponDamage(ap, 0)
+if base > 0 then SetWeaponDamageModifier(ap, 30.0 / base) end
+AddEventHandler('onClientResourceStop', function(resource)
+    if resource == GetCurrentResourceName() then SetWeaponDamageModifier(ap, 1.0) end
+end)
+
 local RES = GetCurrentResourceName()
 local index = LoadResourceFile(RES, 'data/index.json')
 local ok, weapons = pcall(json.decode, index or '')

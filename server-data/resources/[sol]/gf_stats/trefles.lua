@@ -164,8 +164,7 @@ end)
 local function contenu(caisse)
     if caisse.type == 'arme' then
         local okC, liste = pcall(function() return exports.gf_core:GetWeaponCatalog() end)
-        local okD, depart = pcall(function() return exports.gf_core:GetStarterWeapons() end)
-        return GFEconomie.contenuArmes(okC and liste or {}, okD and depart or {})
+        return GFEconomie.contenuArmes(okC and liste or {})
     end
     if GetResourceState('gf_vehicles') ~= 'started' then return {} end
     local ok, vehicules = pcall(function() return exports.gf_vehicles:GetVehicles() end)
@@ -180,7 +179,7 @@ RegisterNetEvent('gf_stats:crates', function()
         local items = {}
         for _, item in ipairs(contenu(caisse)) do
             items[#items + 1] = { id = item.id, name = item.name, label = item.label, kind = item.kind,
-                rarity = item.rarete }
+                rarity = item.rarete, weight = item.poids }
         end
         caisses[#caisses + 1] = { id = caisse.id, kind = caisse.type, label = caisse.label, price = caisse.prix,
             description = caisse.description, items = items, soon = #items == 0 }

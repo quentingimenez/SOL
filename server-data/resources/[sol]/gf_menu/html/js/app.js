@@ -115,7 +115,6 @@
     addText(panel, 'Cette section arrive dans une prochaine mise à jour.');
     return panel;
   }
-
   function weaponPanel(kind, data, photos) {
     var admin = kind === 'armory';
     var panel = basePanel(admin ? 'ADMINISTRATION' : 'ÉQUIPEMENT', admin ? 'ARMES' : 'CASIER');
@@ -135,6 +134,7 @@
       }
       card.appendChild(el('strong', 'weapon-name', weapon.label));
       card.appendChild(el('span', 'weapon-category', weapon.category));
+    if (window.SolCard) window.SolCard(card, weapon);
       var actions = el('div', 'weapon-actions');
       if (admin) {
         var give = el('button', 'btn', weapon.owned ? 'OBTENUE' : '+ AJOUTER');

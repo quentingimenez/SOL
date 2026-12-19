@@ -770,7 +770,7 @@ do
         weapons = { { name = 'WEAPON_JAK12', ammo = 10 }, { name = 'WEAPON_PISTOL', ammo = 10 } } }
     h.sb.provided.Spawn(TIREUR, chargement)
     h.tirer({ netId(ENNEMI), netId(ALLIE) }, { weaponType = jak12, weaponDamage = 0 })
-    mixte(h, { ENNEMI }, { { victime = ALLIE, raison = 'equipe' } }, 'fusil à pompe, weaponDamage 0', 128)
+    mixte(h, { ENNEMI }, { { victime = ALLIE, raison = 'equipe' } }, 'fusil à pompe, weaponDamage 0', 52)
 
     h = nouveau()
     h.sb.provided.Spawn(TIREUR, chargement)
