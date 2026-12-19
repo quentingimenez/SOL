@@ -57,7 +57,7 @@ Config.Video = {
     -- son visionnage (MaxWatchMs). Réglage conservé, à retirer avec une PR dédiée.
     EndMarginMs = 3000,
     -- Visionnage de la victime : la killcam reste ouverte tant qu'elle la regarde, au plus
-    -- MaxWatchMs après le premier message (Échap, Passer ou fin de clip ferment plus tôt).
+    -- MaxWatchMs après le premier message (Échap, Passer ou la sélection suivante ferment plus tôt).
     MaxWatchMs = 30000,
     -- Conservation en RAM, pour les admins uniquement.
     KeepMs = 10 * 60 * 1000,        -- dix minutes, puis effacement

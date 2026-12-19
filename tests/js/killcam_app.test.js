@@ -228,12 +228,22 @@ test('play victime : lance le lecteur avec le segment, bandeau et bouton Passer'
   assert.deepEqual(Array.from(lecteur.octets), OCTETS);
 });
 
-test('fin de lecture victime : killcamEnded une seule fois, puis fermeture', () => {
+test('fin de lecture victime : dernière image, relecture puis Échap', async () => {
   const page = ouvrirPage();
   page.envoyer(PLAY_VICTIME);
-  page.lecteurs[0].deps.onFin();
-  page.lecteurs[0].deps.onFin();
-  assert.deepEqual(endpoints(page), ['killcamReady', 'killcamEnded']);
+  await attendre();
+  const lecteur = page.lecteurs[0];
+  lecteur.lu = false;
+  lecteur.etat = () => ({ tempsMs: 3000, dureeMs: 3000, enLecture: lecteur.lu, vitesse: 1, image: 89, images: 90 });
+  lecteur.deps.onFin();
+  assert.deepEqual(endpoints(page), ['killcamReady']);
+  assert.equal(cachee(page.elements.replay), false);
+  assert.equal(lecteur.detruit, false);
+  assert.equal(page.elements.lecture.textContent, 'Revoir');
+  page.touche(' ');
+  assert.equal(lecteur.lu, true);
+  page.touche('Escape');
+  assert.deepEqual(endpoints(page), ['killcamReady', 'killcamSkip']);
   assert.equal(cachee(page.elements.replay), true);
 });
 
@@ -343,11 +353,12 @@ test('pending apres une lecture terminee : nouvel ecran d attente', () => {
   const page = ouvrirPage();
   page.envoyer(PLAY_VICTIME);
   page.lecteurs[0].deps.onFin();
+  page.touche('Escape');
   page.envoyer({ action: 'pending', id: 't-10', killerName: 'Beta' });
   assert.equal(cachee(page.elements.replay), false);
   assert.equal(cachee(page.elements.attente), false);
   assert.equal(page.elements.tueur.textContent, 'Beta');
-  assert.deepEqual(endpoints(page), ['killcamReady', 'killcamEnded']);
+  assert.deepEqual(endpoints(page), ['killcamReady', 'killcamSkip']);
 });
 
 test('attente : texte « Chargement de la killcam… » et animation CSS sobre, figee si reduite', () => {

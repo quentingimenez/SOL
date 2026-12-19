@@ -17,7 +17,7 @@
   } catch (e) { /* NUI indisponible : on garde le nom par defaut. */ }
 
   var doc = typeof global.document !== 'undefined' ? global.document : null;
-  /* Victime : garde-fou si la fin n arrive jamais. Le Lua ferme a 30 s de visionnage
+  /* Victime : garde-fou en cas de blocage du client. Le Lua ferme a 30 s de visionnage
      (MaxWatchMs) ; 31 s ici, pour qu une pause ou un retour arriere ne ferme jamais avant. */
   var GARDE_VICTIME_MS = 31000;
 
@@ -204,8 +204,7 @@
   }
 
   function surFinLecture() {
-    if (modeLecture === 'victime') terminerVictime('killcamEnded');
-    else rafraichirCommandes();   /* admin : reste sur la derniere image */
+    rafraichirCommandes();   /* Le lecteur garde la dernière image et peut repartir du début. */
   }
 
   /* --- Bandeau et commandes ---------------------------------------------- */
@@ -245,7 +244,8 @@
         global.GFKillcamLecteur.formaterTemps(etat.dureeMs);
     }
     if (!glissement) afficherPosition(etat.tempsMs, etat.dureeMs);
-    if (boutonLecture) boutonLecture.textContent = etat.enLecture ? 'Pause' : 'Lecture';
+    var fin = etat.images > 0 && etat.image === etat.images - 1;
+    if (boutonLecture) boutonLecture.textContent = etat.enLecture ? 'Pause' : (fin ? 'Revoir' : 'Lecture');
     Array.prototype.forEach.call(boutonsVitesse, function (bouton) {
       var valeur = parseFloat(bouton.getAttribute('data-vitesse'));
       bouton.classList.toggle('actif', valeur === etat.vitesse);
@@ -389,7 +389,7 @@
     }
 
     if (!admin) {
-      /* Garde-fou victime : si la fin n arrive jamais, la page rend la main. */
+      /* Garde-fou victime : limite de sécurité indépendante de la durée du clip. */
       minuterieGarde = global.setTimeout(function () {
         minuterieGarde = null;
         terminerVictime('killcamEnded');
