@@ -35,6 +35,7 @@ server_script 'server_apparition.lua'
 -- Départ en combat (SEC-21, ADR 0019) : règle pure, avant server.lua.
 server_script 'depart_combat.lua'
 server_script 'server.lua'
+client_script 'obstacle_client.lua'
 client_scripts { 'crash_marker.lua', 'ecrasement.lua', 'vehicule_mode.lua', 'chute.lua', 'client.lua' }
 
 dependencies {

@@ -211,6 +211,16 @@ verifier('signalable : intervalle 0 autorise chaque appel', function()
 end)
 
 -- ---------------------------------------------------------------- oublier
+verifier('signalable : reprise après retour de l’horloge serveur', function()
+    local etat = {}
+    vrai(GardeEtat.signalable(etat, 7, 'rapport', 2147483600, 60000), 'premier rapport')
+    egal(false, GardeEtat.signalable(etat, 7, 'rapport', 2147483610, 60000), 'rapport groupé')
+    local ok, ignores = GardeEtat.signalable(etat, 7, 'rapport', -2147483640, 60000)
+    vrai(ok, 'reprise immédiate')
+    egal(1, ignores, 'cumul conservé')
+    egal(false, GardeEtat.signalable(etat, 7, 'rapport', -2147483630, 60000), 'nouvelle limite active')
+end)
+
 verifier('oublier : efface toutes les clés et compteurs du joueur', function()
     local etat = {}
     vrai(GardeEtat.signalable(etat, 1, 'gf_team', 1000, 5000), 'joueur 1 gf_team')

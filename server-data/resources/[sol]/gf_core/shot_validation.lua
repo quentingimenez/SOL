@@ -111,15 +111,21 @@ local function enJournal(regles, motif)
     return type(regles.actions) == 'table' and regles.actions[motif] == 'journal'
 end
 
+-- Portée de mêlée adaptée de Warden (ADR 0023), limitée aux poings dans SOL.
+local POINGS = ShotValidation.joaat('WEAPON_UNARMED')
+local PORTEE_POINGS = 10.0
+
 --- Distance entre le tireur et UNE victime : un même tir peut en toucher plusieurs.
 --- `regles` = { distanceMax = mètres (nil = non contrôlée), actions }.
 --- Retourne (refus, signal) : ('distance', nil), (nil, 'journal-distance') ou (nil, nil).
 --- @param distance number|nil mètres ; inconnue ou invalide : pas de refus
 --- @param regles table
 --- @return string|nil, string|nil
-function ShotValidation.verifierDistance(distance, regles)
+function ShotValidation.verifierDistance(distance, regles, arme)
     if not estNombreFini(regles.distanceMax) or not estNombreFini(distance) then return nil, nil end
-    if distance <= regles.distanceMax then return nil, nil end
+    local maximum = regles.distanceMax
+    if ShotValidation.normaliserHash(arme) == POINGS then maximum = math.min(maximum, PORTEE_POINGS) end
+    if distance <= maximum then return nil, nil end
     if enJournal(regles, 'distance') then return nil, 'journal-distance' end
     return 'distance', nil
 end

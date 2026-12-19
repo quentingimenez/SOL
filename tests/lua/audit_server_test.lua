@@ -67,7 +67,7 @@ local function ouvrir(presents)
                 return j and not j.sansPed and 1000 + src or 0
             end),
             GetEntityHealth = compter('GetEntityHealth', function(ped) return joueurDuPed(ped).sante or 200 end),
-            GetPedArmour = compter('GetPedArmour', function() return 0 end),
+            GetPedArmour = compter('GetPedArmour', function(ped) return joueurDuPed(ped).armure or 0 end),
             IsEntityDead = compter('IsEntityDead', function(ped)
                 return (joueurDuPed(ped).sante or 200) <= 0
             end),
@@ -416,6 +416,131 @@ do
     s.joueurs[7].sante = 200
     s.tic(1)
     T.equal(#s.anomalies, 0, 'vie remise après une mort : pas une anomalie')
+end
+
+local function duel()
+    return ouvrir().rejoindre(1).rejoindre(2).rejoindre(3).rejoindre(4)
+end
+
+local function toucher(s, n, unique)
+    for i = 1, n do
+        s.sb:advance(150)
+        s.emettre('gf:hit', { sender = 2, victim = unique or ({ 1, 3, 4 })[(i-1)%3+1],
+            accepted = true, component = 20, weapon = 453432689 })
+    end
+end
+
+do
+    local s = duel()
+    toucher(s, 7, 1)
+    toucher(s, 1, 3)
+    toucher(s, 1, 4)
+    T.equal(#s.anomalies, 1, 'fenêtre glissante avec troisième cible à la neuvième touche')
+end
+
+do
+    local s = duel()
+    toucher(s, 7)
+    local coup = { sender = 2, victim = 3, accepted = true, component = 20, weapon = 453432689 }
+    s.emettre('gf:hit', coup)
+    T.equal(#s.anomalies, 0, 'plombs simultanés ignorés')
+    s.sb:advance(150)
+    coup.accepted = false
+    s.emettre('gf:hit', coup)
+    T.equal(#s.anomalies, 0, 'touche refusée ignorée')
+    coup.accepted, coup.component = true, 10
+    s.emettre('gf:hit', coup)
+    toucher(s, 1)
+    T.equal(#s.anomalies, 0, 'le corps interrompt la série')
+end
+
+do
+    local s = duel()
+    toucher(s, 12, 1)
+    T.equal(#s.anomalies, 0, 'une cible répétée ne suffit pas')
+    s.emettre('gf:modeLeft', 2).rejoindre(2)
+    toucher(s, 7)
+    T.equal(#s.anomalies, 0, 'série incomplète')
+    s.sb:advance(21000)
+    toucher(s, 7)
+    T.equal(#s.anomalies, 0, 'série expirée')
+    toucher(s, 1)
+    T.equal((s.anomalies[1] or {}).type, 'serie-tete', 'série sur trois cibles')
+    toucher(s, 8)
+    T.equal(#s.anomalies, 1, 'limite des signalements')
+    T.equal(#s.interdits, 0, 'aucune sanction')
+end
+
+do
+    local s = duel()
+    s.emettre('gf_audit:obstacle', 3).emettre('gf:playerKilled', 1, 2)
+    T.equal(#s.anomalies, 0, 'tueur contesté ignoré')
+    s.emettre('gf:spawned', 1)
+    s.sb:advance(3000)
+    s.emettre('gf_audit:obstacle', 2)
+    T.equal(#s.anomalies, 0, 'rapport client seul ignoré')
+    s.emettre('gf:playerKilled', 1, 2)
+    T.equal((s.anomalies[1] or {}).type, 'obstacle-signale', 'victime et tueur confirmés')
+    T.equal((s.anomalies[1] or {}).src, 2, 'attribution du serveur')
+    s.sb:advance(61000)
+    s.emettre('gf:playerKilled', 1, 2).emettre('gf_audit:obstacle', 2)
+    T.equal(#s.anomalies, 2, 'ordre réseau inversé')
+    T.equal(#s.interdits, 0, 'aucune sanction')
+end
+
+for _, raison in ipairs({ 'départ', 'hors délai', 'déconnexion', 'réapparition', 'désactivé' }) do
+    local s = duel()
+    s.emettre('gf_audit:obstacle', 2)
+    if raison == 'hors délai' then s.sb:advance(2100) end
+    if raison == 'déconnexion' then s.quitter(2).rejoindre(2) end
+    if raison == 'réapparition' then s.emettre('gf:spawned', 1) end
+    if raison == 'désactivé' then s.config.enabled = false end
+    s.emettre('gf:playerKilled', 1, 2, 0, 'attack', raison == 'départ')
+    T.equal(#s.anomalies, 0, 'obstacle ignoré : ' .. raison)
+end
+
+do
+    local s = ouvrir().rejoindre(7).tic(2)
+    s.joueurs[7].z = 200
+    s.tic()
+    T.equal((s.anomalies[1] or {}).type, 'montee-impossible', 'forte montée sans déplacement horizontal')
+    s.joueurs[7].z = 400
+    s.tic()
+    T.equal(#s.anomalies, 1, 'montées répétées regroupées')
+    T.equal(#s.interdits, 0, 'montée sans sanction')
+end
+
+do
+    local s = ouvrir().rejoindre(7).emettre('gf:spawned', 7, 100)
+    s.joueurs[7].sante, s.joueurs[7].armure = 300, 150
+    s.tic(2)
+    T.equal(#s.anomalies, 0, 'grâce à l’apparition')
+    s.tic(15)
+    T.equal((s.anomalies[1] or {}).type, 'vie-hors-limite', 'vie excessive stable')
+    T.equal((s.anomalies[2] or {}).type, 'armure-hors-limite', 'armure excessive stable')
+    T.equal(#s.anomalies, 2, 'une ligne par motif pendant la minute')
+    s.quitter(7).rejoindre(7)
+    s.joueurs[7].armure = 150
+    s.tic(6)
+    T.equal(#s.anomalies, 3, 'identifiant réutilisé sans hériter de la limite')
+    T.equal(#s.interdits, 0, 'aucune sanction sur les valeurs observées')
+end
+
+do
+    local s = ouvrir().rejoindre(7).tic(4)
+    for _ = 1, 8 do
+        s.joueurs[7].sante = 130
+        s.tic()
+        s.joueurs[7].sante = 200
+        s.tic()
+    end
+    T.equal(#s.anomalies, 1, 'soins répétés regroupés')
+    s.tic(60)
+    s.joueurs[7].sante = 130
+    s.tic()
+    s.joueurs[7].sante = 200
+    s.tic()
+    T.equal((s.anomalies[2] or {}).ignores, 7, 'soins regroupés comptés')
 end
 
 T.finish('audit serveur')

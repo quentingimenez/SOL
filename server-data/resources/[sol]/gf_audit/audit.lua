@@ -128,6 +128,17 @@ function AuditVie.mesure(etat, src, vie, armure, mort, maintenant, regles)
         joueur.permis.armure = 0
     end
 
+    -- Contrôle absolu indépendant des variations entre deux mesures. La grâce
+    -- protège les changements de personnage et les soins accordés.
+    if maintenant >= joueur.graceJusque then
+        if regles.vieMax and vie > regles.vieMax + regles.tolerance then
+            anomalies[#anomalies + 1] = { type = 'vie-hors-limite', valeur = vie, maximum = regles.vieMax }
+        end
+        if regles.armureMax and armure > regles.armureMax + regles.tolerance then
+            anomalies[#anomalies + 1] = { type = 'armure-hors-limite', valeur = armure, maximum = regles.armureMax }
+        end
+    end
+
     -- Période de grâce ou référence inconnue : la mesure devient la référence.
     if maintenant < joueur.graceJusque or joueur.vie == nil or joueur.armure == nil then
         joueur.vie = vie

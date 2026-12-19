@@ -335,4 +335,121 @@ do
     T.equal(#ouvert.journal, 0, 'entityCreating : config à false, pas de journal')
 end
 
+-- Rafales sur son propre personnage et effets sans cible.
+for nom, donnees in pairs(VISANT) do
+    local g = charger()
+    g.poser(12, { type = PED, proprietaire = 7 })
+    local recus = 0
+    for _ = 1, 200 do
+        if not g.emettre(nom, '7', donnees(12)) then recus = recus + 1 end
+    end
+    T.check(recus >= 10 and recus < 200, nom .. ' : rafale bornée')
+    T.equal(#g.journal, 1, nom .. ' : refus regroupés')
+    T.check(contient(g.journal[1], 'débit'), nom .. ' : motif explicite')
+    T.check(not g.emettre(nom, '8', donnees(13)), nom .. ' : autre joueur indépendant')
+    g.sb:advance(1000)
+    T.check(not g.emettre(nom, '7', donnees(12)), nom .. ' : reprise après attente')
+end
+
+do
+    local g = charger({ versions = VERSIONS })
+    local function voiture()
+        return g.creer({ type = VEHICULE, population = MISSION, modele = g.hash('keyhawk') })
+    end
+    for _ = 1, 8 do T.check(not voiture(), 'rafale initiale de véhicules permise') end
+    T.check(voiture(), 'véhicule en surnombre refusé')
+    T.check(not g.emettre('fireEvent', '7', {}), 'budget indépendant par catégorie')
+    g.sb:advance(999)
+    T.check(voiture(), 'crédit incomplet')
+    g.sb:advance(1)
+    T.check(not voiture(), 'un véhicule de nouveau permis')
+    T.check(voiture(), 'les refus ne donnent aucun crédit')
+    g.sb.env.source = '7'
+    for _, fn in ipairs(g.sb.events.playerDropped) do fn() end
+    T.check(not voiture(), 'identifiant réutilisé après le départ')
+    for _ = 1, 100 do
+        g.creer({ type = PED, population = MISSION, modele = g.hash('mp_m_freemode_01') })
+        g.creer({ type = OBJET, script = 'gf_thumbs' })
+        g.emettre('ptFxEvent', '7', { isOnEntity = false })
+    end
+    T.check(g.creer({ type = PED, population = MISSION, modele = g.hash('mp_m_freemode_01') }), 'clones limités')
+    T.check(g.creer({ type = OBJET, script = 'gf_thumbs' }), 'objets de script limités')
+    T.check(g.emettre('ptFxEvent', '7', { isOnEntity = false }), 'effets sans cible limités')
+    T.check(not g.creer({ type = PED, population = MISSION, joueur = true }), 'joueur toujours permis')
+    T.check(not g.creer({ type = PED, population = AMBIANT }), 'piéton du décor toujours permis')
+    T.check(not g.creer({ type = OBJET }), 'débris toujours permis')
+end
+
+do
+    local g = charger()
+    T.check(not g.emettre('ptFxEvent', '7', { scale = 5 }), 'effet à la limite')
+    for _, taille in ipairs({ 5.1, math.huge, 0/0, '6', -10 }) do
+        T.check(g.emettre('ptFxEvent', '7', { scale = taille }), 'effet hors limites : ' .. tostring(taille))
+    end
+    T.equal(#g.journal, 1, 'effets refusés regroupés')
+    T.check(contient(g.journal[1], 'échelle'), 'motif du refus de particules')
+end
+
+do
+    local g = charger()
+    for _ = 1, 96 do
+        T.check(not g.emettre('ptFxEvent', '7', {}), 'effet dans la réserve')
+        T.check(not g.emettre('startProjectileEvent', '7', {}), 'projectile dans la réserve')
+    end
+    T.check(g.emettre('fireEvent', '7', {}), 'plafond partagé entre événements')
+    T.check(not g.emettre('fireEvent', '8', {}), 'plafond propre au joueur')
+    T.check(not g.creer({ type = OBJET, script = 'gf_thumbs' }), 'créations indépendantes des effets')
+    g.sb:advance(1000)
+    for _ = 1, 8 do T.check(not g.emettre('fireEvent', '7', {}), 'recharge après saturation') end
+end
+
+do
+    local g = charger()
+    for _ = 1, 32 do T.check(not g.creer({ type = OBJET, script = 'gf_thumbs' }), 'objet autorisé') end
+    for _ = 1, 8 do
+        T.check(not g.creer({ type = PED, population = MISSION, modele = g.hash('mp_m_freemode_01') }), 'aperçu permis')
+    end
+    T.check(g.creer({ type = VEHICULE, population = MISSION }), 'plafond commun aux créations')
+    T.check(not g.creer({ type = PED, population = MISSION, joueur = true }), 'aucune entrave au joueur')
+    T.check(not g.creer({ type = VEHICULE, population = AMBIANT }), 'aucune entrave au décor')
+    g.sb:advance(1000)
+    for _ = 1, 8 do T.check(not g.creer({ type = VEHICULE, population = MISSION }), 'refus sans pénalité') end
+end
+
+do
+    local g, alertes = charger(), {}
+    g.sb.env.AddEventHandler('gf:anomalie', function(a) alertes[#alertes + 1] = a end)
+    g.poser(12, { type = PED, proprietaire = 8 })
+    g.emettre('giveWeaponEvent', '8', { pedId = 12 })
+    T.equal(#alertes, 0, 'aucune alerte sur action légitime')
+    for _ = 1, 50 do g.emettre('giveWeaponEvent', '7', { pedId = 12 }) end
+    T.equal(#alertes, 1, 'refus réseau groupés dans le journal')
+    local premiere = alertes[1] or {}
+    T.equal(premiere.src, 7, 'seul l’expéditeur est signalé')
+    T.equal(premiere.type, 'refus-reseau', 'type de signalement')
+    T.equal(premiere.evenement, 'giveWeaponEvent', 'nom de l’événement refusé')
+    g.sb:advance(60000)
+    g.emettre('giveWeaponEvent', '7', { pedId = 12 })
+    T.equal((alertes[2] or {}).ignores, 49, 'compteur des répétitions')
+end
+
+-- Propriété de débit sur des séquences reproductibles, par joueur.
+do
+    local g = charger()
+    local etat, acceptes, instant = {}, {}, 0
+    local noms = { 'vehicule', 'objet', 'personnage' }
+    math.randomseed(247)
+    for _ = 1, 20000 do
+        local src = math.random(1, 8)
+        instant = instant + math.random(0, 2)
+        if not g.sb.env.GardeReseau.debitDepasse(etat, src, noms[math.random(3)], instant) then
+            acceptes[src] = (acceptes[src] or 0) + 1
+            assert(acceptes[src] <= 40 + instant * 10 / 1000, 'dépassement du débit cumulé')
+        end
+    end
+    for src = 1, 8 do
+        T.check((acceptes[src] or 0) >= 180, 'reprise progressive pour le joueur ' .. src)
+    end
+end
+
 T.finish('net_guard_test')

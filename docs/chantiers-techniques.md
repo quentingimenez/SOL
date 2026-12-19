@@ -82,7 +82,7 @@ de développement.
 |---|---|---|---|
 | C1 | #55, SEC-05 | Module `ShotValidation` : arme hors loadout, plafond de dégât, cadence ; refus journalisés. SEC-05 ajoute tireur mort, distance, loadout inconnu et poings, en `journal` par défaut (seul `arme-hors-loadout` annule) | Mesurer en jeu le délai de mort, la distance, le loadout inconnu et les poings, puis passer chaque motif en `refuser` dans `config.lua`. Limiter la distance arme par arme. La cadence lit `damageTime`, que le tireur peut falsifier. Les plafonds ne peuvent pas encore être remplis sans risque : une touche mortelle annonce 484, 572, 605 ou 730 de dégât, sans rapport stable avec l'arme, et `willKill` vient du client du tireur, donc exempter les touches mortelles ouvrirait une faille ; il faut d'abord la mesure de C6 en jeu |
 | C2 | #59 | Ressource `gf_journal` (table `gf_match_events`), `scripts/recalculer_match.py`, `scripts/exporter_journal.sh` | — |
-| C3 | #62 | Ressource `gf_audit` : anomalies `soin-sans-objet`, `touche-mortelle-sans-mort` et `deplacement-impossible` (téléportation, noclip à plat), sans sanction | Mesurer le taux de fausses alertes sur de vraies parties avant toute sanction. Déplacements (voir C35) : pas encore mesurés en jeu ; non détectés, un déplacement vertical et un saut horizontal de moins de 72 m à pied ou de 240 m en véhicule. Les anomalies de vie n'ont pas de limite de débit. |
+| C3 | #62 | `gf_audit` surveille la vie, l'armure, les déplacements, les montées à pied et les indices de visée. Les alertes sont regroupées sans sanction. | Mesurer les fausses alertes en partie réelle, notamment les montées, les changements de personnage et les obstacles signalés à la mort. Voir [ADR 0023](adr/0023-debit-reseau.md). |
 | C4 | #61 | Le serveur décide depuis ses tables (`Proteges`, `Equipes`, `Modes`) ; un garde rétablit les state bags réécrits par un client et journalise l'anomalie ; preuve en local avec un vrai client, voir ci-dessous | — |
 | C5 | — | `sv_stateBagStrictMode true`, `sv_enableNetworkedSounds false` ; les événements de jeu qui visent le personnage d'un autre joueur sont annulés, et les entités hors liste refusées (`gf_core/net_guard.lua`, SEC-06) | Jouer les scénarios en jeu ; créer le véhicule de mode côté serveur, puis les verrous restants ci-dessous |
 | C6 | #64 | Tableau des tirs et du temps pour tuer : [`equilibrage-armes.md`](equilibrage-armes.md) (build 1.0.3889.0) | Compter les tirs pour tuer en jeu, à 10, 25 et 50 m, et comparer au tableau ; puis la part des kills de chaque arme (C2) avant tout réglage. Les plafonds et cadences des armes à feu (`damageCaps`, `fireIntervals`, C1) restent vides jusqu'à cette mesure |
@@ -254,8 +254,9 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
   - `set sv_enableNetworkedSounds false` : FXServer rejette le son réseau
     (`NETWORK_PLAY_SOUND_EVENT`) d'un client ; aucun son réseau dans le dépôt ;
   - `Config.NetGuard` (`gf_core/config.lua`) : une ligne par garde ; un
-    événement n'est annulé que s'il vise le personnage d'un autre joueur. Le
-    sien passe, y compris celui de la killcam (clones locaux, non réseau).
+    événement visant le personnage d'un autre joueur est annulé. Les rafales
+    sont plafonnées par joueur ([ADR 0023](adr/0023-debit-reseau.md)).
+    Mesurer les refus en jeu pour ajuster les seuils.
 - **Pas posé, et pourquoi** :
   - `sv_entityLockdown` : la voiture des modes naît chez le client, et l'aperçu
     du Casier (`ClonePed` de `gf_menu`) part en réseau par erreur d'argument ;
@@ -875,7 +876,7 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
   `deplacement-impossible` va à `gf:anomalie`, donc au journal, au plus une fois
   toutes les 10 s par joueur. Aucune sanction. Exceptions : apparition, téléportation
   admin, spectateur, mort (killcam comprise), sortie de véhicule (4 s), chute
-  (distance à plat), relevé en retard et coupure réseau. Plafond de pause de manche :
+  (seules les montées à pied sont contrôlées en altitude), relevé en retard et coupure réseau. Plafond de pause de manche :
   `Config.MaxPauseEnabled`, désactivé par défaut.
 - **Coût compté hors jeu (harnais Lua, natifs non exécutés)** : 9 appels natifs par joueur et par seconde à pied, 11 en
   véhicule (`tests/lua/audit_server_test.lua`) ; aucun export ni liste de joueurs
@@ -884,8 +885,7 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
   (C3) ; (2) décider du plafond de pause et de sa valeur (120 s proposées), décision
   de l'utilisateur ; (3) contrôle de zone côté serveur : sortie de zone, pose hors
   zone ; (4) SEC-10 : ne compter que les attaquants vivants, dans le monde de la
-  manche et à une hauteur plausible ; (5) limite de débit des anomalies de vie
-  (`auditerVie` dans `gf_audit/server.lua`).
+  manche et à une hauteur plausible.
 - **Preuve** : `tests/lua/audit_position_test.lua` (cas honnêtes et triche),
   `tests/lua/audit_server_test.lua` et `tests/lua/attack_audit_position_test.lua` ;
   en jeu, pas encore fait : voir la PR.
