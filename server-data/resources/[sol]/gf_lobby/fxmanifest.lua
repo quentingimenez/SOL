@@ -98,6 +98,5 @@ files {
 
 dependencies {
   'oxmysql',
-  'gf_db',
   'gf_core',
 }

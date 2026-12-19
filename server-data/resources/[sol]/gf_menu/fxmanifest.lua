@@ -19,7 +19,6 @@ client_scripts {
 
 dependencies {
     'gf_core',
-    'gf_stats',
     'gf_ui',
 }
 

@@ -32,7 +32,6 @@
   "dependances": {
     "dures": [
       "gf_core",
-      "gf_db",
       "gf_ui",
       "oxmysql"
     ],

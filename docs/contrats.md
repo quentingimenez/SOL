@@ -31,7 +31,6 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - Aucun.
 - Dépendances dures
   - gf_core
-  - gf_db
   - gf_ui
   - oxmysql
 - Dépendances optionnelles
@@ -442,11 +441,11 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_mode
 - Dépendances dures
   - gf_core
-  - gf_db
   - oxmysql
 - Dépendances optionnelles
   - gf_admin
   - gf_attack
+  - gf_db
   - gf_menu
   - gf_thumbs
   - gf_ui
@@ -512,11 +511,11 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_mode
 - Dépendances dures
   - gf_core
-  - gf_stats
   - gf_ui
 - Dépendances optionnelles
   - gf_lobby
   - gf_redzone
+  - gf_stats
   - gf_thumbs
 - Dette
   - Aucun.

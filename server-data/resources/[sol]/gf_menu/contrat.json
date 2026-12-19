@@ -37,12 +37,12 @@
   "dependances": {
     "dures": [
       "gf_core",
-      "gf_stats",
       "gf_ui"
     ],
     "optionnelles": [
       "gf_lobby",
       "gf_redzone",
+      "gf_stats",
       "gf_thumbs"
     ]
   },

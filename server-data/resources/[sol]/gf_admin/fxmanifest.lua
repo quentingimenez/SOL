@@ -24,7 +24,7 @@ server_scripts {
 }
 client_script 'client.lua'
 
-dependencies { 'oxmysql', 'gf_core', 'gf_db', 'gf_ui' }
+dependencies { 'oxmysql', 'gf_core', 'gf_ui' }
 
 files {
     'html/index.html',

@@ -63,12 +63,12 @@
   "dependances": {
     "dures": [
       "gf_core",
-      "gf_db",
       "oxmysql"
     ],
     "optionnelles": [
       "gf_admin",
       "gf_attack",
+      "gf_db",
       "gf_menu",
       "gf_thumbs",
       "gf_ui"
