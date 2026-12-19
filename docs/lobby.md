@@ -66,26 +66,29 @@ Les icônes **Amis** et **Paramètres** restent accessibles à droite des soldes
 Sur l'accueil, la barre affiche aussi l'état du serveur et, selon la largeur
 disponible, le badge de [version](architecture.md#version-du-build-affichée-par-le-lobby).
 
-### Colonne gauche — profil
+### Profil et gains de trèfles
 
-Carte compacte : avatar (photo Cfx.re, Steam ou Discord, sinon l'initiale),
-nom affiché (pseudo Steam ou Discord, sinon pseudo FiveM), identifiant serveur,
-rôle (`CHEF D'ESCOUADE` / `MEMBRE`), état (`DANS LE LOBBY`). Pas de fausses
-statistiques : uniquement des données réelles.
+La fiche est fermée par défaut. L’icône de profil, un pseudo de l’escouade,
+une ligne du classement ou une carte du podium ouvrent la fiche à gauche.
+La croix ou Échap la ferme en conservant la page active. Le profil présente
+le pseudo, la photo disponible ou l’initiale, le K/D, les éliminations, les
+morts, les parties, les victoires, la date d’inscription et les deux armes du
+casier. Le classement présente aussi les victoires en attaque de zone.
+
+Le multiplicateur et sa progression restent au-dessus des modes de jeu.
+Aucune grille ni ligne de balayage ne recouvre la scène.
 
 ### Colonne droite — escouade
 
-- titre + compteur `1/4` ;
-- quatre emplacements : membres réels, puis boutons `Inviter` libres ;
+- titre + compteur `1/10` ;
+- quatre lignes à la fois, puis défilement pour les autres membres. La scène montre les trois premiers et soi-même ou le quatrième membre.
 - badge `CHEF`, badge `VOUS`, bouton d'exclusion (couronne, chef uniquement) ;
 - pied de carte : bouton **Inviter** et **Quitter l'escouade** (si > 1).
 
 ### Zone basse — modes
 
-- catalogue : Attaque de zone, Redzone, puis Gun Game et Team Deathmatch
-  marqués `BIENTÔT` et désactivés ;
-- chaque carte affiche icône, nom, description courte, nombre de joueurs et
-  disponibilité ;
+- Attaque de zone et Redzone sont visibles. Les modes en préparation restent masqués.
+- chaque carte affiche le nom du mode, le format, le nombre de joueurs et la disponibilité.
 - le mode sélectionné est souligné par la couleur d'accent ;
 - le chef choisit le mode ; les autres membres voient la sélection mais les
   cartes sont verrouillées avec l'indication « Le chef choisit le mode » ;
@@ -324,7 +327,8 @@ server-data/resources/[sol]/gf_lobby/
     ├── css/parametres.css     # styles du panneau Paramètres
     ├── js/nui.js              # transport fetch vers les callbacks Lua
     ├── js/file.js             # module pur : fusion du petit message de file
-    ├── js/app.js              # état global, shell, profil, toasts, routage
+    ├── js/app.js              # état global, shell, toasts, routage
+    ├── js/profile.js          # fiche publique et classe équipée
     ├── js/places.js           # places d'un mode (« 100/100 joueurs », carte pleine)
     ├── js/modes.js            # barre de modes + bouton Jouer
     ├── js/votes.js            # vote de la carte de la file (toggle, décompte NUI)
@@ -394,7 +398,7 @@ Enveloppe unique : `{type = "...", data = {...}}`.
   serverName = "SOL PVP",
   online = 3,
   modeCooldownMs = 1000,  -- délai minimal entre deux sélections/lancements
-  limits = { partyMax = 4, nameMin = 3, nameMax = 20, skins = 5,
+  limits = { partyMax = 10, nameMin = 3, nameMax = 20, skins = 5,
              maxTattoos = 24, maxTattoosPerZone = 4 },
   me = {
     id = 12,
@@ -410,7 +414,7 @@ Enveloppe unique : `{type = "...", data = {...}}`.
     id = 4,
     leaderId = 12,
     leaderName = "Vex",
-    maxSize = 4,
+    maxSize = 10,
     size = 2,
     selectedMode = "attack",
     launching = false,
@@ -597,7 +601,7 @@ Règles :
 
 - toute action est validée à partir de `src`, jamais d'un identifiant de groupe
   fourni par le client ;
-- 4 membres maximum ;
+- 10 membres maximum ;
 - seul le chef choisit le mode, exclut et lance ;
 - n'importe quel membre peut inviter ;
 - quitter le lobby pour un match conserve l'escouade (`player.partyId` inclus) ;
@@ -884,8 +888,7 @@ date d'inscription et titre.
   profil affiche la source : « Discord », « Cfx.re » ou « Steam ».
 - La photo remplace l'initiale dans le profil du lobby, l'escouade, la liste
   d'invitation (`html/js/avatar.js`) et la carte de profil du menu Échap
-  (`gf_lobby:GetCfxProfile`, lu par `gf_menu`). Le profil du lobby affiche aussi
-  « Cfx.re · pseudo · depuis AAAA · titre ».
+  (`gf_lobby:GetCfxProfile`, lu par `gf_menu`). La fiche affiche le pseudo et les statistiques publiques.
 - Seules les photos du forum Cfx.re, de Steam (`avatars.*steamstatic.com`) et
   de Discord (`cdn.discordapp.com`) sont affichées ; une photo qui ne charge
   pas, ou aucun profil trouvé, laissent l'initiale.

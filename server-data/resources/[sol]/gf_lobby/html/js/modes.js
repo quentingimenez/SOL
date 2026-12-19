@@ -82,7 +82,7 @@
   function modes() {
     var state = Lobby.state;
     if (!state || !Array.isArray(state.modes)) return [];
-    return state.modes;
+    return state.modes.filter(function (mode) { return !mode.placeholder; });
   }
 
   function isLeader() {
@@ -229,6 +229,7 @@
     var players = el('span', 'mode-card-players', '');
     meta.appendChild(players);
 
+    body.appendChild(el('span', 'mode-kind', id === 'redzone' ? 'CHACUN POUR SOI' : 'EN ÉQUIPE'));
     body.appendChild(name);
     body.appendChild(desc);
     body.appendChild(meta);
@@ -271,7 +272,7 @@
     setText(record.desc, mode.description || '');
     setText(record.players, window.GFPlaces.libelle(mode));
 
-    var iconName = mode.icon || 'target';
+    var iconName = mode.id === 'redzone' ? 'skull' : mode.icon || 'target';
     if (record.iconName !== iconName) {
       record.iconWrap.replaceChildren();
       record.iconWrap.appendChild(icon(iconName, 'mode-icon'));
@@ -375,14 +376,11 @@
   }
 
   function updatePlay() {
-    var queue = currentQueue();
     var joined = isJoined();
     var leader = isLeader();
     var current = selectedMode();
     var view = viewMode();
     var canPlay;
-    var size = joined || queue ? Number(queue.size) || 0 : 0;
-    var min = joined || queue ? Number(queue.min) || 20 : 20;
 
     /* La classe suit uniquement l'inscription réelle, pas la simple
        présence de `queue` (toujours fournie pour le mode attack). */
@@ -408,11 +406,12 @@
 
     if (joined) {
       if (leader) {
+        ui.play.classList.add('in-queue');
         setText(ui.playLabel, 'QUITTER LA FILE');
         setText(ui.playSub, 'Attaque de zone');
         ui.play.setAttribute('aria-label', 'Quitter la file');
         ui.play.title = 'Quitter la file';
-        setText(ui.hint, 'En file · ' + size + '/' + min);
+        setText(ui.hint, '');
       } else {
         setText(ui.playLabel, 'EN FILE');
         setText(ui.playSub, 'Attaque de zone');
@@ -423,6 +422,7 @@
       return;
     }
 
+    ui.play.classList.remove('in-queue');
     setText(ui.playLabel, 'JOUER');
     setText(ui.playSub, view ? displayLabel(view) : 'Aucun mode');
     ui.play.setAttribute('aria-label', canPlay ? 'Lancer ' + displayLabel(view) : 'Lancement indisponible');
@@ -432,7 +432,6 @@
     else if (ui.launching) hint = 'Lancement en cours…';
     else if (ui.playing || ui.playQueued) hint = 'Lancement en cours…';
     else if (!current) hint = 'Aucun mode disponible';
-    else if (queue && view && view.id === 'attack') hint = 'File : ' + size + '/' + min + ' joueurs';
     setText(ui.hint, hint);
 
     if (!leader) ui.play.title = 'Le chef choisit le mode';

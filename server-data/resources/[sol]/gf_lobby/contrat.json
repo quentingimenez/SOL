@@ -18,6 +18,7 @@
     "gf_core:Peut",
     "gf_core:SetMode",
     "gf_db:Pret",
+    "gf_stats:GetPlayerStats",
     "gf_thumbs:Get",
     "gf_ui:GetPrefs",
     "gf_ui:SetPref"
@@ -70,6 +71,7 @@
       "gf_attack",
       "gf_db",
       "gf_menu",
+      "gf_stats",
       "gf_thumbs",
       "gf_ui"
     ]

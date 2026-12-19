@@ -33,31 +33,25 @@
   var inviteTimer = null;
   var inviteSeconds = 0;
   var inviteResponding = false;
-
   function el(tag, className, text) {
     return Lobby.el(tag, className, text);
   }
-
   function icon(name, className) {
     return Lobby.icon(name, className);
   }
-
   function firstName(value) {
     var text = String(value == null ? '' : value).trim();
     return text.charAt(0).toUpperCase() || '?';
   }
-
   function label(value) {
     var text = String(value == null ? '' : value).trim();
     return text || 'Joueur';
   }
-
   function maxSize(party) {
     var n = party && Number(party.maxSize);
-    if (!isFinite(n) || n < 1) n = 4;
+    if (!isFinite(n) || n < 1) n = 10;
     return Math.min(Math.floor(n), 12);
   }
-
   function sizeOf(party) {
     var members = party && Array.isArray(party.members) ? party.members : [];
     var n = party && Number(party.size);
@@ -65,18 +59,15 @@
     if (!isFinite(n) || n < 1) n = 1;
     return Math.floor(n);
   }
-
   function resultOk(response) {
     return !!(response && response.ok === true);
   }
-
   function resultError(response, fallback) {
     if (!response) return fallback;
     if (response.error) return String(response.error);
     if (response.message) return String(response.message);
     return fallback;
   }
-
   function toastResult(response, successText, fallbackError) {
     if (resultOk(response)) {
       Lobby.toast(successText, 'success');
@@ -89,7 +80,6 @@
   /* ------------------------------------------------------------------ */
   /* Panneau escouade                                                     */
   /* ------------------------------------------------------------------ */
-
   function memberCard(member, isLeader, isSelf, canKick) {
     var row = el('div', 'squad-member' + (isSelf ? ' is-self' : ''));
     var id = Number(member.id) || 0;
@@ -98,7 +88,11 @@
 
     var identity = el('div', 'squad-member-identity');
     var nameLine = el('div', 'squad-member-name');
-    nameLine.appendChild(el('span', 'squad-member-name-text', label(member.displayName || member.name)));
+    var profile = el('button', 'squad-member-name-text', label(member.displayName || member.name));
+    profile.type = 'button';
+    profile.title = 'Afficher le profil de ' + profile.textContent;
+    profile.addEventListener('click', function () { window.SolProfile.open(member, profile); });
+    nameLine.appendChild(profile);
     if (isLeader) {
       var leaderBadge = el('span', 'squad-badge squad-badge-leader');
       leaderBadge.appendChild(icon('crown', 'squad-badge-icon'));
@@ -129,14 +123,13 @@
     }
     return row;
   }
-
   function emptySlot(slot, openModal) {
     var row = el('div', 'squad-slot');
     var dot = el('div', 'squad-slot-dot');
     dot.appendChild(icon('plus'));
     dot.setAttribute('aria-hidden', 'true');
     row.appendChild(dot);
-    row.appendChild(el('span', 'squad-slot-label', 'Emplacement libre ' + slot));
+    row.appendChild(el('span', 'squad-slot-label', 'Place libre'));
     var btn = el('button', 'btn ghost squad-slot-invite');
     btn.type = 'button';
     btn.appendChild(icon('plus'));
@@ -146,7 +139,6 @@
     row.appendChild(btn);
     return row;
   }
-
   function renderPanel(state) {
     if (!panel) return;
     var party = (state && state.party) || {};
@@ -162,6 +154,7 @@
     var used = sizeOf(party);
     var selfIsLeader = !!me.isLeader;
 
+    var oldList = panel.querySelector('.squad-list');
     panel.replaceChildren();
 
     var head = el('div', 'squad-head');
@@ -174,12 +167,9 @@
     head.appendChild(counter);
     panel.appendChild(head);
 
-    var intro = el('p', 'squad-subtitle');
-    intro.textContent = selfIsLeader ? "Vous êtes chef d'escouade." : "Le chef choisit le mode de jeu.";
-    panel.appendChild(intro);
-
+    var offset = oldList ? oldList.scrollTop : 0;
     var list = el('div', 'squad-list');
-    for (var i = 0; i < total; i += 1) {
+    for (var i = 0; i < Math.min(total, Math.max(4, used)); i += 1) {
       var member = members[i];
       if (member) {
         list.appendChild(memberCard(
@@ -193,6 +183,7 @@
       }
     }
     panel.appendChild(list);
+    list.scrollTop = offset;
 
     var foot = el('div', 'squad-foot');
     var inviteBtn = el('button', 'btn primary squad-invite-btn');
@@ -212,7 +203,7 @@
       leaveBtn.type = 'button';
       leaveBtn.setAttribute('aria-label', "Quitter l'escouade");
       leaveBtn.appendChild(icon('logout'));
-      leaveBtn.appendChild(el('span', '', "Quitter l'escouade"));
+      leaveBtn.appendChild(el('span', '', 'Quitter'));
       leaveBtn.addEventListener('click', function () {
         leaveBtn.disabled = true;
         Lobby.send('leaveParty', {}).then(function (response) {
@@ -279,7 +270,7 @@
       info.appendChild(el('p', 'invite-player-name', name));
       var teamSize = Number(player && player.partySize);
       if (!isFinite(teamSize) || teamSize < 1) teamSize = 1;
-      info.appendChild(el('p', 'invite-player-meta', 'Escouade ' + teamSize + '/4'));
+      info.appendChild(el('p', 'invite-player-meta', 'Escouade ' + teamSize + '/' + maxSize(Lobby.state.party)));
       row.appendChild(info);
 
       var btn = el('button', 'btn primary invite-player-btn');

@@ -77,6 +77,10 @@ function GFSocial.classement(lignes)
             attackWins = tonumber(ligne.attack_wins) or 0,
             wins = tonumber(ligne.wins) or 0,
             kills = tonumber(ligne.kills) or 0,
+            deaths = tonumber(ligne.deaths) or 0,
+            matches = tonumber(ligne.matches) or 0,
+            memberSince = ligne.member_since,
+            slot1 = ligne.slot1, slot2 = ligne.slot2,
         }
     end
     return top
@@ -84,6 +88,34 @@ end
 
 -- Le reste ne s'exécute que dans FXServer (les tests chargent seulement GFSocial).
 if type(RegisterNetEvent) ~= 'function' or type(GFStats) ~= 'table' then return end
+
+local function publicLoadout(row, catalog, defaults)
+    local result, seen = {}, {}
+    local function add(id)
+        local weapon = catalog[id]
+        if weapon and not seen[id] and #result < 2 then
+            result[#result + 1] = { name = weapon.name, label = weapon.label }
+            seen[id] = true
+        end
+    end
+    add(row.slot1)
+    add(row.slot2)
+    for _, id in ipairs(defaults) do add(id) end
+    row.weapons = result
+    row.slot1, row.slot2 = nil, nil
+end
+
+local function equipment(rows)
+    if GetResourceState('gf_core') ~= 'started' then return end
+    local ok, weapons, defaults = pcall(function()
+        return exports.gf_core:GetWeaponCatalog(), exports.gf_core:GetStarterWeapons()
+    end)
+    if not ok or type(weapons) ~= 'table' or type(defaults) ~= 'table' then return end
+    local catalog = {}
+    for _, weapon in ipairs(weapons) do catalog[weapon.id] = weapon end
+    for _, row in ipairs(rows) do publicLoadout(row, catalog, defaults) end
+end
+GFStats.equipment = equipment
 
 local derniereListe = {} -- [src] = identifiants des amis, dans l'ordre envoyé
 local derniereDemande = {} -- [src][type] = GetGameTimer(), anti-spam par type de demande
@@ -143,16 +175,29 @@ RegisterNetEvent('gf_stats:leaderboard', function()
     local src = source
     if trop(src, 'leaderboard') then return end
     requete('query', [[
-        SELECT display_name, attack_wins, wins, kills FROM gf_stats_players
-        WHERE matches > 0 ORDER BY attack_wins DESC, wins DESC, kills DESC LIMIT ?
+        SELECT p.identifier, p.display_name, p.attack_wins, p.wins, p.kills, p.deaths, p.matches,
+               l.slot1, l.slot2, DATE_FORMAT(p.first_seen, '%d/%m/%Y') AS member_since
+        FROM gf_stats_players p LEFT JOIN gf_player_loadout l ON l.identifier = p.identifier
+        WHERE p.matches > 0 ORDER BY p.attack_wins DESC, p.wins DESC, p.kills DESC, p.identifier ASC LIMIT ?
     ]], { GFSocial.TAILLE_CLASSEMENT }, function(lignes)
         local top = GFSocial.classement(type(lignes) == 'table' and lignes or {})
+        equipment(top)
+        local _, online = joueursEnLigne()
+        for index, row in ipairs(top) do
+            local player = online[lignes[index].identifier]
+            if player then row.onlineId = player.id end
+        end
         local moi = GFStats.identifierOf(src)
         if not moi then return envoyer(src, 'leaderboard', { top = top }) end
         requete('single', [[
             SELECT attack_wins, 1 + (SELECT COUNT(*) FROM gf_stats_players o
-                WHERE o.matches > 0 AND o.attack_wins > p.attack_wins) AS rang
-            FROM gf_stats_players p WHERE p.identifier = ?
+                WHERE o.matches > 0 AND (
+                    o.attack_wins > p.attack_wins OR
+                    (o.attack_wins = p.attack_wins AND o.wins > p.wins) OR
+                    (o.attack_wins = p.attack_wins AND o.wins = p.wins AND o.kills > p.kills) OR
+                    (o.attack_wins = p.attack_wins AND o.wins = p.wins AND o.kills = p.kills
+                     AND o.identifier < p.identifier))) AS rang
+            FROM gf_stats_players p WHERE p.identifier = ? AND p.matches > 0
         ]], { moi }, function(ligne)
             local me = type(ligne) == 'table' and { rank = tonumber(ligne.rang) or 0,
                 attackWins = tonumber(ligne.attack_wins) or 0 } or nil

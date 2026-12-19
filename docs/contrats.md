@@ -402,6 +402,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:Peut
   - gf_core:SetMode
   - gf_db:Pret
+  - gf_stats:GetPlayerStats
   - gf_thumbs:Get
   - gf_ui:GetPrefs
   - gf_ui:SetPref
@@ -447,6 +448,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_attack
   - gf_db
   - gf_menu
+  - gf_stats
   - gf_thumbs
   - gf_ui
 - Dette
@@ -631,6 +633,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - OffrirTrefles
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:GetStarterWeapons
   - gf_core:GetWeaponCatalog
   - gf_core:Notify
   - gf_core:Peut
@@ -654,10 +657,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - oxmysql
 - Dépendances optionnelles
   - gf_admin
+  - gf_core
   - gf_vehicles
 - Dette
   - cycle:gf_admin
-  - dependance-cachee:gf_core
   - dependance-cachee:gf_inventory
 
 ## gf_thumbs

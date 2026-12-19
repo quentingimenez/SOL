@@ -16,6 +16,17 @@ local DIR = 'server-data/resources/[sol]/gf_lobby/'
 -- ------------------------------------------------------- Part 1: pure decisions
 dofile(F.root() .. '/' .. DIR .. 'scene.lua')
 
+-- Au-delà de quatre, le joueur local partage la quatrième place à l'écran.
+for slot = 1, 10 do
+    local place, count = GFLobbyScene.displaySlot(slot, 10)
+    assert(place == math.min(slot, 4) and count == 4)
+    local visible = 0
+    for other = 1, 10 do
+        if GFLobbyScene.visible(slot, other) then visible = visible + 1 end
+    end
+    assert(visible == 4 and GFLobbyScene.visible(slot, slot))
+end
+
 -- FiveM BOOL natives return 1 or false in Lua, never true.
 local function inputs()
     return { ped = 10, party = 4, slot = 1, count = 2, appearance = 'a' },

@@ -54,26 +54,10 @@
     group.insertBefore(pill, group.firstChild);
   }
 
-  /* Carte du multiplicateur, juste sous le profil (haut gauche) et à sa
-     largeur : sa position et sa largeur suivent #profile-panel, dont la
-     taille change avec l'écran, et la carte se cache avec lui. */
-  var ECART_PROFIL = 12;
-
-  function placerWidget() {
-    var profil = document.getElementById('profile-panel');
-    if (!widget || !profil) return;
-    var cache = profil.offsetParent === null || getComputedStyle(profil).visibility === 'hidden';
-    widget.classList.toggle('hidden', cache);
-    if (cache) return;
-    widget.style.left = profil.offsetLeft + 'px';
-    widget.style.width = profil.offsetWidth + 'px';
-    widget.style.top = (profil.offsetTop + profil.offsetHeight + ECART_PROFIL) + 'px';
-  }
-
   function mountWidget() {
     if (widget) return;
-    var profil = document.getElementById('profile-panel');
-    if (!profil || !profil.parentNode) return;
+    var modes = document.getElementById('modes-bar');
+    if (!modes || !modes.parentNode) return;
     widget = el('section', 'panel trefle-mult');
     widget.setAttribute('aria-label', 'Multiplicateur de trèfles');
     widget.title = 'Joue sans interruption pour augmenter tes gains de trèfles. ' +
@@ -103,10 +87,7 @@
     pied.appendChild(parts.next);
     widget.appendChild(pied);
 
-    profil.parentNode.insertBefore(widget, profil.nextSibling);
-    if (typeof window.ResizeObserver === 'function') new window.ResizeObserver(placerWidget).observe(profil);
-    window.addEventListener('resize', placerWidget);
-    placerWidget();
+    modes.parentNode.insertBefore(widget, modes);
   }
 
   function mount() {
@@ -116,7 +97,6 @@
 
   function render() {
     mount();
-    placerWidget();
     if (!etat) return;
     if (parts.balance) parts.balance.textContent = nombre(etat.balance);
     if (!widget) return;

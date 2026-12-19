@@ -56,3 +56,12 @@ end
 function GFLobbyScene.remoteChanged(done, ped, model, key)
     return done == nil or done.ped ~= ped or done.model ~= model or done.key ~= key
 end
+
+-- Trois places communes, puis la quatrième pour soi si l'on arrive après.
+function GFLobbyScene.displaySlot(slot, count)
+    return math.min(slot, 4), math.min(count, 4)
+end
+
+function GFLobbyScene.visible(slot, other)
+    return other <= 3 or other == math.max(slot, 4)
+end
