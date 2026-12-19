@@ -163,7 +163,7 @@ local function nouveauServeur()
             vector2 = vecteur, vector3 = vecteur,
             GetResourceState = function(nom)
                 if s.arretees[nom] then return 'stopped' end
-                if nom == 'gf_redzone' or nom == 'gf_attack' or nom == 'gf_lobby' then return 'started' end
+                if nom == 'gf_db' or nom == 'gf_redzone' or nom == 'gf_attack' or nom == 'gf_lobby' then return 'started' end
                 return 'missing'
             end,
             GetInvokingResource = function() return invoquant end,

@@ -71,6 +71,10 @@ local function lireStats(src, callback)
         callback(stats)
     end
 
+    if GetResourceState('gf_stats') ~= 'started' then
+        livrer(nil)
+        return
+    end
     local ok, err = pcall(function()
         exports.gf_stats:GetPlayerStats(src, livrer)
     end)

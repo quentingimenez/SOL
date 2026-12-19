@@ -101,11 +101,19 @@ def ancres_markdown(texte: str) -> set[str]:
 
 
 def dossiers_ressources() -> list[Path]:
-    return sorted(p for p in RESSOURCES.glob("*/*") if p.is_dir())
+    dossiers = []
+    for dossier in RESSOURCES.iterdir():
+        if not dossier.is_dir():
+            continue
+        if dossier.name.startswith("[") and dossier.name.endswith("]"):
+            dossiers.extend(p for p in dossier.iterdir() if p.is_dir())
+        else:
+            dossiers.append(dossier)
+    return sorted(dossiers)
 
 
 def manifestes() -> list[Path]:
-    return sorted(RESSOURCES.glob("*/*/fxmanifest.lua"))
+    return [p / "fxmanifest.lua" for p in dossiers_ressources() if (p / "fxmanifest.lua").is_file()]
 
 
 def scripts_sol() -> list[Path]:
@@ -855,6 +863,19 @@ class StatistiquesPersistantes(unittest.TestCase):
 
 
 class DistributionClient(unittest.TestCase):
+    def test_dependances_disponibles_sur_le_client(self) -> None:
+        from scripts.contrats import extraire_dependances
+
+        manifestes = {nom: lire(BASE_SOL / nom / "fxmanifest.lua") for nom in RESSOURCES_SOL}
+        privees = {
+            nom for nom, texte in manifestes.items()
+            if re.search(r"""(?m)^\s*server_only\s+['"]yes['"]""", texte)
+        }
+        for nom, texte in manifestes.items():
+            if nom not in privees:
+                with self.subTest(ressource=nom):
+                    self.assertFalse(privees.intersection(extraire_dependances(texte)))
+
     def test_ressources_privees(self) -> None:
         for nom in ("gf_audit", "gf_db", "gf_discord", "gf_inventory",
                     "gf_journal", "gf_pass", "gf_stats"):

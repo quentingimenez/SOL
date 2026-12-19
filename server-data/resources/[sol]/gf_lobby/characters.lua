@@ -129,7 +129,9 @@ end
 -- entrent avec un personnage provisoire (character_store.lua, Store:load).
 CreateThread(function()
     while true do
-        local ok, ready = pcall(function() return exports.gf_db:Pret() end)
+        local ok, ready = pcall(function()
+            return GetResourceState('gf_db') == 'started' and exports.gf_db:Pret()
+        end)
         if ok and ready then break end
         Wait(1000)
     end

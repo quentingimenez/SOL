@@ -75,7 +75,9 @@ local function newServer(options)
             CreateThread = function(fn) threads[#threads + 1] = coroutine.create(fn) end,
             Wait = function() coroutine.yield() end,
             GetConvar = function(_, default) return default end,
-            GetResourceState = function() return 'stopped' end,
+            GetResourceState = function(name)
+                return name == 'gf_db' and 'started' or 'stopped'
+            end,
             IsPlayerAceAllowed = function() return s.admin end,
             SetPlayerRoutingBucket = function() end,
             GetNumPlayerIndices = function() return 0 end,
