@@ -47,15 +47,24 @@ Le lobby n'est pas un monde ouvert :
 
 ### Barre supérieure
 
-- marque `SOL PVP` + mention `LOBBY` ;
-- navigation : `LOBBY` actif, `ARMES` et `PERSONNAGE` verrouillés avec libellé
-  `BIENTÔT` (emplacements réservés) ;
-- à droite, après le solde : icônes **Amis** et **Paramètres**, qui ouvrent une
-  fenêtre au-dessus du lobby (`hub.js`) ;
-- état serveur : nombre de joueurs en ligne et pastille de connexion ;
-- badge `BUILD <sha>` : sha court du commit de l'image qui tourne (convar
-  `gf_build_sha`, voir [`architecture.md`](architecture.md#version-du-build-affichée-par-le-lobby)),
-  `dev` hors conteneur.
+La barre reste visible sur toutes les pages. **Accueil** et la touche **Échap**
+ramènent au personnage, à l'escouade et aux modes de jeu. Les autres pages
+occupent tout l'écran et disposent d'une zone de défilement indépendante.
+
+- **Inventaire** regroupe les armes par coloris et permet de choisir les deux
+  emplacements, de filtrer les voitures et de modifier le personnage.
+- **Caisses** affiche les probabilités calculées à partir des poids du serveur.
+  Les ouvertures simples et multiples présentent les gains et les éventuels
+  remboursements sur un seul écran. Le résultat reste disponible jusqu'à
+  **Continuer** ou une nouvelle ouverture, même après un changement de page.
+- **Boutique** regroupe les packs avec un filtre par type.
+- **Pass de combat** présente les pistes gratuite et premium par palier.
+- **Leaderboard** classe les joueurs par victoires en attaque de zone.
+  Les trois premiers occupent le podium et le rang personnel apparaît en haut.
+
+Les icônes **Amis** et **Paramètres** restent accessibles à droite des soldes.
+Sur l'accueil, la barre affiche aussi l'état du serveur et, selon la largeur
+disponible, le badge de [version](architecture.md#version-du-build-affichée-par-le-lobby).
 
 ### Colonne gauche — profil
 
@@ -106,7 +115,7 @@ statistiques : uniquement des données réelles.
 
 ### Paramètres
 
-L'icône **Paramètres** ouvre une fenêtre au-dessus du lobby (`hub.js`). Elle
+L'icône **Paramètres** ouvre une page du lobby (`hub.js`). Elle
 compte quatre rubriques. Le panneau n'envoie rien au serveur, et les réglages
 restent sur le poste du joueur. Seule la killcam coupée est connue du serveur,
 par `gf_killcam:preference` (voir l'[ADR 0020](adr/0020-preferences-affichage-sur-le-poste.md)).
@@ -321,7 +330,7 @@ server-data/resources/[sol]/gf_lobby/
     ├── js/votes.js            # vote de la carte de la file (toggle, décompte NUI)
     ├── js/squad.js            # panneau escouade + invitations
     ├── js/creator.js          # éditeur de personnage (visage, tenue, tatouages)
-    ├── js/customization.js    # onglets Armes (placeholder) et Personnage (éditeur)
+    ├── js/customization.js    # navigation principale et retour à l'accueil
     ├── js/parametres.js       # panneau Paramètres : SON, AFFICHAGE, COMMANDES, VISEUR
     └── data/tattoos.json      # catalogue vanilla compact (généré par script)
 ```

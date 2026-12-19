@@ -59,15 +59,6 @@
 .shop-buy .coin-face { fill: #040705; stroke: rgba(8, 13, 10, 0.9); }
 .shop-buy .coin-coeur { stroke: rgba(4, 7, 5, 0.55); }
 
-/* ------------------------------------------------------------ onglets internes */
-/* La maquette place ARMES / VOITURES entre la tête et le corps ; la vue
-   enregistrée ne reçoit que le corps : on annule son padding par les marges. */
-.hub-body > .hub-tabs { margin: -20px -32px 18px; }
-
-/* ------------------------------------------------------------ en-tête du corps */
-.shop-head { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
-.shop-intro { margin: 0; max-width: 620px; color: var(--gf-text-2); font-size: 14px; line-height: 1.5; }
-.shop-side { display: flex; align-items: center; gap: 12px; }
 .shop-balance {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px;
   border: 1px solid var(--gf-line-strong); background: var(--gf-surface);
@@ -75,15 +66,6 @@
 }
 .shop-balance .label { color: var(--gf-text-3); font-family: var(--gf-mono); font-size: 10px; letter-spacing: 0.14em; }
 .shop-balance-value { font-family: var(--gf-mono); font-size: 16px; font-weight: 800; }
-.shop-more-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.shop-more {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px;
-  border: 1px solid var(--gf-line-strong); background: transparent;
-  color: var(--gf-text-3);
-  font-family: var(--gf-mono); font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
-  cursor: not-allowed; opacity: 0.85;
-}
-.shop-more-sub { margin: 0; color: var(--gf-text-3); font-family: var(--gf-mono); font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase; }
 
 /* ------------------------------------------------------------ grille de packs */
 .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
@@ -109,22 +91,6 @@
     radial-gradient(70% 60% at 50% 45%, rgba(255, 255, 255, 0.06), transparent 70%),
     repeating-linear-gradient(90deg, rgba(233, 238, 234, 0.035) 0 1px, transparent 1px 48px),
     repeating-linear-gradient(0deg, rgba(233, 238, 234, 0.035) 0 1px, transparent 1px 48px);
-}
-.shop-rays {
-  position: absolute; z-index: -1; top: 50%; left: 50%; width: 150%; aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-  background: repeating-conic-gradient(from 0deg, var(--pack, #3dff57) 0deg 6deg, transparent 6deg 22deg);
-  opacity: 0.10;
-  animation: shop-spin 40s linear infinite;
-  pointer-events: none;
-  mask-image: radial-gradient(closest-side, #000 20%, transparent 75%);
-  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 75%);
-}
-.shop-halo {
-  position: absolute; z-index: -1; top: 52%; left: 50%; width: 70%; aspect-ratio: 1.6;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(closest-side, var(--pack, #3dff57), transparent);
-  opacity: 0.18; pointer-events: none;
 }
 /* Vignettes gf_thumbs (png transparents) à la place des dessins vectoriels
    de la maquette ; mêmes largeurs que .shop-art. */

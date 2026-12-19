@@ -243,3 +243,15 @@ test('un premier état en erreur affiche le message du serveur sans attendre 12 
   assert.match(corps.textContent, /Pass indisponible\./, 'le délai remplace le message du serveur');
   assert.doesNotMatch(corps.textContent, /Pas de réponse/);
 });
+
+test('Le pass aligne le gratuit et le premium du même palier malgré un envoi désordonné', () => {
+  const { corps } = monter({ rewards: recompenses().reverse() });
+  const paliers = chercher(corps, '.pass-tier');
+  assert.equal(paliers.length, 2);
+  const premier = chercher(paliers[0], '.pass-card');
+  assert.equal(premier.length, 2);
+  assert.match(premier[0].textContent, /100 trèfles/);
+  assert.match(premier[1].textContent, /200 trèfles/);
+  assert.equal(chercher(paliers[1], '.pass-card').length, 1);
+  assert.match(paliers[1].textContent, /SCAR-H/);
+});

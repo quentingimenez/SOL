@@ -55,6 +55,7 @@ files {
   'html/css/boutique.css',
   'html/css/finitions.css',
   'html/css/parametres.css',
+  'html/css/pages.css',
   'html/img/sol-logo.png',
   'html/js/nui.js',
   'html/js/avatar.js',
@@ -91,8 +92,8 @@ files {
   'html/fonts/OFL-jetbrains-mono.txt',
   -- Image du fond de scène, chargée par CreateRuntimeTextureFromImage (client.lua).
   'img/backdrop.jpg',
-  'html/img/caisse-armes.svg',
-  'html/img/caisse-voitures.svg',
+  'html/img/caisse-armes.png',
+  'html/img/caisse-voitures.png',
 }
 
 dependencies {
