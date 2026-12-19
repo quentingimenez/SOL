@@ -226,7 +226,7 @@ local menu = F.sandbox({
         GetPlayers = function() return { ALICE } end,
         GetConvar = function(_, defaut) return defaut end,
         GetConvarInt = function(_, defaut) return defaut end,
-        GetResourceState = function() return 'stopped' end,
+        GetResourceState = function(nom) return nom == 'gf_stats' and 'started' or 'stopped' end,
     },
 })
 for _, fichier in ipairs({ 'config.lua', 'menu_state.lua', 'server.lua' }) do
