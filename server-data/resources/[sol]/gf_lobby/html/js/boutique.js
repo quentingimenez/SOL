@@ -13,12 +13,13 @@
   if (!Lobby || typeof Lobby.el !== 'function' || !window.Hub) return;
   var el = Lobby.el;
 
-  var ONGLETS = [{ id: 'armes', label: 'ARMES', kind: 'arme' }, { id: 'voitures', label: 'VOITURES', kind: 'vehicule' }];
+  var tools;
+  var ONGLETS = [{ id: 'tout', label: 'TOUT' }, { id: 'armes', label: 'ARMES', kind: 'arme' }, { id: 'voitures', label: 'VOITURES', kind: 'vehicule' }];
 
   var body = null;
   var packs = null;
   var balance = null;
-  var onglet = 'armes';
+  var onglet = 'tout';
   var enCours = null; // id du pack pendant un achat
   var achetes = {};    // ids achetés depuis l'ouverture de la page
   var garde = null;    // minuteur de la garde d'achat (null hors achat)
@@ -41,8 +42,6 @@
 
   function visuel(p) {
     var box = el('div', 'shop-visual');
-    box.appendChild(el('span', 'shop-rays'));
-    box.appendChild(el('span', 'shop-halo'));
     if (p.photo) {
       var img = el('img', 'shop-photo');
       img.src = p.photo;
@@ -75,8 +74,7 @@
     if (enCours === p.id) b.appendChild(el('span', null, 'ACHAT EN COURS…'));
     else {
       b.appendChild(el('span', null, 'ACHETER'));
-      b.appendChild(window.GfCoin.icon());
-      b.appendChild(el('span', null, format(p.price)));
+      b.setAttribute('aria-label', 'Acheter ' + p.label + ' pour ' + format(p.price) + ' coins');
     }
     b.addEventListener('click', function () { acheter(p); });
     return b;
@@ -123,26 +121,15 @@
   function rendre() {
     if (!visible()) return;
     body.replaceChildren();
-    var head = el('div', 'shop-head');
-    head.appendChild(el('p', 'shop-intro', 'Dépense tes coins dans les packs du serveur : armes custom livrées ' +
-      'dans ton casier, voitures livrées dans ton garage. Chaque pack est visible en entier avant l’achat — aucun tirage au sort.'));
-    var side = el('div', 'shop-side');
     var solde = el('div', 'shop-balance');
     solde.appendChild(el('span', 'label', 'SOLDE'));
     solde.appendChild(window.GfCoin.icon());
     solde.appendChild(el('span', 'shop-balance-value', balance === null ? '—' : format(balance)));
-    side.appendChild(solde);
-    var more = el('div', 'shop-more-wrap');
-    var lien = el('button', 'shop-more', 'OBTENIR DES COINS');
-    lien.type = 'button';
-    lien.disabled = true;
-    lien.title = 'En v1, aucun achat en ligne : les coins sont crédités par l’équipe du serveur.';
-    more.appendChild(lien);
-    more.appendChild(el('p', 'shop-more-sub', 'LIEN BOUTIQUE EN LIGNE — BIENTÔT'));
-    side.appendChild(more);
-    head.appendChild(side);
-    body.appendChild(head);
-    body.appendChild(onglets());
+    if (tools) tools.replaceChildren(onglets(), solde);
+    else {
+      body.appendChild(onglets());
+      body.appendChild(solde);
+    }
     if (!packs) {
       body.appendChild(el('p', 'hub-empty', 'Chargement des packs…'));
       return;
@@ -151,14 +138,12 @@
     var grille = el('div', 'shop-grid');
     var visibles = 0;
     packs.forEach(function (p) {
-      if (p.kind !== kind) return;
+      if (onglet !== 'tout' && p.kind !== kind) return;
       visibles += 1;
       grille.appendChild(carte(p));
     });
     body.appendChild(grille);
     if (!visibles) body.appendChild(el('p', 'hub-empty', 'Aucun pack dans cette catégorie.'));
-    body.appendChild(el('p', 'shop-foot', 'v1 — aucun achat contre de l’argent réel · les coins sont crédités par ' +
-      'l’équipe du serveur (commande admin) · lien tebex : bientôt'));
   }
 
   /* Garde d'achat : le serveur répond toujours, mais une réponse peut ne jamais
@@ -191,11 +176,10 @@
     armerGarde();
   }
 
-  window.Hub.register('boutique', 'BOUTIQUE', function (node) {
+  window.Hub.register('boutique', 'BOUTIQUE', function (node, head) {
+    tools = head;
     body = node;
     achetes = {};
-    enCours = null;
-    annulerGarde();
     rendre();
     Lobby.send('hubBoutique');
   });

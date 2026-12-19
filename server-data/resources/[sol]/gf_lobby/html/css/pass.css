@@ -27,7 +27,7 @@
 .pass-premium-active { display: inline-flex; align-items: center; gap: 8px; align-self: center; padding: 10px 14px; border: 1px solid var(--gf-accent-line); background: var(--gf-accent-weak); color: var(--gf-accent); font-family: var(--gf-font-label); font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
 .pass-premium-active .icon { width: 14px; height: 14px; }
 
-/* Récompenses : deux grilles (piste gratuite / piste premium). */
+/* Récompenses : pistes gratuite et premium par palier. */
 .pass-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
 .pass-card { display: flex; flex-direction: column; gap: 4px; padding: 0 0 12px; border: 1px solid var(--gf-line); background: rgba(11, 17, 13, 0.9); text-align: left; transition: border-color var(--gf-fast) var(--gf-ease), background var(--gf-fast) var(--gf-ease); }
 .pass-card:hover:not(:disabled) { border-color: var(--gf-accent-line); background: rgba(14, 33, 18, 0.92); }
@@ -42,15 +42,7 @@
 .pass-card.is-locked .hub-photo, .pass-card.is-locked-premium .hub-photo { filter: grayscale(0.8) brightness(0.7); }
 .pass-card.is-pending { opacity: 0.6; }
 
-.pass-card-tier { padding: 6px 14px 0; color: var(--gf-text-3); font-family: var(--gf-font-label); font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
 .pass-card-track { padding: 0 14px; color: var(--gf-text-3); font-family: var(--gf-font-label); font-size: 10px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; }
 .pass-card-qty { padding: 0 14px; color: var(--gf-text-2); font-family: var(--gf-font-label); font-size: 12px; font-weight: 700; }
 .pass-card-state { display: inline-flex; align-items: center; gap: 6px; margin-top: auto; padding: 8px 14px 0; color: var(--gf-text-3); font-family: var(--gf-font-label); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 .pass-card-state .icon { width: 13px; height: 13px; flex: 0 0 auto; }
-
-/* Onglet du haut surligné pendant que la fenêtre du pass est ouverte —
-   même règle que finitions.css pour inventaire / caisses / classement
-   (finitions.css, hors du lot, n'est pas modifiée ; la spécificité de cette
-   règle dépasse celle des :hover de finitions.css, l'ordre de chargement ne
-   gêne donc pas). */
-body[data-hub="pass"] #main-nav .cust-tab[data-hub="pass"] { background: var(--gf-accent-weak); color: var(--gf-text); box-shadow: inset 0 -3px 0 var(--gf-accent); }

@@ -1,9 +1,4 @@
-/* Écrans des onglets du lobby, dans une grande fenêtre au-dessus du lobby :
-   - INVENTAIRE : ARMES (casier de gf_inventory : emplacements, recherche,
-     catégories, coloris groupés : choix de la couleur puis de l'emplacement), VOITURES, PERSONNAGE ;
-   - LEADERBOARD : victoires en attaque de zone ;
-   - AMIS et PARAMÈTRES : icônes en haut à droite.
-   Données par hub.lua (callbacks hub*, messages hub*). ES5 strict, après app.js. */
+/* Pages du lobby. Données et actions transmises par hub.lua. */
 (function () {
   'use strict';
 
@@ -31,11 +26,9 @@
   var chosen = {};
   var filter = { text: '', category: '' };
   var searchTimer = null;
-
   function norm(text) {
     return String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   }
-
   function iconNode(name) {
     if (name === 'gear') {
       var span = el('span', 'hub-icon');
@@ -44,40 +37,48 @@
     }
     return Lobby.icon(name, 'hub-icon');
   }
-
   function button(className, text, onClick) {
     var b = el('button', className, text);
     b.type = 'button';
     if (onClick) b.addEventListener('click', onClick);
     return b;
   }
-
   function empty(text) {
     return el('p', 'hub-empty', text);
   }
 
   // ------------------------------------------------------------ fenêtre
+  var tools, footer;
+  function selectPage(name) {
+    document.querySelectorAll('#main-nav [data-hub]').forEach(function (tab) {
+      if (tab.getAttribute('data-hub') === name) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    });
+  }
   function build() {
     if (root) return;
     var host = document.querySelector('#lobby-chrome') || document.body;
     root = el('div', 'hub-backdrop hidden');
     var panel = el('div', 'hub-panel');
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('role', 'region');
+    panel.setAttribute('aria-labelledby', 'hub-title');
     var head = el('div', 'hub-head');
     titleNode = el('h2', 'hub-title', '');
     head.appendChild(titleNode);
-    var close = button('icon-btn hub-close', '', closeHub);
-    close.setAttribute('aria-label', 'Fermer');
-    close.appendChild(Lobby.icon('close'));
-    head.appendChild(close);
+    titleNode.id = 'hub-title';
     panel.appendChild(head);
     tabsNode = el('div', 'hub-tabs');
-    panel.appendChild(tabsNode);
+    head.appendChild(tabsNode);
+    tools = el('div', 'hub-tools');
+    head.appendChild(tools);
     body = el('div', 'hub-body');
     panel.appendChild(body);
+    var foot = el('footer', 'hub-foot');
+    footer = el('span');
+    foot.appendChild(footer);
+    foot.appendChild(button('hub-return', 'ÉCHAP   /   ACCUEIL', closeHub));
+    panel.appendChild(foot);
     root.appendChild(panel);
-    root.addEventListener('mousedown', function (event) { if (event.target === root) closeHub(); });
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && root && !root.classList.contains('hidden')) {
         event.preventDefault();
@@ -89,11 +90,16 @@
 
   // Vues ajoutées par d'autres fichiers (crates.js) : { title, show(body) }.
   var extraViews = {};
-
   function open(name) {
     if (!TITLES[name] && !extraViews[name]) return;
     build();
     if (view === 'inventory' && lockerTab(invTab) && name !== 'inventory') Lobby.send('hubLockerClosed');
+    if (name !== view) { clearTimeout(searchTimer); body.replaceChildren(); }
+    selectPage(name);
+    tools.replaceChildren();
+    footer.textContent = name === 'crates' ? 'Doublons   /   50 % du prix remboursé' :
+      name === 'leaderboard' ? 'SOL PVP   /   Victoires en attaque de zone' : 'SOL PVP   /   ' + (TITLES[name] || extraViews[name].title);
+    body.scrollTop = 0;
     view = name;
     document.body.setAttribute('data-hub', name); // onglet du haut surligné (finitions.css)
     titleNode.textContent = TITLES[name] || extraViews[name].title;
@@ -101,7 +107,7 @@
     if (name === 'inventory') showInventory(invTab);
     else if (name === 'leaderboard') showLeaderboard();
     else if (name === 'friends') showFriends();
-    else if (extraViews[name]) { setTabs([], null, null); body.replaceChildren(); extraViews[name].show(body); }
+    else if (extraViews[name]) { setTabs([], null, null); body.replaceChildren(); extraViews[name].show(body, tools); }
     else showSettings();
   }
 
@@ -115,6 +121,9 @@
     if (!root || root.classList.contains('hidden')) return;
     root.classList.add('hidden');
     if (view === 'inventory' && lockerTab(invTab)) Lobby.send('hubLockerClosed');
+    selectPage('home');
+    var accueil = document.querySelector('#main-nav [data-hub=home]');
+    if (accueil) accueil.focus({ preventScroll: true });
     view = null;
     document.body.removeAttribute('data-hub');
   }
@@ -136,6 +145,7 @@
   function showInventory(tab) {
     if (lockerTab(invTab) && !lockerTab(tab)) Lobby.send('hubLockerClosed');
     invTab = tab;
+    body.scrollTop = 0;
     setTabs(INV_TABS, tab, showInventory);
     body.replaceChildren();
     if (tab === 'weapons') {
@@ -190,6 +200,8 @@
     card.appendChild(el('strong', 'hub-card-name', weapon.label || weapon.name));
     card.appendChild(el('span', 'hub-card-meta', weapon.category || ''));
     if (window.SolCard) window.SolCard(card, weapon);
+    var rank = card.querySelector('.sol-rank');
+    if (rank) card.style.setProperty('--rarity', rank.style.color);
     if (group.members.length > 1) {
       var row = el('div', 'hub-swatches');
       group.members.forEach(function (other) {
@@ -349,6 +361,7 @@
     return card;
   }
 
+  var carFilter = '';
   function renderVehicles() {
     if (view !== 'inventory' || invTab !== 'vehicles' || !locker) return;
     var cars = Array.isArray(locker.vehicles) ? locker.vehicles : [];
@@ -369,11 +382,22 @@
       if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
     });
     bar.appendChild(search);
+    var chips = el('div', 'hub-chips');
+    if (!cars.some(function (car) { return car.rarete === carFilter; })) carFilter = '';
+    [''].concat(Object.keys(RARITY)).forEach(function (key) {
+      if (key && !cars.some(function (car) { return car.rarete === key; })) return;
+      chips.appendChild(button('hub-chip' + (carFilter === key ? ' is-active' : ''), RARITY[key] || 'Toutes', function () {
+        carFilter = key;
+        renderVehicles();
+      }));
+    });
+    bar.appendChild(chips);
     bar.appendChild(el('span', 'hub-card-meta', cars.length + (cars.length > 1 ? ' voitures' : ' voiture')));
     body.appendChild(bar);
     var query = norm(vehicleText).trim();
     var grid = el('div', 'hub-grid');
     cars.forEach(function (car) {
+      if (carFilter && car.rarete !== carFilter) return;
       if (query && norm((car.label || car.model) + ' ' + (car.marque || '')).indexOf(query) < 0) return;
       grid.appendChild(vehicleCard(car));
     });
@@ -400,6 +424,11 @@
   });
 
   // ------------------------------------------------------------ classement
+  function crest(n) {
+    var wing = '<path d="M75 41L7 23L24 42L67 54ZM66 60L24 48L39 64L65 72ZM65 78L40 70L56 84L78 91Z"/>';
+    return '<svg viewBox="0 0 240 120" fill="currentColor">'+wing+'<g transform="translate(240 0) scale(-1 1)">'+wing+'</g><path d="M120 16L169 34L161 81L120 113L79 81L71 34Z" fill="#121619" stroke="currentColor" stroke-width="3"/><path d="M120 24L161 39L154 77L120 104L86 77L79 39Z" fill="currentColor" opacity=".17"/><text x="118" y="85" fill="currentColor" font-family="Sol" font-size="68" text-anchor="middle">'+n+'</text>'+(n===1?'<path d="M98 22L94 2L110 12L120 0L130 12L146 2L142 22Z"/>':'')+'</svg>';
+  }
+
   function showLeaderboard() {
     setTabs([], null, null);
     body.replaceChildren(empty('Chargement du classement…'));
@@ -408,45 +437,49 @@
 
   Lobby.on('hubLeaderboard', function (payload) {
     if (view !== 'leaderboard') return;
-    body.replaceChildren();
     var me = payload && payload.me;
-    if (me && me.rank) {
-      var bandeau = el('div', 'hub-me');
-      bandeau.appendChild(el('span', 'hub-me-rank', '#' + me.rank));
-      var texte = el('span', 'hub-me-text');
-      texte.appendChild(el('small', null, 'Ton rang'));
-      texte.appendChild(document.createTextNode(me.attackWins + (me.attackWins > 1 ? ' victoires' : ' victoire') + ' en attaque de zone'));
-      bandeau.appendChild(texte);
-      body.appendChild(bandeau);
-    }
     var top = Array.isArray(payload && payload.top) ? payload.top : [];
-    if (!top.length) { body.appendChild(empty('Aucune partie jouée pour l’instant.')); return; }
-    var podium = el('div', 'hub-podium');
-    top.slice(0, 3).forEach(function (row) {
-      var carte = el('div', 'hub-podium-card is-' + row.rank);
-      carte.appendChild(el('span', 'hub-podium-rank', String(row.rank)));
-      carte.appendChild(el('span', 'hub-podium-name', row.name));
-      var wins = el('span', 'hub-podium-wins');
-      wins.appendChild(el('strong', null, String(row.attackWins)));
-      wins.appendChild(document.createTextNode(' victoires en attaque'));
-      carte.appendChild(wins);
-      podium.appendChild(carte);
+    tools.replaceChildren();
+    tools.appendChild(el('span', 'mono', 'Attaque de zone'));
+    if (me && me.rank) tools.appendChild(el('strong', 'green', 'Ton rang  #' + me.rank + '  /  ' + me.attackWins + ' victoires'));
+    if (!top.length) { body.replaceChildren(empty('Aucune partie jouée pour l’instant.')); return; }
+    var podium = el('div', 'podium');
+    top.slice(0, 3).forEach(function (row, i) {
+      var card = el('article', 'champ' + (i === 0 ? ' first' : ''));
+      card.style.setProperty('--c', ['#ffcf65', '#cfdef3', '#ec9b68'][i]);
+      card.setAttribute('data-no', '0' + (i + 1));
+      card.innerHTML = crest(i + 1); // SVG local, indice borné de 1 à 3.
+      if (me && me.rank === row.rank) card.appendChild(el('span', 'hub-card-slot', 'TOI'));
+      var name = el('h2', '', row.name);
+      name.title = row.name;
+      card.appendChild(name);
+      card.appendChild(el('p', '', row.attackWins + (row.attackWins > 1 ? ' VICTOIRES' : ' VICTOIRE')));
+      card.appendChild(el('small', '', row.wins + ' victoires au total   /   ' + row.kills + ' éliminations'));
+      podium.appendChild(card);
     });
-    body.appendChild(podium);
-    var table = el('table', 'hub-table');
-    var head = el('tr');
-    ['#', 'JOUEUR', 'VICTOIRES ATTAQUE', 'VICTOIRES', 'KILLS'].forEach(function (t) { head.appendChild(el('th', '', t)); });
+    body.replaceChildren(podium);
+    if (top.length <= 3) return;
+    var table = el('table', 'standings');
+    var head = el('tr', 'line labels');
+    ['Rang', 'Joueur', 'Victoires attaque', 'Victoires totales', 'Éliminations'].forEach(function (s) {
+      head.appendChild(el('th', '', s));
+    });
     var thead = el('thead');
     thead.appendChild(head);
     table.appendChild(thead);
-    var tbody = el('tbody');
-    top.forEach(function (row) {
-      var classes = (row.rank <= 3 ? 'hub-podium-' + row.rank : '') + (me && me.rank === row.rank ? ' is-me' : '');
-      var tr = el('tr', classes.trim());
-      [row.rank, row.name, row.attackWins, row.wins, row.kills].forEach(function (v) { tr.appendChild(el('td', '', String(v))); });
-      tbody.appendChild(tr);
+    var rows = el('tbody');
+    top.slice(3).forEach(function (row) {
+      var mine = me && me.rank === row.rank;
+      var tr = el('tr', 'line' + (mine ? ' me' : ''));
+      [row.rank, row.name, row.attackWins, row.wins, row.kills].forEach(function (value, i) {
+        var cell = el('td');
+        cell.appendChild(el(i === 1 ? 'b' : 'span', '', String(value)));
+        if (mine && i === 1) cell.appendChild(el('em', '', 'TOI'));
+        tr.appendChild(cell);
+      });
+      rows.appendChild(tr);
     });
-    table.appendChild(tbody);
+    table.appendChild(rows);
     body.appendChild(table);
   });
 
@@ -559,5 +592,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountIcons);
   else mountIcons();
 
+  Lobby.on('close', closeHub);
+  Lobby.on('launching', closeHub);
   window.Hub = { open: open, close: closeHub, register: register, current: current };
 })();

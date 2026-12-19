@@ -153,6 +153,13 @@
     principal.appendChild(el('p', 'pass-xp', 'XP TOTALE : ' + format(pass.xp)));
 
     var head = el('div', 'pass-head');
+    var vedette = (pass.rewards || []).slice().reverse().find(function (r) { return r && photos[r.id]; });
+    if (vedette) {
+      var image = el('img', 'pass-feature');
+      image.src = photos[vedette.id];
+      image.alt = '';
+      head.appendChild(image);
+    }
     head.appendChild(principal);
     head.appendChild(zonePremium(pass));
     return head;
@@ -210,7 +217,7 @@
       card.appendChild(el('div', 'hub-photo hub-placeholder', textePlace(reward.kind)));
     }
 
-    card.appendChild(el('span', 'pass-card-tier', 'PALIER ' + niveau));
+    card.setAttribute('data-track', reward.piste);
     card.appendChild(el('span', 'pass-card-track', textePiste(reward.piste)));
     card.appendChild(el('strong', 'hub-card-name', reward.label || reward.id || ''));
 
@@ -272,18 +279,24 @@
     var premium = pass.premium === true;
     body.appendChild(entete(pass));
     var rewards = Array.isArray(pass.rewards) ? pass.rewards : [];
-    var sections = [
-      { piste: 'free', titre: 'PISTE GRATUITE' },
-      { piste: 'premium', titre: 'PISTE PREMIUM' }
-    ];
-    sections.forEach(function (section) {
-      body.appendChild(el('p', 'hub-section', section.titre));
-      var grille = el('div', 'pass-grid');
-      rewards.forEach(function (reward) {
-        if (reward && reward.piste === section.piste) grille.appendChild(carte(reward, premium));
-      });
-      body.appendChild(grille);
+    var grille = el('div', 'pass-grid');
+    var niveaux = {};
+    rewards.forEach(function (reward) {
+      if (!reward || !Number(reward.niveau)) return;
+      var n = Number(reward.niveau);
+      if (!niveaux[n]) niveaux[n] = {};
+      niveaux[n][reward.piste] = reward;
     });
+    Object.keys(niveaux).forEach(function (n) {
+      var tier = el('div', 'pass-tier');
+      tier.appendChild(el('p', 'mono', 'Palier ' + n));
+      ['free', 'premium'].forEach(function (piste) {
+        var reward = niveaux[n][piste];
+        tier.appendChild(reward ? carte(reward, premium) : el('div', 'pass-absent'));
+      });
+      grille.appendChild(tier);
+    });
+    body.appendChild(grille);
     body.scrollTop = scroll;
   }
 

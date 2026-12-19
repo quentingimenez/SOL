@@ -216,3 +216,14 @@ test('une réponse du serveur (hubBoutiqueResult) efface la minuterie de garde',
   lobby.emettre('hubBoutiqueResult', { ok: false, id: 'keyhawk', reason: 'funds', balance: 5000 });
   assert.equal(temps.actives(), 0, 'minuterie de garde restée armée après la réponse');
 });
+
+test('Tout rassemble les deux types de packs et les filtres restent réversibles', () => {
+  const { corps } = ouvrir();
+  assert.equal(chercher(corps, '.shop-card').length, 4);
+  onglet(corps, 'VOITURES').click();
+  assert.equal(chercher(corps, '.shop-card').length, 2);
+  assert.ok(carte(corps, 'Trackhawk'));
+  onglet(corps, 'TOUT').click();
+  assert.ok(carte(corps, 'SCAR-H'));
+  assert.ok(carte(corps, 'Trackhawk'));
+});
