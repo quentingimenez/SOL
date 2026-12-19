@@ -52,7 +52,7 @@ do
     end
 end
 
--- Véhicule de base des modes (redzone, attaque de zone). Un ancien choix
+-- Véhicule de base des modes (redzone, attaque de zone). Seul un choix versionné
 -- enregistré dans custom/custom.json l'emporte (commande /customveh retirée).
 Config.DefaultModel = 'gbbisonhf'
 
@@ -69,7 +69,7 @@ Config.DefaultCustom = {
 }
 
 -- Fichier où le véhicule de base et les customs sont enregistrés (dans la ressource)
--- Format : { base = modèle, customs = { [modèle] = { ...propriétés... } } }.
+-- Format : { baseVersion = 2, base = modèle, customs = { [modèle] = { ...propriétés... } } }.
 -- Plus tard : un véhicule et une custom par joueur et par mode.
 Config.CustomFile = 'custom/custom.json'
 

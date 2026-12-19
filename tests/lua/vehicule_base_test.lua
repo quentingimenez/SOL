@@ -1,7 +1,7 @@
 -- =============================================================================
 --  Test de gf_vehicles : véhicule de base des modes (redzone, attaque) et sa
 --  custom par défaut. Sans choix enregistré (custom.json), c'est le Bison HF
---  en noir intégral ; un choix enregistré dans custom/custom.json l'emporte.
+--  en noir intégral ; un nouveau choix versionné l'emporte.
 --  Lancement : lua5.4 tests/lua/vehicule_base_test.lua
 -- =============================================================================
 
@@ -28,7 +28,7 @@ local function serveur(fichier)
         AddEventHandler = function() end,
         json = { decode = function(texte)
             if texte == '{"default":{}}' then return { default = {} } end
-            if texte == 'choix' then return { base = 'keyhawk', customs = { gbbisonhf = { primary = { r = 200, g = 0, b = 0 } } } } end
+            if texte == 'choix' or texte == 'ancien' then return { baseVersion = texte == 'choix' and 2 or nil, base = 'keyhawk', customs = { gbbisonhf = { primary = { r = 200, g = 0, b = 0 } } } } end
             return nil
         end, encode = function() return '{}' end },
         print = function() end,
@@ -48,7 +48,11 @@ assert(noir.secondary.r == 0 and noir.secondary.g == 0 and noir.secondary.b == 0
 assert(noir.wheelColor == 0 and noir.pearl == 0, 'jantes et nacré noirs')
 assert(noir.windowTint == 1, 'vitres noir intégral')
 
--- Un choix d'admin enregistré l'emporte sur le défaut.
+local ancien = serveur('ancien')
+assert(ancien.gf_vehicle_base == 'gbbisonhf', 'un ancien choix ne remplace plus le Bison HF')
+assert(ancien.gf_vehicle_customs.gbbisonhf.primary.r == 200, 'la migration conserve les personnalisations')
+
+-- Un nouveau choix explicite reste possible.
 local choisi = serveur('choix')
 assert(choisi.gf_vehicle_base == 'keyhawk', 'véhicule choisi par un admin conservé')
 assert(choisi.gf_vehicle_customs.gbbisonhf.primary.r == 200, 'custom choisie par un admin conservée')
