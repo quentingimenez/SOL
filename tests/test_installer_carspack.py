@@ -172,6 +172,15 @@ class InstallerCarspack(unittest.TestCase):
         self.assertNotIn("rs6_spoiler_absent", kit)
         self.assertIn("misc_a", kit, "pièce sans modèle (bascule d'os) gardée")
 
+    def test_kit_ignore_les_pieces_vides_ou_non_installees(self) -> None:
+        with zipfile.ZipFile(self.zip, "a") as z:
+            z.writestr("pack/stream/[Audi]/rs6/stream/rs6_spoiler_absent.yft", "")
+            z.writestr("pack/stream/[BMW]/m3/stream/rs6_spoiler_absent.yft", "x")
+        self.assertEqual(0, self.installer())
+        kit = (self.cible / "data/rs6/carcols.meta").read_text(encoding="utf-8")
+        self.assertNotIn("rs6_spoiler_absent", kit)
+        self.assertFalse(any(self.cible.rglob("rs6_spoiler_absent.yft")))
+
     def test_voiture_inconnue_refusee(self) -> None:
         self.selection.write_text("rs6 inexistante\n", encoding="utf-8")
         self.assertEqual(1, self.installer())

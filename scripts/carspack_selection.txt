@@ -3,6 +3,8 @@
 # Variantes retirées : déclarées par le pack sans modèle 3D (488nlargosp, manso488sp,
 # 488lbspider, 488sp2, w463as, w463a, g5502019, g632019x, g634x4, gt2rs2).
 # rs7c8beast retirée : son modèle 3D ne se charge pas en jeu (délai dépassé, photo en boucle).
+# Tri visuel : camions, 6x6, limousine, gros tout-terrain et préparations extrêmes écartés.
+# Kits incomplets : s8d4 (pare-chocs vide), bentaygam, sex6, g632019, g65.
 vantage23
 ikx3abt20
 mansrs6
@@ -16,12 +18,9 @@ rs615
 rs666
 rs7wide
 s1
-s8d4
 ben17
-bentaygam
 ckbmwm4offwhite
 e39touring
-e92bb
 g81hr
 m3g80mp
 m3mafia
@@ -63,11 +62,9 @@ sf90
 MGT
 mustang65
 rmodmustang
-2022jeep
 abhawk
 demonhawkk
 KillerHwak
-rmodjeepg
 1016rwdevo
 1016urus
 18performante
@@ -81,14 +78,12 @@ lbperfs
 manscountach
 mansurus
 rmodsvj
-sex6
 sian
 sinacp
 terzo
 terzo1
 TTSTO
 urusbeastedit
-Urus_Stretch_6
 vanztt
 vanzur
 venatus
@@ -100,11 +95,7 @@ neonp1
 p1lbwk
 rmodp1gtr
 senna
-G632019
 G63Sam
-g65
-g700brabusretuned
-g900przemo6x6
 gl63
 GLK
 GODzVIPS63AMG
@@ -120,11 +111,7 @@ waldw222
 350z
 rmodgtr
 skyline
-204sPetro
-carsonswbc6
 loweyezv
-tieens
-yoti
 17mansorypnmr
 911gtrs
 911turbos
@@ -141,20 +128,16 @@ porche911speedhunter
 taycanani
 techart17
 venuum911
-dawn
 dawnonyx
 kln
 rculi
-Rolls6x6
 rrphantom
 rrwraith
 wraith
-2019tundrac
 a80
 a90sh
 amarok
 crownbp
-gfuckedsupra
 gt86trust
 mk4hycade
 suprapandem

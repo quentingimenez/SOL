@@ -272,13 +272,16 @@ def planifier(pack: Pack, voitures: list[Voiture]) -> Plan:
             chemin = PurePosixPath(relatif)
             nom = chemin.name.lower()
             if chemin.suffix.lower() in MODELES:
+                # Un modèle vide peut masquer la pièce d'origine sans la remplacer.
+                taille = pack.taille(relatif)
+                if taille == 0:
+                    continue
                 cible = f"stream/{dossier_cible(v.marque)}/{nom_dossier}/{nom}"
                 if nom in vus and vus[nom] != cible:
                     collisions.append(f"{nom} ({vus[nom]} et {cible})")
                     continue
                 vus[nom] = cible
                 copies[relatif] = cible
-                taille = pack.taille(relatif)
                 if taille > TAILLE_LOURDE:
                     lourds.append((cible, taille))
             elif nom in REGLAGES or LAYOUTS.match(nom):
@@ -316,9 +319,10 @@ def planifier(pack: Pack, voitures: list[Voiture]) -> Plan:
     sans_modele = [v.modele for v in voitures if f"{v.modele}.yft" not in modeles_3d]
     gardees = [v for v in voitures if v.modele not in sans_modele]
     plan = Plan(gardees, copies, reglages, audio, fichiers_audio, lourds, collisions, sans_modele)
+    presents = modeles_installes(plan)
     for relatif, cible in copies.items():
         if cible.endswith("/carcols.meta"):
-            plan.pieces_retirees += retirer_pieces_absentes(lire_texte(pack, relatif), modeles_du_pack(pack))[1]
+            plan.pieces_retirees += retirer_pieces_absentes(lire_texte(pack, relatif), presents)[1]
     return plan
 
 
@@ -326,10 +330,8 @@ def lire_texte(pack: Pack, relatif: str) -> str:
     return pack.lire(relatif).decode("utf-8", "replace")
 
 
-def modeles_du_pack(pack: Pack) -> set[str]:
-    if not hasattr(pack, "_modeles"):
-        pack._modeles = {PurePosixPath(f).stem.lower() for f in pack.fichiers if f.lower().endswith(".yft")}
-    return pack._modeles
+def modeles_installes(plan: Plan) -> set[str]:
+    return {PurePosixPath(f).stem for f in plan.copies.values() if f.endswith(".yft")}
 
 
 # ---------------------------------------------------------------- Écriture
@@ -377,9 +379,10 @@ def ecrire(pack: Pack, plan: Plan, cible: Path) -> None:
     cible.parent.mkdir(parents=True, exist_ok=True)
     travail = Path(tempfile.mkdtemp(prefix=".carspack-", dir=cible.parent))
     try:
+        presents = modeles_installes(plan)
         for relatif, destination in plan.copies.items():
             if destination.endswith("/carcols.meta"):
-                texte, _ = retirer_pieces_absentes(lire_texte(pack, relatif), modeles_du_pack(pack))
+                texte, _ = retirer_pieces_absentes(lire_texte(pack, relatif), presents)
                 (travail / destination).parent.mkdir(parents=True, exist_ok=True)
                 (travail / destination).write_text(texte, encoding="utf-8", newline="")
             else:
