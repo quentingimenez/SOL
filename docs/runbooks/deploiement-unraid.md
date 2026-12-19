@@ -289,14 +289,18 @@ il remet seulement le conteneur dans son état antérieur.
 
 ## Voitures du pack
 
-Les voitures du pack (ADR [0009](../adr/0009-pack-voitures-hors-git.md)) ne sont
-ni dans le dépôt ni dans l'image : elles se copient une fois sur Unraid, puis à
-chaque changement de `scripts/carspack_selection.txt`.
+Le [pack SOL 64](https://github.com/quentingimenez/SOL/releases/tag/carspack-64-v1)
+contient les 60 voitures de la sélection et une copie de référence des quatre
+véhicules déjà dans l’image, dont le Bison HF de départ (`gbbisonhf`).
+Les modèles additionnels restent hors de l’image ([ADR 0009](../adr/0009-pack-voitures-hors-git.md)).
+Une mise à jour de l’image seule ne remplace donc pas le pack monté.
 
-1. Sur le poste de développement, installer le pack
-   (`py scripts/installer_carspack.py <archive>`, voir
-   [`ajouter-un-modele.md`](../ajouter-un-modele.md)).
-2. Copier le dossier `server-data/resources/carspack/` vers
+1. Télécharger `SOL-64.zip` et `SOL-64.zip.sha256` depuis la release.
+   Vérifier avec `sha256sum -c SOL-64.zip.sha256` puis extraire le ZIP.
+   Conserver le dossier `carspack/` seul. Les photos sont déjà fournies par
+   l’image. Conserver les personnalisations existantes de `gf_vehicles`.
+2. Serveur arrêté, sauvegarder le dossier précédent hors du montage, puis
+   copier le nouveau dossier `carspack/` vers
    `/mnt/user/appdata/sol/carspack` (partage réseau ou `scp -r`),
    puis `chown -R 10001:10001 /mnt/user/appdata/sol/carspack`.
 3. Dans le modèle du conteneur `SOL-FXServer`, ajouter un chemin

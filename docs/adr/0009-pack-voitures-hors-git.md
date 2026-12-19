@@ -4,6 +4,14 @@
 - **Date** : 2026-12-01
 - **Décideurs** : Warden696
 
+## Mise à jour pour SOL 64
+
+La sélection validée passe à 60 voitures additionnelles (1,07 Go) et quatre
+véhicules intégrés. Les photos sont versionnées et le ZIP complet est publié
+dans GitHub Releases. Le montage reste séparé de l’image Docker.
+Voir le [guide Unraid](../runbooks/deploiement-unraid.md#voitures-du-pack).
+Les volumes et le refus de réduction cités ci-dessous décrivent la décision initiale.
+
 ## Contexte
 
 L'utilisateur fournit un pack de 229 voitures (archive de 5,2 Go, utilisation
