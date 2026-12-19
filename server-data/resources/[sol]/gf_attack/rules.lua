@@ -209,6 +209,8 @@ local function demarrerSelection(etat, liste, maintenantMs)
         autobalance(etat, liste)
     end
 
+    -- Dernier passage avant la première apparition, jamais à l'arrivée d'un joueur isolé.
+    ajouter(liste, { type = 'nettoyerVehicules' })
     etat.manche = etat.manche + 1
     etat.phase = 'select'
     etat.echeance = maintenantMs + etat.config.SelectTimeMs

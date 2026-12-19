@@ -381,6 +381,17 @@ local function sendMatchResults(winner, participants, partis, score)
     end)
 end
 
+-- Une seule partie occupe le bucket enregistré par mode.lua. Une voiture
+-- abandonnée peut ne plus être suivie par gf_core ou avoir changé de propriétaire.
+local function nettoyerVehicules()
+    eachPlayer(function(src) core:DeleteVehicle(src, Config.Bucket) end)
+    for _, veh in ipairs(GetAllVehicles()) do
+        if DoesEntityExist(veh) and GetEntityRoutingBucket(veh) == Config.Bucket then
+            DeleteEntity(veh)
+        end
+    end
+end
+
 -- ---------------------------------------------------------------- Effets
 -- Le serveur interprète les effets rendus par AttackRules, dans leur ordre.
 local executer
@@ -471,7 +482,10 @@ executer = function(effets)
                 announce(e.src, 'Manche en cours', 'Tu joueras dès la prochaine manche', e.dureeMs)
             end
             -- Pas de modèle 'matchArrete' : c'est l'effet matchArrete qui parle.
+        elseif e.type == 'nettoyerVehicules' then
+            nettoyerVehicules()
         elseif e.type == 'finManche' then
+            nettoyerVehicules()
             -- Journal local de la fin de manche (même en cas de fin de match).
             TriggerEvent('gf:roundEnded', {
                 mode = 'attack', manche = etat.manche, gagnant = e.gagnant, raison = e.raison,
@@ -481,7 +495,6 @@ executer = function(effets)
                 local scoreText = ('%s %d - %d %s'):format(
                     Config.Teams.A.label, e.score.A, e.score.B, Config.Teams.B.label)
                 eachPlayer(function(src)
-                    core:DeleteVehicle(src) -- véhicules de la manche retirés, morts compris (fin de match : retour lobby)
                     announce(src, etat.equipes[src] == e.gagnant and 'MANCHE GAGNÉE' or 'MANCHE PERDUE',
                         e.raison .. '  ·  ' .. scoreText, e.dureeMs)
                 end)
@@ -498,18 +511,19 @@ executer = function(effets)
                 score = { A = e.score.A, B = e.score.B },
             })
             sendMatchResults(e.gagnant, e.participants, e.partis, e.score)
-        elseif e.type == 'retourLobby' then
-            -- L'état a déjà été réinitialisé par les règles : on reproduit
-            -- l'ancien gf:modeLeft avant de renvoyer le joueur au lobby.
-            clearItems(e.src)
-            TriggerClientEvent('gf_ui:match_results', e.src, nil)
+        elseif e.type == 'retourLobby' or e.type == 'nettoyerJoueur' then
+            local retour = e.type == 'retourLobby'
+            if retour then
+                clearItems(e.src)
+                TriggerClientEvent('gf_ui:match_results', e.src, nil)
+            end
             if GetPlayerName(e.src) then
                 core:SetTeam(e.src, nil)
                 Player(e.src).state:set('gf_alive', nil, true)
                 TriggerClientEvent('gf_ui:loadout_close', e.src)
                 TriggerClientEvent('gf_attack:clear', e.src)
             end
-            core:SetMode(e.src, 'lobby')
+            if retour then core:SetMode(e.src, 'lobby') end
         elseif e.type == 'chargerCarte' then
             if e.mode == 'recharger' then
                 loadMap(zoneIndex)
@@ -518,13 +532,6 @@ executer = function(effets)
             end
         elseif e.type == 'effacerResultats' then
             TriggerClientEvent('gf_ui:match_results', e.src, nil)
-        elseif e.type == 'nettoyerJoueur' then
-            if GetPlayerName(e.src) then
-                core:SetTeam(e.src, nil)
-                Player(e.src).state:set('gf_alive', nil, true)
-                TriggerClientEvent('gf_ui:loadout_close', e.src)
-                TriggerClientEvent('gf_attack:clear', e.src)
-            end
         elseif e.type == 'recompenseKevlar' then
             local inv = Items[e.src]
             if inv and etat.vivants[e.src] and inv.kevlar < Config.MaxKevlars then
@@ -548,6 +555,7 @@ executer = function(effets)
         elseif e.type == 'classement' then
             classementSale = true
         elseif e.type == 'matchArrete' then
+            nettoyerVehicules()
             announceAll('Match arrêté', 'Par un administrateur', 4000)
             TriggerEvent('gf:matchAborted', { mode = 'attack' }) -- journal local de l'arrêt
         end

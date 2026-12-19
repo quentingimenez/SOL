@@ -177,6 +177,7 @@ local function nouveau(ressources, reglages)
         })
 
         env.Player = function() return { state = { set = function() end } } end
+        env.GetAllVehicles = function() return {} end
         env.GetPlayers = function()
             local liste = {}
             for src, j in pairs(monde.joueurs) do

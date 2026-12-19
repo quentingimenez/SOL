@@ -127,6 +127,7 @@ local function newHarness(admin)
         -- On renvoie EXACTEMENT h.aceValue : pas de repli sur h.admin, sinon nil
         -- retomberait sur le faux coreExport.IsAdmin et masquerait le bug des BOOL.
         env.IsPlayerAceAllowed = function() return h.aceValue end
+        env.GetAllVehicles = function() return {} end
         env.GetPlayers = function() return {} end
         env.GetPlayerPed = function() return 0 end
         env.GetEntityCoords = function() return newVector(0, 0, 0) end

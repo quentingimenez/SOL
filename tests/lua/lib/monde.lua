@@ -158,6 +158,7 @@ function M.nouveau(ressources, options)
             etats[src] = etats[src] or {}
             return { state = { set = function(_, cle, valeur) etats[src][cle] = valeur end } }
         end
+        env.GetAllVehicles = function() return {} end
         env.GetPlayers = function()
             local liste = {}
             for src, j in pairs(monde.joueurs) do

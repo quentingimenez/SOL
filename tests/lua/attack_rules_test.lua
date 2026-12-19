@@ -87,7 +87,7 @@ local CONFIG = {
 }
 
 local TYPES_ATTENDUS = {
-    phase = true, equipe = true, vivant = true, apparition = true, spectateur = true,
+    nettoyerVehicules = true, phase = true, equipe = true, vivant = true, apparition = true, spectateur = true,
     menuArmes = true, fermerMenuArmes = true, objets = true, armes = true, degeler = true,
     protection = true, notifier = true, annonce = true, finManche = true, finMatch = true,
     retourLobby = true, chargerCarte = true, effacerResultats = true, nettoyerJoueur = true,

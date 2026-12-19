@@ -17,6 +17,7 @@
 --      clic droit pour changer de joueur).
 -- =============================================================================
 Config = {}
+Config.Bucket = 1 -- instance réservée à la partie Attaque de zone
 
 -- La recherche de partie est dans gf_lobby (Config.Matchmaking) : elle fait
 -- entrer les joueurs quand attackMin joueurs attendent, au plus attackMax.

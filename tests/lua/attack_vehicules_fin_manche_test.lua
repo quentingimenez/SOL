@@ -12,10 +12,22 @@ local supprimes = {}
 local horloge = 0
 local manchesFinies = 0
 local fils = {}
+-- Deux instances au même endroit et un véhicule du lobby.
+local voitures = { [10] = 1, [11] = 1, [20] = 2, [30] = 0 }
+local apparitions = 0
 
 local core = setmetatable({}, { __index = function(_, nom)
     if nom == 'DeleteVehicle' then
         return function(_, src) supprimes[#supprimes + 1] = src end
+    end
+    if nom == 'Spawn' then
+        return function(_, _, opts)
+            if opts.vehicle then
+                assert(not voitures[12], 'un véhicule tardif précède le nouvel attaquant')
+                apparitions = apparitions + 1
+                voitures[100 + apparitions] = 1
+            end
+        end
     end
     if nom == 'Peut' then return function() return true end end
     if nom == 'GetMode' then return function() return 'attack' end end
@@ -38,6 +50,17 @@ env = setmetatable({
     GetGameTimer = function() return horloge end,
     GetPlayerName = function(src) return 'joueur' .. tostring(src) end,
     GetPlayers = function() return {} end,
+    GetAllVehicles = function()
+        local liste = { 99 } -- entité disparue pendant le relevé
+        for veh in pairs(voitures) do liste[#liste + 1] = veh end
+        return liste
+    end,
+    DoesEntityExist = function(veh) return voitures[veh] ~= nil end,
+    GetEntityRoutingBucket = function(veh) return assert(voitures[veh]) end,
+    DeleteEntity = function(veh)
+        assert(voitures[veh] == 1, 'suppression hors de la partie')
+        voitures[veh] = nil
+    end,
     GetPlayerPed = function() return 0 end, -- aucun attaquant dans la zone
     GetResourceState = function() return 'missing' end,
     GetCurrentResourceName = function() return 'gf_attack' end,
@@ -80,6 +103,9 @@ local function avancer(secondes)
     end
 end
 avancer(120)
+voitures[10], voitures[11] = 1, 1 -- abandonnée et non enregistrée
+avancer(1)
+assert(voitures[10] and voitures[11], 'aucun nettoyage en combat')
 
 -- On tue tour à tour chaque joueur jusqu'à la fin de la manche : un camp vidé
 -- termine la manche (règles de AttackRules).
@@ -94,4 +120,14 @@ local vus = {}
 for _, src in ipairs(supprimes) do vus[src] = true end
 assert(vus[1] and vus[2], 'fin de manche : les véhicules des deux joueurs doivent être supprimés ('
     .. #supprimes .. ' suppression(s))')
-print('Attaque : véhicules supprimés à la fin de la manche')
+assert(not voitures[10] and not voitures[11], 'véhicules abandonnés encore présents')
+voitures[12] = 1 -- synchronisation tardive pendant la pause
+local avant = apparitions
+avancer(env.Config.EndDelay + 1)
+assert(apparitions > avant and voitures[100 + apparitions], 'le nouveau véhicule doit rester')
+avancer(env.Config.SelectTime + env.Config.PlacementTime + 2)
+voitures[13] = 1
+handlers['gf:playerKilled'](1, nil, 0, 'attack')
+assert(manchesFinies == 2 and not voitures[13], 'nettoyage également à la victoire finale')
+assert(voitures[20] and voitures[30], 'autre partie et lobby préservés')
+print('Attaque : véhicules nettoyés avant inversion et en fin de match')
