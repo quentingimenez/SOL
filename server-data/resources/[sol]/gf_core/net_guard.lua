@@ -3,16 +3,62 @@
 --  Décide quelles actions réseau d'un client sont refusées. Aucune native FiveM
 --  ici : server_net_guard.lua lit l'événement, annule et écrit le journal.
 --
---  Règle 1 : un client agit sur SON personnage, jamais sur celui d'un autre
---  joueur. Un événement de jeu visant un personnage est refusé seulement si ce
---  personnage a pour propriétaire réseau un autre joueur que l'expéditeur. Ses
---  propres armes, tâches, effets et tirs passent, y compris ceux du jeu normal.
---  Règle 2 : dans le doute (identifiant absent ou invalide, entité inconnue,
---  pas de propriétaire), l'événement passe. Un joueur honnête ne doit jamais
---  perdre son équipement ni sa voiture ici.
+--  Un client agit sur son personnage. Le contrôle de propriété ignore les
+--  cibles inconnues. Les plafonds de débit et d'effets restent indépendants.
 -- =============================================================================
 
 GardeReseau = {}
+
+-- Seuils serveur initiaux, à ajuster après observation. Retirer une ligne
+-- désactive uniquement le plafond correspondant. Chaque joueur commence avec
+-- une réserve pleine, puis récupère des crédits en continu.
+local plafonds = {
+    actions = { reserve = 192, parSeconde = 96 },
+    creations = { reserve = 40, parSeconde = 10 },
+    giveWeaponEvent = { reserve = 64, parSeconde = 16 },
+    removeWeaponEvent = { reserve = 64, parSeconde = 16 },
+    removeAllWeaponsEvent = { reserve = 16, parSeconde = 4 },
+    clearPedTasksEvent = { reserve = 32, parSeconde = 10 },
+    startProjectileEvent = { reserve = 96, parSeconde = 48 },
+    ptFxEvent = { reserve = 96, parSeconde = 48 },
+    fireEvent = { reserve = 32, parSeconde = 8 },
+    vehicule = { reserve = 8, parSeconde = 1 },
+    personnage = { reserve = 16, parSeconde = 4 },
+    objet = { reserve = 32, parSeconde = 8 },
+}
+
+-- En millièmes de crédit pour éviter les arrondis. Coût et mémoire constants
+-- par couple joueur / catégorie, même pendant une rafale prolongée.
+local function recharger(joueur, categorie, maintenant)
+    local plafond = plafonds[categorie]
+    if not plafond then return nil end
+    local maximum = plafond.reserve * 1000
+    local solde = joueur[categorie]
+    if not solde or maintenant < solde.instant then
+        solde = { credit = maximum, instant = maintenant }
+        joueur[categorie] = solde
+    end
+    local ajout = (maintenant - solde.instant) * plafond.parSeconde
+    solde.instant = maintenant
+    solde.credit = math.min(maximum, solde.credit + ajout)
+    return solde
+end
+
+local creations = { vehicule = true, personnage = true, objet = true }
+
+function GardeReseau.debitDepasse(etat, src, categorie, maintenant)
+    if not src or src <= 0 then return false end
+    local joueur = etat[src] or {}
+    etat[src] = joueur
+    local individuel = recharger(joueur, categorie, maintenant)
+    if individuel and individuel.credit < 1000 then return true end
+    local commun = recharger(joueur, creations[categorie] and 'creations' or 'actions', maintenant)
+    if commun and commun.credit < 1000 then return true end
+    -- Un refus ne consomme aucun crédit dans l'autre réserve.
+    if individuel then individuel.credit = individuel.credit - 1000 end
+    if commun then commun.credit = commun.credit - 1000 end
+    return false
+end
 
 -- Événements de jeu qui visent un personnage, et où lire son identifiant réseau
 -- dans le contenu reçu. fireEvent : liste de feux, seuls ceux qui ont isEntity
@@ -30,6 +76,14 @@ GardeReseau.VISANT_UN_PERSONNAGE = {
 -- Types d'entité (GetEntityType) et de population (GetEntityPopulationType).
 local PED, VEHICULE, OBJET = 1, 2, 3
 local POPULATION_MISSION = 7 -- créée par un script ; 1 à 6 : décor du jeu
+
+function GardeReseau.categorie(entite)
+    if entite.type == OBJET and entite.script and entite.script ~= '' then return 'objet' end
+    if entite.population ~= POPULATION_MISSION then return nil end
+    if entite.type == VEHICULE then return 'vehicule' end
+    if entite.type == PED and not entite.joueur then return 'personnage' end
+    return nil
+end
 local IDENTIFIANT_MAX = 8191 -- identifiant réseau d'objet : 13 bits
 
 --- Identifiant réseau valide, ou nil. Le contenu vient du client : seul un entier est accepté.
@@ -77,6 +131,13 @@ end
 --- @param entiteDe function(id) Renvoie { type, proprietaire }, ou nil si l'entité n'existe pas
 --- @return string|nil Détail pour le journal si refusé, sinon nil
 function GardeReseau.refusePersonnage(evenement, data, expediteur, entiteDe)
+    -- Contrôle des particules adapté de Warden (ADR 0023), même sans cible.
+    if evenement == 'ptFxEvent' and type(data) == 'table' and data.scale ~= nil then
+        local taille = data.scale
+        if type(taille) ~= 'number' or not (taille >= 0 and taille <= 5.0) then
+            return 'échelle de particules invalide'
+        end
+    end
     for _, id in ipairs(GardeReseau.visees(evenement, data)) do
         local entite = entiteDe(id)
         if entite and entite.type == PED and entite.proprietaire ~= nil

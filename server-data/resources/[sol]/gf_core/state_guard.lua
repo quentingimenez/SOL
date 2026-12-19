@@ -120,7 +120,8 @@ function GardeEtat.signalable(etat, src, cle, maintenant, intervalleMs)
     local ignores = entree.ignores
     if type(ignores) ~= 'number' then ignores = 0 end
 
-    if estNombreFini(dernier) and (maintenant - dernier) < intervalleMs then
+    -- Si le compteur de temps repart en arrière, ouvrir une nouvelle fenêtre.
+    if estNombreFini(dernier) and maintenant >= dernier and (maintenant - dernier) < intervalleMs then
         -- Signalement refusé : l'horodatage ne bouge pas, on compte l'écriture.
         entree.ignores = ignores + 1
         return false

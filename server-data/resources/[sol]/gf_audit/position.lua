@@ -7,7 +7,7 @@
 --  (vitesse maximale x temps écoulé), la distance parcourue la vide. Réserve
 --  vide = déplacement impossible. La réserve absorbe les relevés en retard, les
 --  chocs et les élans ; elle est plafonnée : rester immobile ne sert à rien.
---  La distance se mesure à plat (x, y) : une chute ne compte jamais.
+--  Les montées à pied ont une réserve séparée. Une chute ne compte jamais.
 -- =============================================================================
 
 AuditPosition = {}
@@ -76,7 +76,7 @@ function AuditPosition.oublier(etat, src)
 end
 
 --- Compare un relevé au précédent.
---- releve = { x, y, vehicule = bool, mort = bool,
+--- releve = { x, y, z (facultatif), vehicule = bool, mort = bool,
 ---            silenceMs = temps depuis le dernier message réseau du joueur }
 --- regles = Config.Audit.position (config.lua)
 --- Retourne l'anomalie à journaliser, ou nil.
@@ -123,18 +123,32 @@ function AuditPosition.mesure(etat, src, releve, maintenant, regles)
 
     local anomalie = nil
     local reserve = capacite
-    if joueur.x and maintenant > joueur.graceJusque then
+    local altitude = not enVehicule and estNombreFini(releve.z) and releve.z or nil
+    local verticale = regles.reserveMontee
+    if joueur.x and maintenant > joueur.graceJusque and maintenant >= joueur.instant then
         local dureeMs = maintenant - joueur.instant
         local dx, dy = releve.x - joueur.x, releve.y - joueur.y
         local distance = math.sqrt(dx * dx + dy * dy)
         local permis = math.min(joueur.reserve, capacite) + vitesse * dureeMs / 1000
+        local motif = 'deplacement-impossible'
+        if distance <= permis and altitude and joueur.z and verticale then
+            local gain = math.max(0, altitude - joueur.z)
+            local marge = math.min(joueur.verticale, verticale) + regles.vitesseMontee * dureeMs / 1000
+            if gain > marge then
+                motif, distance, permis = 'montee-impossible', gain, marge
+            else
+                verticale = marge - gain
+            end
+        end
         if distance <= permis then
             reserve = permis - distance -- plafonnée au relevé suivant
         elseif joueur.sauts > 0 and maintenant <= joueur.sautsJusque then
             consommerSaut(joueur, maintenant, regles)
         else
             anomalie = {
-                type = 'deplacement-impossible',
+                type = motif,
+                altitudeAvant = joueur.z,
+                altitudeApres = altitude,
                 distance = math.floor(distance * 10 + 0.5) / 10,
                 dureeMs = dureeMs,
                 vitesse = math.floor(distance / math.max(dureeMs, 1) * 10000 + 0.5) / 10,
@@ -146,6 +160,7 @@ function AuditPosition.mesure(etat, src, releve, maintenant, regles)
         end
     end
 
+    joueur.z, joueur.verticale = altitude, verticale
     joueur.x, joueur.y, joueur.instant, joueur.reserve = releve.x, releve.y, maintenant, reserve
     return anomalie
 end

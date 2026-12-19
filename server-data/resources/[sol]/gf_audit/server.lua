@@ -6,6 +6,8 @@ local regles = {
     fenetreMortMs = Config.Audit.fenetreMortMs,
     graceMs = Config.Audit.graceMs,
     tolerance = Config.Audit.tolerance,
+    vieMax = Config.Audit.vieMax,
+    armureMax = Config.Audit.armureMax,
 }
 
 local positions = AuditPosition.nouveau()
@@ -15,6 +17,70 @@ local Signalements = {} -- limite de débit du journal, par joueur (GardeEtat.si
 -- Joueurs audités : [src] = true. Tenue par les événements de gf_core, pour ne
 -- demander aucun mode par export dans la boucle.
 local Audites = {}
+local series, rapports, morts = {}, {}, {}
+local visee = Config.Audit.visee
+
+local function signalerVisee(src, motif, maintenant, detail)
+    if not GardeEtat.signalable(Signalements, src, motif, maintenant, visee.signalementMs) then return end
+    detail.src, detail.type = src, motif
+    TriggerEvent('gf:anomalie', detail)
+    print(('[gf_audit] anomalie %s joueur %d'):format(motif, src))
+end
+
+-- Une seule observation par rafale très courte (plombs et cibles multiples).
+-- Une touche au corps interrompt la série. Les refus ne comptent jamais.
+local function observerTouche(data, maintenant)
+    local src, cible = data.sender, data.victim
+    if not Config.Audit.enabled or not Audites[src] or not Audites[cible]
+        or src == cible or data.accepted ~= true or type(data.weapon) ~= 'number' then return end
+    local serie = series[src]
+    if data.component ~= 20 then series[src] = nil return end
+    if not serie or maintenant < serie[#serie].instant then
+        serie = {}
+        series[src] = serie
+    elseif maintenant - serie[#serie].instant < visee.intervalleMs then return end
+    if #serie >= visee.tetes then table.remove(serie, 1) end
+    serie[#serie + 1] = { instant = maintenant, cible = cible }
+    local duree = maintenant - serie[1].instant
+    if #serie < visee.tetes or duree > visee.fenetreMs then return end
+    local vues, distinctes = {}, 0
+    for _, touche in ipairs(serie) do
+        if not vues[touche.cible] then
+            vues[touche.cible] = true
+            distinctes = distinctes + 1
+        end
+    end
+    if distinctes >= visee.victimes then
+        signalerVisee(src, 'serie-tete', maintenant, { touches = #serie, victimes = distinctes, dureeMs = duree })
+    end
+end
+
+-- Les deux messages peuvent arriver dans n'importe quel ordre. Une victime
+-- ne peut fournir qu'une indication sur sa propre mort validée par gf_core.
+local function rapprocher(victime, maintenant)
+    local rapport, mort = rapports[victime], morts[victime]
+    if not rapport or not mort then return end
+    rapports[victime], morts[victime] = nil, nil
+    if rapport.tueur == mort.tueur and math.abs(rapport.instant - mort.instant) <= visee.correlationMs then
+        signalerVisee(mort.tueur, 'obstacle-signale', maintenant, { origine = 'victime', confirme = false })
+    end
+end
+
+RegisterNetEvent('gf_audit:obstacle', function(tueur)
+    local victime = tonumber(source)
+    if not Config.Audit.enabled or not Audites[victime] or type(tueur) ~= 'number'
+        or not Audites[tueur] or victime == tueur then return end
+    local maintenant = GetGameTimer()
+    if not GardeEtat.signalable(Signalements, victime, 'rapport', maintenant, visee.correlationMs) then return end
+    rapports[victime] = { tueur = tueur, instant = maintenant }
+    rapprocher(victime, maintenant)
+end)
+
+local function oublierVisee(src)
+    series[src], rapports[src], morts[src] = nil, nil, nil
+    for victime, r in pairs(rapports) do if r.tueur == src then rapports[victime] = nil end end
+    for victime, m in pairs(morts) do if m.tueur == src then morts[victime] = nil end end
+end
 
 AddEventHandler('gf:modeJoined', function(src, mode)
     -- nil hors des modes audités : la boucle ne parcourt que les joueurs en match.
@@ -22,6 +88,7 @@ AddEventHandler('gf:modeJoined', function(src, mode)
 end)
 
 AddEventHandler('gf:spawned', function(src)
+    series[src], rapports[src], morts[src] = nil, nil, nil
     AuditVie.apparition(etat, src, GetGameTimer(), regles)
     AuditPosition.apparition(positions, src, GetGameTimer(), reglesPosition)
 end)
@@ -52,24 +119,39 @@ end)
 
 AddEventHandler('gf:hit', function(data)
     if type(data) ~= 'table' or type(data.victim) ~= 'number' then return end
-    AuditVie.touche(etat, data.victim, data.willKill, data.accepted, GetGameTimer())
+    local maintenant = GetGameTimer()
+    AuditVie.touche(etat, data.victim, data.willKill, data.accepted, maintenant)
+    observerTouche(data, maintenant)
 end)
 
-AddEventHandler('gf:playerKilled', function(victim)
-    if type(victim) == 'number' then AuditVie.mort(etat, victim) end
+AddEventHandler('gf:playerKilled', function(victim, killer, arme, mode, depart)
+    if type(victim) ~= 'number' then return end
+    AuditVie.mort(etat, victim)
+    series[victim], morts[victim] = nil, nil
+    if not Config.Audit.enabled or depart or not Audites[victim] or not Audites[killer] or killer == victim then
+        rapports[victim] = nil
+        return
+    end
+    local maintenant = GetGameTimer()
+    morts[victim] = { tueur = killer, instant = maintenant }
+    rapprocher(victim, maintenant)
 end)
 
 AddEventHandler('gf:modeLeft', function(src)
+    oublierVisee(src)
     Audites[src] = nil
     AuditVie.oublier(etat, src)
     AuditPosition.oublier(positions, src)
 end)
 
 AddEventHandler('playerDropped', function()
-    Audites[source] = nil
-    AuditVie.oublier(etat, source)
-    AuditPosition.oublier(positions, source)
-    GardeEtat.oublier(Signalements, source)
+    local src = tonumber(source)
+    if not src then return end
+    oublierVisee(src)
+    Audites[src] = nil
+    AuditVie.oublier(etat, src)
+    AuditPosition.oublier(positions, src)
+    GardeEtat.oublier(Signalements, src)
 end)
 
 -- gf_audit redémarré en cours de partie : reprend les joueurs déjà en match.
@@ -94,11 +176,16 @@ local function auditerVie(src, ped, mort)
         return GetEntityHealth(ped), GetPedArmour(ped)
     end)
     if not okMesure then return end
-    local anomalies = AuditVie.mesure(etat, src, vie, armure, mort, GetGameTimer(), regles)
+    local maintenant = GetGameTimer()
+    local anomalies = AuditVie.mesure(etat, src, vie, armure, mort, maintenant, regles)
     for _, anomalie in ipairs(anomalies) do
-        anomalie.src = src
-        TriggerEvent('gf:anomalie', anomalie)
-        print(('[gf_audit] anomalie %s joueur %d'):format(tostring(anomalie.type), src))
+        local cle = anomalie.type .. ':' .. (anomalie.stat or '')
+        local ecrire, ignores = GardeEtat.signalable(Signalements, src, cle, maintenant, Config.Audit.signalementVieMs)
+        if ecrire then
+            anomalie.src, anomalie.ignores = src, ignores
+            TriggerEvent('gf:anomalie', anomalie)
+            print(('[gf_audit] anomalie %s joueur %d (%d autres)'):format(anomalie.type, src, ignores))
+        end
     end
 end
 
@@ -116,7 +203,7 @@ local function lireReleve(src, ped, mort)
             silence = math.max(silence, GetPlayerLastMsg(proprietaire))
         end
     end
-    releve.x, releve.y = pos.x, pos.y
+    releve.x, releve.y, releve.z = pos.x, pos.y, pos.z
     releve.vehicule, releve.mort, releve.silenceMs = vehicule ~= 0, mort, silence
 end
 

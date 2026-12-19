@@ -183,6 +183,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:modeLeft
   - gf:playerKilled
   - gf:spawned
+  - gf_audit:obstacle
   - gf_ui:hit
   - gf_ui:hud
   - gf_ui:kill

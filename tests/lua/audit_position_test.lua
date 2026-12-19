@@ -22,7 +22,7 @@ local function nouveau()
     function s.relever(options)
         options = options or {}
         local a = AuditPosition.mesure(s.etat, 1, {
-            x = options.x or s.x, y = options.y or s.y,
+            x = options.x or s.x, y = options.y or s.y, z = options.z,
             vehicule = s.vehicule == true, mort = s.mort == true,
             silenceMs = options.silenceMs or 30,
         }, s.t, REGLES)
@@ -426,6 +426,24 @@ do
     s.avancer(2, 0).sauter(900).avancer(2, 0)
     s.mort = false
     honnete(s.avancer(5, 0), 'corps déplacé pendant la mort, retour en vie sans apparition')
+end
+
+do
+    local s = nouveau().avancer(1, 0, { z = 30 })
+    for i = 1, 10 do s.avancer(1, 0, { z = 30 + i * 18 }) end
+    T.check(#s.anomalies > 0, 'ascension soutenue à pied')
+    s = nouveau().avancer(1, 0, { z = 800 })
+    s.avancer(1, 0, { z = 10 })
+    for i = 1, 90 do s.avancer(1, 4, { z = 10 + i * 3 }) end
+    honnete(s, 'chute et escalier')
+    AuditPosition.sautPrevu(s.etat, 1, s.t, REGLES)
+    s.avancer(1, 0, { z = 950 })
+    honnete(s, 'téléportation admin en altitude')
+    s.vehicule = true
+    s.avancer(10, 0, { z = 950 }).avancer(1, 0, { z = 1200 })
+    honnete(s, 'véhicule en altitude')
+    s = nouveau().avancer(1, 0, { z = 0 }).avancer(1, 0, { z = 0/0 }).avancer(1, 0, { z = 500 })
+    honnete(s, 'altitude invalide sans fausse alerte')
 end
 
 T.finish('audit position')

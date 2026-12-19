@@ -9,19 +9,26 @@
 
 -- [src][événement] = dernier refus écrit : GardeEtat limite le journal en débit.
 local limites = {}
+local debits = {}
 
 local function refuser(src, evenement, detail)
     CancelEvent()
     if not src or src <= 0 then return end
     local ecrire, ignores = GardeEtat.signalable(limites, src, evenement, GetGameTimer(), Config.NetGuardLogIntervalMs)
     if not ecrire then return end
+    TriggerEvent('gf:anomalie', {
+        type = 'refus-reseau', src = src, evenement = evenement, motif = detail, ignores = ignores,
+    })
     local suite = ignores > 0 and (' (%d autres non écrits)'):format(ignores) or ''
     print(('[gf_core] %s refusé pour %s (id %d) : %s%s')
         :format(evenement, GetPlayerName(src) or '?', src, detail, suite))
 end
 
 AddEventHandler('playerDropped', function()
-    GardeEtat.oublier(limites, source)
+    local src = tonumber(source)
+    if not src then return end
+    GardeEtat.oublier(limites, src)
+    debits[src] = nil
 end)
 
 -- ---------------------------------------------------------------- personnages
@@ -36,6 +43,9 @@ local function surPersonnage(evenement)
     return function(sender, data)
         if not Config.NetGuard[evenement] then return end
         local src = tonumber(sender)
+        if GardeReseau.debitDepasse(debits, src, evenement, GetGameTimer()) then
+            return refuser(src, evenement, 'débit dépassé')
+        end
         local detail = GardeReseau.refusePersonnage(evenement, data, src, entiteDe)
         if detail then refuser(src, evenement, detail) end
     end
@@ -79,5 +89,11 @@ AddEventHandler('entityCreating', function(entity)
     entite.modele = GetEntityModel(entity)
     lireCatalogue()
     local detail = GardeReseau.entiteRefusee(entite, permis)
-    if detail then refuser(NetworkGetEntityOwner(entity), 'entityCreating', detail) end
+    local categorie = GardeReseau.categorie(entite)
+    if not detail and not categorie then return end
+    local src = tonumber(NetworkGetEntityOwner(entity))
+    if detail then return refuser(src, 'entityCreating', detail) end
+    if GardeReseau.debitDepasse(debits, src, categorie, GetGameTimer()) then
+        refuser(src, 'entityCreating', 'débit dépassé : ' .. categorie)
+    end
 end)

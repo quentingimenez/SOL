@@ -241,7 +241,21 @@ do
         { weaponType = h.sb.env.ShotValidation.joaat('WEAPON_MINIGUN') })
 end
 
--- --------------------------------------------------- poings : journal seulement
+-- Portée des poings en observation puis en refus, selon la politique de distance.
+do
+    local h = partie({ config = refuser('distance') })
+    local poing = h.sb.env.ShotValidation.joaat('WEAPON_UNARMED')
+    local observation = partie()
+    observation.distance = 10.1
+    attendu(observation, 'journal-distance', false, 'portée anormale signalée', { weaponType = poing })
+    h.distance = 10.1
+    attendu(h, 'distance', true, 'coup de poing trop loin', { weaponType = poing })
+    attendu(h, 'distance', true, 'poing signé trop loin', { weaponType = poing - 0x100000000 })
+    attendu(h, 'ok', false, 'pistolet à la même distance')
+    h.distance = 10
+    attendu(h, 'ok', false, 'poing à la limite', { weaponType = poing })
+end
+
 do
     local h = partie()
     local caps = h.sb.env.Config.ShotValidation.damageCaps.WEAPON_UNARMED

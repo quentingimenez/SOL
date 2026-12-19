@@ -716,7 +716,7 @@ end
 
 -- Motif propre à UNE victime (mode, protégé, équipe, règle du mode, distance), ou nil si
 -- elle est permise. Second retour : motif en mode journal, signalé sans refuser.
-local function raisonVictime(sender, victim, sMode)
+local function raisonVictime(sender, victim, sMode, arme)
     if sMode ~= Modes[victim] then return 'mode' end
     if Proteges[victim] then return 'protege' end
     if Equipes[sender] and Equipes[sender] == Equipes[victim] and sender ~= victim then return 'equipe' end
@@ -724,7 +724,7 @@ local function raisonVictime(sender, victim, sMode)
     local autorise, erreurRegle = GfModeRegistre.allowDamage(sMode, sender, victim)
     if autorise == false then return erreurRegle and 'regle-mode-erreur' or 'regle-mode' end -- Config.ModeRuleErrorAction
     if sender == victim or not Config.ShotValidation.enabled then return nil end
-    return ShotValidation.verifierDistance(Validation.distanceJoueurs(sender, victim, GetPlayerPed, GetEntityCoords), REGLES_TIRS)
+    return ShotValidation.verifierDistance(Validation.distanceJoueurs(sender, victim, GetPlayerPed, GetEntityCoords), REGLES_TIRS, arme)
 end
 
 -- Contrôles du tir entier, faits une seule fois : explosion ou véhicule (jamais entre
@@ -777,7 +777,7 @@ AddEventHandler('weaponDamageEvent', function(sender, data)
     local raisons, signaux, permise, signalTir = {}, {}, false, nil
     if not raisonTir then
         for _, victim in ipairs(victimes) do
-            raisons[victim], signaux[victim] = raisonVictime(sender, victim, sMode)
+            raisons[victim], signaux[victim] = raisonVictime(sender, victim, sMode, data.weaponType)
             permise = permise or (not raisons[victim] and victim ~= sender)
         end
         if permise then raisonTir, signalTir = raisonDuTir(sender, data) end
