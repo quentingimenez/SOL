@@ -232,36 +232,6 @@ button {
     radial-gradient(760px 460px at 92% 40%, rgba(90, 184, 255, 0.11), transparent 70%);
 }
 
-.fx-grid {
-  position: absolute;
-  left: -10%;
-  right: -10%;
-  bottom: -6%;
-  height: 46%;
-  opacity: 0.22;
-  background-image:
-    linear-gradient(rgba(233, 238, 234, 0.14) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(233, 238, 234, 0.14) 1px, transparent 1px);
-  background-size: 80px 80px;
-  transform: perspective(520px) rotateX(66deg);
-  transform-origin: 50% 100%;
-  mask-image: linear-gradient(to top, #000 0%, transparent 82%);
-  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 82%);
-}
-
-.fx-scan {
-  position: absolute;
-  inset: 0;
-  opacity: 0.06;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(233, 238, 234, 0.5) 0,
-    rgba(233, 238, 234, 0.5) 1px,
-    transparent 1px,
-    transparent 4px
-  );
-}
-
 /* Application */
 #app {
   position: fixed;
@@ -1404,17 +1374,6 @@ body {
   background:
     radial-gradient(760px 460px at 50% 58%, rgba(61, 255, 87, 0.14), transparent 68%),
     radial-gradient(720px 440px at 12% 40%, rgba(61, 255, 87, 0.08), transparent 70%);
-}
-
-.fx-grid {
-  opacity: 0.16;
-  background-image:
-    linear-gradient(rgba(61, 255, 87, 0.18) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(61, 255, 87, 0.18) 1px, transparent 1px);
-}
-
-.fx-scan {
-  opacity: 0.04;
 }
 
 /* Photo de profil Cfx.re (html/js/avatar.js) : elle recouvre l'initiale,

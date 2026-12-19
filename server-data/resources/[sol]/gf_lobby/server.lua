@@ -225,6 +225,32 @@ RegisterNetEvent('gf_lobby:requestState', function()
     sendState(src)
 end)
 
+local sessions = {}
+AddEventHandler('playerJoining', function() sessions[source] = GetGameTimer() end)
+AddEventHandler('playerDropped', function() sessions[source] = nil end)
+
+-- Seuls les membres du groupe actuel peuvent être demandés par id serveur.
+RegisterNetEvent('gf_lobby:profile', function(id, request)
+    local src = source
+    local player, target = Players[src], type(id) == 'number' and Players[id]
+    if not player or not player.inLobby or not target or not target.inLobby then return end
+    if type(request) ~= 'number' or request < 1 or request > 2147483647 then return end
+    local party = findParty(src)
+    if src ~= id and (not party or findParty(id) ~= party) then return end
+    local now = GetGameTimer()
+    if player.lastProfile and now - player.lastProfile < 150 then return end
+    player.lastProfile = now
+    local function answer(stats)
+        if Players[src] ~= player or Players[id] ~= target or not player.inLobby then return end
+        if src ~= id and (findParty(src) ~= party or findParty(id) ~= party) then return end
+        if stats and sessions[id] then stats.session = math.floor((GetGameTimer() - sessions[id]) / 1000) end
+        TriggerClientEvent('gf_lobby:profileResult', src, { id = id, request = request, stats = stats })
+    end
+    if GetResourceState('gf_stats') ~= 'started' then return answer(nil) end
+    local ok = pcall(function() exports.gf_stats:GetPlayerStats(id, answer, true) end)
+    if not ok then answer(nil) end
+end)
+
 RegisterNetEvent('gf_lobby:requestPlayers', function()
     local src = source
     local player = Players[src]

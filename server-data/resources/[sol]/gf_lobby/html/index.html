@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="css/finitions.css">
   <link rel="stylesheet" href="css/parametres.css">
   <link rel="stylesheet" href="css/pages.css">
+  <link rel="stylesheet" href="css/home.css">
   <script src="https://cfx-nui-gf_ui/html/weapon-data.js"></script>
   <script src="https://cfx-nui-gf_ui/html/weapon-card.js"></script>
 </head>
@@ -23,8 +24,6 @@
   <div id="scene-fx" aria-hidden="true">
     <div class="fx-vignette"></div>
     <div class="fx-glow"></div>
-    <div class="fx-grid"></div>
-    <div class="fx-scan"></div>
   </div>
 
   <div id="app" class="hidden">
@@ -42,7 +41,6 @@
         <div id="build-badge" class="build-badge" title="Build du serveur : sha court du commit de l'image Docker">BUILD dev</div>
       </header>
 
-      <aside id="profile-panel" class="panel" aria-label="Profil"></aside>
       <aside id="squad-panel" class="panel" aria-label="Escouade"></aside>
 
 
@@ -51,6 +49,7 @@
       <section id="modes-bar" aria-label="Modes de jeu"></section>
     </div>
 
+    <aside id="profile-panel" class="panel hidden" role="dialog" aria-label="Profil"></aside>
     <div id="creator-root" class="hidden" aria-label="Création de personnage"></div>
 
     <div id="invite-root"></div>
@@ -93,6 +92,7 @@
   <script src="js/musique.js" defer></script>
   <script src="js/parametres.js" defer></script>
   <script src="js/hub.js" defer></script>
+  <script src="js/profile.js" defer></script>
   <script src="js/economy.js" defer></script>
   <script src="js/crates.js" defer></script>
   <script src="js/pass.js" defer></script>

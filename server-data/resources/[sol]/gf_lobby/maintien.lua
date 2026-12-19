@@ -7,6 +7,28 @@
 --  client.lua (GFLobbyClient).
 -- =============================================================================
 
+-- Visibilité limitée à cette image. Les joueurs hors cadre restent dans le groupe.
+local function limiterScene(etat)
+    local membres = etat.party and etat.party.members
+    if not membres or #membres <= 4 then return end
+    local slot = 1
+    for _, membre in ipairs(membres) do
+        if membre.isSelf then slot = membre.slot break end
+    end
+    for _, membre in ipairs(membres) do
+        if not GFLobbyScene.visible(slot, membre.slot) then
+            local index = GetPlayerFromServerId(membre.id)
+            if index ~= -1 then
+                local ped = GetPlayerPed(index)
+                if ped ~= 0 and ped ~= PlayerPedId() then
+                    SetEntityLocallyInvisible(ped)
+                    SetEntityNoCollisionEntity(PlayerPedId(), ped, true)
+                end
+            end
+        end
+    end
+end
+
 -- Remet à sa place un personnage qui n'est plus gelé. Un ped gelé n'est jamais
 -- touché : une page ouverte peut l'avoir emprunté (custom de voiture sur le
 -- toit de la Maze Bank, vue d'un admin).
@@ -42,7 +64,9 @@ end)
 -- avant d'avoir eu le temps de tomber (0,2 m en 200 ms, mesuré).
 CreateThread(function()
     while true do
-        if GFLobbyClient.etat() then
+        local etat = GFLobbyClient.etat()
+        if etat then
+            limiterScene(etat)
             tenir()
             Wait(0)
         else

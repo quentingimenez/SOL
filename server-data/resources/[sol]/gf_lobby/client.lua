@@ -601,7 +601,7 @@ local function presentLobby(currentState)
             if type(member) == 'table' and member.isSelf then slot = member.slot break end
         end
     end
-    slot = slot or 1
+    slot, count = GFLobbyScene.displaySlot(slot or 1, count)
     local party = currentState.party and currentState.party.id
     local x, y, z = slotPosition(slot, count)
     -- Un état sans changement pour la scène (file, votes, joueurs en ligne) ne

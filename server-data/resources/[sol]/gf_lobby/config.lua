@@ -22,7 +22,7 @@ Config.PedModels = {
 }
 
 Config.Party = {
-  maxSize = 4,
+  maxSize = 10,
   inviteTimeout = 30, -- secondes
   inviteCooldown = 2, -- secondes entre deux invitations
   modeCooldown = 1,   -- secondes entre deux changements de mode

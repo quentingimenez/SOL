@@ -93,6 +93,7 @@
   function open(name) {
     if (!TITLES[name] && !extraViews[name]) return;
     build();
+    window.SolProfile.close();
     if (view === 'inventory' && lockerTab(invTab) && name !== 'inventory') Lobby.send('hubLockerClosed');
     if (name !== view) { clearTimeout(searchTimer); body.replaceChildren(); }
     selectPage(name);
@@ -110,15 +111,13 @@
     else if (extraViews[name]) { setTabs([], null, null); body.replaceChildren(); extraViews[name].show(body, tools); }
     else showSettings();
   }
-
   function register(name, title, show) {
     if (typeof name === 'string' && typeof show === 'function') extraViews[name] = { title: title, show: show };
   }
-
   function current() { return view; }
-
   function closeHub() {
     if (!root || root.classList.contains('hidden')) return;
+    window.SolProfile.close();
     root.classList.add('hidden');
     if (view === 'inventory' && lockerTab(invTab)) Lobby.send('hubLockerClosed');
     selectPage('home');
@@ -127,7 +126,6 @@
     view = null;
     document.body.removeAttribute('data-hub');
   }
-
   function setTabs(list, active, onPick) {
     tabsNode.replaceChildren();
     tabsNode.classList.toggle('hidden', !list.length);
@@ -139,9 +137,7 @@
 
   // ------------------------------------------------------------ inventaire
   var INV_TABS = [{ id: 'weapons', label: 'ARMES' }, { id: 'vehicles', label: 'VOITURES' }, { id: 'character', label: 'PERSONNAGE' }];
-
   function lockerTab(tab) { return tab === 'weapons' || tab === 'vehicles'; }
-
   function showInventory(tab) {
     if (lockerTab(invTab) && !lockerTab(tab)) Lobby.send('hubLockerClosed');
     invTab = tab;
@@ -170,7 +166,6 @@
       body.appendChild(perso);
     }
   }
-
   function families(weapons) {
     var groups = [];
     var byFamily = {};
@@ -455,6 +450,7 @@
       card.appendChild(name);
       card.appendChild(el('p', '', row.attackWins + (row.attackWins > 1 ? ' VICTOIRES' : ' VICTOIRE')));
       card.appendChild(el('small', '', row.wins + ' victoires au total   /   ' + row.kills + ' éliminations'));
+      window.SolProfile.bind(card, row);
       podium.appendChild(card);
     });
     body.replaceChildren(podium);
@@ -477,6 +473,7 @@
         if (mine && i === 1) cell.appendChild(el('em', '', 'TOI'));
         tr.appendChild(cell);
       });
+      window.SolProfile.bind(tr, row);
       rows.appendChild(tr);
     });
     table.appendChild(rows);

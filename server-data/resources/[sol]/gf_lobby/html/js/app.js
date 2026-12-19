@@ -11,6 +11,8 @@
   var ICONS = {
     logo:
       '<svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 2.6 27.2 9v14L16 29.4 4.8 23V9L16 2.6Z" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="16" r="6.1" stroke="currentColor" stroke-width="1.4"/><path d="M16 8.2v4.1M16 19.7v4.1M8.2 16h4.1M19.7 16h4.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    skull:
+      '<svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="21" stroke="currentColor" stroke-width="3" stroke-dasharray="29 4" transform="rotate(5 24 24)"/><path fill="currentColor" fill-rule="evenodd" d="M24 10C7 10 6 29 16 31L17 37H21V33H23V37H25V33H27V37H31L32 31C42 29 41 10 24 10ZM15 21Q14 30 22 26L21 23ZM33 21L27 23L26 26Q34 30 33 21ZM24 26L21.5 31H26.5Z"/></svg>',
     target:
       '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.2" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
     zone:
@@ -21,6 +23,7 @@
       '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8.2" r="3.1" stroke="currentColor" stroke-width="1.6"/><path d="M3.4 19.2c.4-3.2 2.6-5.1 5.6-5.1s5.2 1.9 5.6 5.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M15.3 6.2a2.6 2.6 0 0 1 0 5M16.1 14.5c2.4.3 4 2 4.4 4.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     lock:
       '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4.8" y="10.2" width="14.4" height="10.3" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M8.2 10.2V8a3.8 3.8 0 0 1 7.6 0v2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12 14.5v2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 7 0 0 1 16 0v2"/></svg>',
     users:
       '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9.2" cy="8.4" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 19.4c.4-3.4 2.7-5.3 5.7-5.3s5.3 1.9 5.7 5.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M15.8 5.6a3 3 0 0 1 0 5.7M16.7 14.3c2.3.4 3.8 2.1 4.1 4.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
     crown:
@@ -155,12 +158,6 @@
     }
   }
 
-  // Nom affiché : pseudo Steam ou Discord, sinon FiveM (etat.lua, displayNameOf).
-  function displayName() {
-    if (!state || !state.me) return '';
-    return state.me.displayName || state.me.name || 'Joueur';
-  }
-
   function setScreen(screen) {
     var creator = screen === 'creator';
     document.body.classList.toggle('screen-creator', creator);
@@ -233,59 +230,6 @@
     buildBadge('OK', 'ok');
   }
 
-  function renderProfile() {
-    var host = $('#profile-panel');
-    if (!host || !state || !state.me) return;
-    host.replaceChildren();
-    var name = displayName() || 'Joueur';
-    var id = Number(state.me.id) || 0;
-    var initial = name.trim().charAt(0).toUpperCase() || '?';
-    var leader = !!state.me.isLeader;
-    var hue = (id * 47 + 18) % 360;
-
-    var top = el('div', 'profile-top');
-    // Photo de profil (Cfx.re, Steam ou Discord) quand le serveur la fournit, sinon l'initiale.
-    var cfx = state.me.cfx && typeof state.me.cfx === 'object' ? state.me.cfx : {};
-    top.appendChild(window.GFAvatar.creer('profile-avatar', initial, hue, cfx.avatar));
-    var identity = el('div', 'profile-identity');
-    identity.appendChild(el('p', 'eyebrow', 'Profil'));
-    identity.appendChild(el('h2', 'profile-name', name));
-    identity.appendChild(el('p', 'profile-id', 'JOUEUR #' + id));
-    var compte = [];
-    var sources = { cfx: 'Cfx.re', steam: 'Steam', discord: 'Discord' };
-    if (typeof cfx.pseudo === 'string') compte.push((sources[cfx.source] || 'Cfx.re') + ' · ' + cfx.pseudo);
-    if (typeof cfx.depuis === 'string') compte.push('depuis ' + cfx.depuis.slice(0, 4));
-    if (typeof cfx.titre === 'string') compte.push(cfx.titre);
-    if (compte.length) identity.appendChild(el('p', 'profile-cfx', compte.join(' · ')));
-    top.appendChild(identity);
-    host.appendChild(top);
-
-    host.appendChild(el('div', 'profile-rule'));
-
-    var stats = el('dl', 'profile-stats');
-    var role = el('div', 'profile-stat');
-    role.appendChild(el('dt', '', 'Rôle'));
-    var roleValue = el('dd', 'role-value');
-    roleValue.appendChild(icon(leader ? 'crown' : 'users'));
-    roleValue.appendChild(el('span', '', leader ? "Chef d'escouade" : 'Membre'));
-    role.appendChild(roleValue);
-    stats.appendChild(role);
-
-    var presence = el('div', 'profile-stat');
-    presence.appendChild(el('dt', '', 'Statut'));
-    var presenceValue = el('dd', 'presence-value');
-    presenceValue.appendChild(el('span', 'status-dot'));
-    presenceValue.appendChild(el('span', '', 'Dans le lobby'));
-    presence.appendChild(presenceValue);
-    stats.appendChild(presence);
-    host.appendChild(stats);
-
-    var foot = el('div', 'profile-foot');
-    foot.appendChild(el('span', 'profile-foot-label', 'SOLPVP'));
-    foot.appendChild(el('span', 'profile-foot-tag', 'LOBBY'));
-    host.appendChild(foot);
-  }
-
   function startHeartbeat() {
     if (heartbeatTimer) window.clearInterval(heartbeatTimer);
     heartbeatTimer = window.setInterval(function () {
@@ -324,7 +268,6 @@
     markSynced();
     revealApp();
     renderStatus();
-    renderProfile();
     if (!screenOverride) setScreen(next.me.character ? 'lobby' : 'creator');
     if (next.party.launching !== true) hideTransition();
     startHeartbeat();

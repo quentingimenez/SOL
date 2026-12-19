@@ -138,7 +138,7 @@ end)
 --- callback(stats) est TOUJOURS appelé exactement une fois.
 --- stats = { kills, deaths, matches, wins, memberSince } ou nil si inconnu.
 --- L'identifiant complet ne sort jamais de cette ressource ni des logs.
-exports('GetPlayerStats', function(src, callback)
+exports('GetPlayerStats', function(src, callback, includeLoadout)
     if not estAppelable(callback) then return end
 
     local function livrer(stats)
@@ -160,17 +160,24 @@ exports('GetPlayerStats', function(src, callback)
     local function repondre(stats)
         if repondu then return end
         repondu = true
+        if includeLoadout and stats and GFStats.equipment then GFStats.equipment({ stats }) end
         livrer(stats)
     end
 
-    local requete = [[
+    local requete = includeLoadout and [[
+        SELECT p.kills, p.deaths, p.matches, p.wins, l.slot1, l.slot2,
+               DATE_FORMAT(p.first_seen, '%d/%m/%Y') AS member_since
+        FROM (SELECT 1) u
+        LEFT JOIN gf_stats_players p ON p.identifier = ?
+        LEFT JOIN gf_player_loadout l ON l.identifier = ?
+    ]] or [[
         SELECT kills, deaths, matches, wins,
                DATE_FORMAT(first_seen, '%d/%m/%Y') AS member_since
         FROM gf_stats_players WHERE identifier = ?
     ]]
 
     local ok, err = pcall(function()
-        exports.oxmysql:single(requete, { identifiant }, function(ligne)
+        exports.oxmysql:single(requete, includeLoadout and { identifiant, identifiant } or { identifiant }, function(ligne)
             if type(ligne) ~= 'table' then
                 repondre(nil)
                 return
@@ -181,6 +188,7 @@ exports('GetPlayerStats', function(src, callback)
                 matches = tonumber(ligne.matches) or 0,
                 wins = tonumber(ligne.wins) or 0,
                 memberSince = ligne.member_since or nil,
+                slot1 = ligne.slot1, slot2 = ligne.slot2,
             })
         end)
     end)

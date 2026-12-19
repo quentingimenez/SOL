@@ -68,9 +68,10 @@ end)
 
 verifier('classement : rangs et valeurs numériques', function()
     local top = GFSocial.classement({
-        { display_name = 'Nhics', attack_wins = '12', wins = 20, kills = 300 },
+        { display_name = 'Nhics', attack_wins = '12', wins = 20, kills = 300, deaths = "50", matches = 40, identifier = "privé" },
         { display_name = '', attack_wins = 3, wins = '4', kills = nil },
     })
+    assert(top[1].deaths == 50 and top[1].matches == 40 and not top[1].identifier)
     assert(top[1].rank == 1 and top[1].attackWins == 12 and top[1].wins == 20 and top[1].kills == 300)
     assert(top[2].rank == 2 and top[2].name == '?' and top[2].wins == 4 and top[2].kills == 0)
 end)

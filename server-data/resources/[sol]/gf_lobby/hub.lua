@@ -123,6 +123,13 @@ RegisterNetEvent('gf_inventory:locker', function(data)
 end)
 
 -- Classement et amis : gf_stats répond par gf_stats:hub (type, données).
+RegisterNUICallback('hubProfile', function(data, cb)
+    repondre(cb)
+    if type(data) == 'table' and type(data.id) == 'number' then
+        TriggerServerEvent('gf_lobby:profile', data.id, data.request)
+    end
+end)
+
 RegisterNUICallback('hubLeaderboard', function(_, cb)
     TriggerServerEvent('gf_stats:leaderboard')
     repondre(cb)
@@ -296,6 +303,19 @@ local function avecPhotos(items, suite)
         suite(photos)
     end)
 end
+
+-- Les miniatures restent côté client. Charger uniquement les deux armes de la fiche ouverte.
+RegisterNUICallback('hubProfilePhotos', function(data, cb)
+    repondre(cb)
+    if type(data) ~= 'table' or type(data.weapons) ~= 'table' or #data.weapons > 2 then return end
+    avecPhotos(data.weapons, function(photos)
+        SendNUIMessage({ type = 'profilePhotos', data = { request = data.request, photos = photos } })
+    end)
+end)
+
+RegisterNetEvent('gf_lobby:profileResult', function(data)
+    SendNUIMessage({ type = 'hubProfile', data = data })
+end)
 
 local TYPES = {
     leaderboard = 'hubLeaderboard', friends = 'hubFriends', search = 'hubSearch', error = 'hubError',

@@ -10,6 +10,7 @@
   ],
   "consomme": [
     "gf_admin:LogAction",
+    "gf_core:GetStarterWeapons",
     "gf_core:GetWeaponCatalog",
     "gf_core:Notify",
     "gf_core:Peut",
@@ -36,12 +37,12 @@
     ],
     "optionnelles": [
       "gf_admin",
+      "gf_core",
       "gf_vehicles"
     ]
   },
   "dette": [
     "cycle:gf_admin",
-    "dependance-cachee:gf_core",
     "dependance-cachee:gf_inventory"
   ]
 }

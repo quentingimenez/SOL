@@ -192,6 +192,7 @@ function page() {
     message: (type, data) => ecouteurs.message({ data: { type, data } }),
     bouton: () => ids['modes-bar'].trouver('mode-play'),
     texteBouton: () => ids['modes-bar'].trouver('mode-play-label').textContent,
+    indication: () => ids['modes-bar'].trouver('modes-hint').textContent,
     statut: () => ids['modes-bar'].trouver('modes-status').textContent,
     cartes: () => ids['modes-bar'].trouver('modes-grid').children,
     votes: () => ids['map-vote'].trouver('map-vote-row').children,
@@ -203,6 +204,8 @@ test('page : le petit message met à jour les compteurs, sans état complet', ()
   const p = page();
   p.message('state', etat());
   assert.deepEqual(p.recus, ['state']);
+  assert.equal(p.statut(), 'File Attaque · 3/20 joueurs');
+  assert.equal(p.indication(), '');
   assert.equal(p.texteBouton(), 'JOUER');
   assert.equal(p.ids['map-vote'].classes.has('hidden'), true);
 
@@ -212,6 +215,7 @@ test('page : le petit message met à jour les compteurs, sans état complet', ()
   assert.equal(p.texteBouton(), 'QUITTER LA FILE');
   assert.equal(p.bouton().disabled, false);
   assert.equal(p.statut(), 'En file · 9/20 joueurs');
+  assert.equal(p.indication(), '');
   assert.equal(p.cartes()[0].trouver('mode-card-players').textContent, '30 joueurs');
   assert.equal(p.cartes()[1].disabled, true, 'mode arrêté');
   assert.equal(p.ids['map-vote'].classes.has('hidden'), false, 'panneau de vote visible');

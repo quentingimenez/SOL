@@ -73,9 +73,20 @@ local function nomDuJoueur(src) return joueurs[src] end
 local function bacStats()
     local sb = F.sandbox({
         resource = 'gf_stats',
-        exports = { oxmysql = oxmysql, gf_core = { Notify = function() end } },
+        exports = { oxmysql = oxmysql, gf_core = {
+            Notify = function() end,
+            GetStarterWeapons = function() return { 'special', 'appistol' } end,
+            GetWeaponCatalog = function()
+                return {
+                    { id = 'special', name = 'WEAPON_SPECIALCARBINE', label = 'Carabine' },
+                    { id = 'appistol', name = 'WEAPON_APPISTOL', label = 'Perfo' },
+                    { id = 'scar', name = 'WEAPON_SCARH', label = 'SCAR-H' },
+                }
+            end,
+        } },
         globals = {
             print = function() end,
+            GetResourceState = function() return 'started' end,
             GetPlayerName = nomDuJoueur,
             GetPlayers = function() return {} end,
             GetPlayerIdentifiers = function(src)
@@ -102,6 +113,20 @@ local function lire(forme, src)
     GetPlayerStats(src, forme.creer(function(stats) appels[#appels + 1] = { stats = stats } end))
     return appels
 end
+
+-- Le lobby demande explicitement la classe. Le menu Échap conserve son contrat initial.
+ligneStats = { slot1 = 'scar', slot2 = 'appistol' }
+GetPlayerStats(ALICE, function(data)
+    T.equal(data.weapons[1].label, 'SCAR-H', 'premier emplacement du casier')
+    T.equal(data.weapons[2].name, 'WEAPON_APPISTOL', 'deuxième emplacement du casier')
+    T.equal(data.slot1, nil, 'les ids du casier restent internes')
+end, true)
+ligneStats = {}
+GetPlayerStats(ALICE, function(data)
+    T.equal(data.weapons[1].name, 'WEAPON_SPECIALCARBINE', 'première arme par défaut')
+    T.equal(data.weapons[2].label, 'Perfo', 'deuxième arme par défaut')
+end, true)
+ligneStats = LIGNE
 
 for _, forme in ipairs(FORMES) do
     local titre = 'GetPlayerStats, ' .. forme.nom
