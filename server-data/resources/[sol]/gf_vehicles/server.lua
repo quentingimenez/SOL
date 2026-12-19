@@ -11,7 +11,7 @@ local core = exports.gf_core
 local KNOWN = {}
 for _, v in ipairs(Config.Vehicles) do KNOWN[v.model] = true end
 
-local Data = { base = Config.DefaultModel, customs = {} }
+local Data = { baseVersion = 2, base = Config.DefaultModel, customs = {} }
 
 -- ---------------------------------------------------------------- Validation
 local function int(v, min, max)
@@ -106,7 +106,7 @@ local function load()
     if raw and raw ~= '' then
         local ok, data = pcall(json.decode, raw)
         if ok and type(data) == 'table' then
-            if type(data.base) == 'string' and KNOWN[data.base] then Data.base = data.base end
+            if data.baseVersion == Data.baseVersion and KNOWN[data.base] then Data.base = data.base end
             if type(data.customs) == 'table' then
                 for model, p in pairs(data.customs) do
                     if KNOWN[model] then Data.customs[model] = sanitize(p) end
