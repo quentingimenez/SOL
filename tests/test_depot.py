@@ -854,6 +854,30 @@ class StatistiquesPersistantes(unittest.TestCase):
         )
 
 
+class DistributionClient(unittest.TestCase):
+    def test_ressources_privees(self) -> None:
+        for nom in ("gf_audit", "gf_db", "gf_discord", "gf_inventory",
+                    "gf_journal", "gf_pass", "gf_stats"):
+            with self.subTest(ressource=nom):
+                texte = lire(BASE_SOL / nom / "fxmanifest.lua")
+                self.assertRegex(texte, r"""(?m)^\s*server_only\s+['"]yes['"]""")
+                self.assertNotRegex(
+                    texte, r"(?m)^\s*(?:files?|client_scripts?|shared_scripts?|ui_page)\b"
+                )
+
+    def test_aucun_sql_dans_les_manifestes(self) -> None:
+        for nom in RESSOURCES_SOL:
+            with self.subTest(ressource=nom):
+                base = BASE_SOL / nom
+                manifeste = base / "fxmanifest.lua"
+                texte = re.sub(r"--[^\n]*", "", lire(manifeste))
+                self.assertNotIn(".sql", texte.lower())
+                entrees = fichiers_files_declares(manifeste)
+                for sql in base.rglob("*.sql"):
+                    chemin = sql.relative_to(base).as_posix()
+                    self.assertFalse(couvert_par_files(chemin, entrees, base), chemin)
+
+
 class Migrations(unittest.TestCase):
     """Les migrations de gf_db restent numérotées, déclarées et ordonnées.
 
