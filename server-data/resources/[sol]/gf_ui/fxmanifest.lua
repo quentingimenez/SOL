@@ -11,6 +11,8 @@ ui_page 'html/index.html'
 files {
     'html/index.html',
     'html/style.css',
+    'html/weapon-data.js',
+    'html/weapon-card.js',
     'html/hudfmt.js',
     'html/loadout.js',
     'html/scoreboard.js',
@@ -28,5 +30,6 @@ files {
 client_scripts {
     'layers.lua',
     'prefs.lua',
+    'reload.lua',
     'client.lua',
 }

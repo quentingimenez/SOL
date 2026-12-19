@@ -198,6 +198,7 @@
     var card = el('button', classe);
     card.type = 'button';
     card.disabled = !recuperable;
+    if (window.SolCard) window.SolCard(card, reward);
 
     var url = photos[reward.id];
     if (url) {

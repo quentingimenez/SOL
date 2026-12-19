@@ -18,7 +18,7 @@
 			<HudCapacity value="0"/>
 			<HudAccuracy value="0"/>
 			<HudRange value="0"/>
-			<ClipSize value="10"/>
+			<ClipSize value="1"/>
 			<AmmoInfo/>
 			<ReloadData ref="RELOAD_DEFAULT"/>
 		</Item>
@@ -38,7 +38,7 @@
 			<HudCapacity value="0"/>
 			<HudAccuracy value="0"/>
 			<HudRange value="0"/>
-			<ClipSize value="10"/>
+			<ClipSize value="1"/>
 			<AmmoInfo/>
 			<ReloadData ref="RELOAD_DEFAULT"/>
 		</Item>
@@ -58,10 +58,10 @@
 			<HudCapacity value="0"/>
 			<HudAccuracy value="10"/>
 			<HudRange value="0"/>
-			<CameraHash>SNIPER_AIM_CAMERA</CameraHash>
+			<CameraHash/>
 			<RecoilShakeAmplitude value="0.280000"/>
 			<ExtraZoomFactorForAccurateMode value="0.000000"/>
-			<ReticuleHash>SNIPER_MAX</ReticuleHash>
+			<ReticuleHash/>
 		</Item>
 		<Item type="CWeaponComponentSuppressorInfo">
 			<Name>COMPONENT_BONEPER_AR_SUPP_02</Name>

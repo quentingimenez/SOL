@@ -368,6 +368,7 @@ function renderLoadout() {
         caption.appendChild(el('span', null, weapon ? weapon.label : 'À choisir'));
         if (weapon && weapon.category) caption.appendChild(el('em', null, weapon.category));
         slot.appendChild(caption);
+        if (weapon && window.SolCard) window.SolCard(slot, weapon, false);
         slots.appendChild(slot);
     }
 

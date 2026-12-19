@@ -34,7 +34,7 @@ GFEconomie.REPRISE_MAX = 300
 GFEconomie.PART_REMBOURSEE = 0.5
 
 -- Caisses du lobby (onglet CAISSES). Contenu tiré du catalogue en attendant
--- un contenu choisi : toutes les armes (sauf celles de départ) pour la caisse
+-- un contenu choisi : toutes les armes pour la caisse
 -- Armes, les véhicules marqués `caisse = true` dans gf_vehicles/config.lua pour
 -- la caisse Voitures. Ouverture par 1 ou par 5 (NOMBRES), prix par caisse.
 GFEconomie.CAISSES = {
@@ -78,6 +78,8 @@ GFEconomie.BOUTIQUE = {
 -- d'objets qu'elle contient : elle est partagée entre eux.
 GFEconomie.RARETES = { commun = 50, rare = 30, epique = 15, legendaire = 5 }
 
+GFEconomie.PARTS_ARMES = { commun = 7000, rare = 2300, epique = 600, legendaire = 95, mythique = 5 }
+
 local RARETE_CATEGORIE = {
     ['Pistolet'] = 'commun',
     ['Mitraillette'] = 'rare',
@@ -104,19 +106,24 @@ local function ponderer(contenu)
     return contenu
 end
 
---- Contenu de la caisse Armes : catalogue gf_core moins les armes de départ ;
---- rareté selon la catégorie (catégorie inconnue : commun).
-function GFEconomie.contenuArmes(catalogue, depart)
-    local exclues = {}
-    for _, id in ipairs(type(depart) == 'table' and depart or {}) do exclues[id] = true end
-    local contenu = {}
+--- Une famille débloque tous ses coloris. Sa part est donc répartie entre ses variantes.
+function GFEconomie.contenuArmes(catalogue)
+    local contenu, familles, variantes = {}, {}, {}
     for _, arme in ipairs(type(catalogue) == 'table' and catalogue or {}) do
-        if type(arme) == 'table' and arme.id and not exclues[arme.id] and arme.category ~= 'Spéciale' then
+        if type(arme) == 'table' and arme.id then
+            local rarete = GFEconomie.PARTS_ARMES[arme.rarete] and arme.rarete
+                or RARETE_CATEGORIE[arme.category] or 'commun'
+            local famille = rarete .. ':' .. (arme.famille or arme.id)
+            if not variantes[famille] then familles[rarete] = (familles[rarete] or 0) + 1 end
+            variantes[famille] = (variantes[famille] or 0) + 1
             contenu[#contenu + 1] = { id = arme.id, name = arme.name, label = arme.label or arme.id,
-                kind = 'arme', rarete = RARETE_CATEGORIE[arme.category] or 'commun' }
+                kind = 'arme', rarete = rarete, famille = famille }
         end
     end
-    return ponderer(contenu)
+    for _, item in ipairs(contenu) do
+        item.poids = GFEconomie.PARTS_ARMES[item.rarete] / familles[item.rarete] / variantes[item.famille]
+    end
+    return contenu
 end
 
 --- Contenu de la caisse Voitures : véhicules de gf_vehicles marqués

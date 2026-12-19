@@ -104,6 +104,7 @@ const LoadoutGrid = (() => {
             if (index >= 0) card.appendChild(el('span', 'n', index + 1));
             card.appendChild(weaponIcon(weapon.name));
             card.appendChild(el('span', 'lo-card-name', weapon.label));
+    if (window.SolCard) window.SolCard(card, weapon);
             card.onclick = () => onPick(weapon.id);
             if (group.members.length > 1) {
                 const row = el('div', 'lo-swatches');

@@ -35,9 +35,10 @@
 .trefle-logo .trefle-nervure { fill: none; stroke: rgba(4, 7, 5, 0.45); stroke-width: 1.2; stroke-linecap: round; }
 
 /* Rareté : couleurs de données (bleu, violet, jaune) et gris pour le commun. */
-.rarity-commun { --rarity: #8d9a91; }
+.rarity-commun { --rarity: #52e68c; }
 .rarity-rare { --rarity: #5ab8ff; }
 .rarity-epique { --rarity: #a98bff; }
+.rarity-mythique { --rarity: #ff5679; }
 .rarity-legendaire { --rarity: #f5d63d; }
 
 /* ------------------------------------------------------------ solde (haut droite) */
@@ -104,9 +105,9 @@
 .crate-count { margin: 0; color: var(--gf-text-3); font-family: var(--gf-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
 .crate-soon { margin: 4px 0; color: var(--gf-text-3); font-family: var(--gf-mono); font-size: 18px; font-weight: 800; letter-spacing: 0.4em; }
 .crate-big.is-soon .crate-visual img { filter: grayscale(0.85) brightness(0.6); animation: none; }
-.crate-odds { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.crate-odds { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .crate-odd { display: flex; flex: 1; flex-direction: column; gap: 2px; padding: 6px 8px; border-left: 3px solid var(--rarity); background: var(--gf-surface-2); }
-.crate-odd span { color: var(--gf-text-3); font-family: var(--gf-mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; }
+.crate-odd span { color: var(--rarity); font-family: var(--gf-mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; }
 .crate-odd strong { color: var(--rarity); font-family: var(--gf-mono); font-size: 14px; }
 .crate-actions { display: flex; gap: 10px; margin-top: 4px; }
 .crate-open {
@@ -145,7 +146,7 @@
 .crate-window.is-compact .crate-tile { flex-basis: 128px; padding: 4px 6px; }
 .crate-tile-photo { flex: 1; min-height: 0; display: grid; place-items: center; }
 .crate-tile-photo img, .crate-win-photo img { width: 100%; height: 100%; object-fit: contain; }
-.crate-tile-name { overflow: hidden; color: var(--gf-text-2); font-size: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.crate-tile-name { overflow: hidden; color: var(--rarity); font-size: 11px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .crate-noimg { color: var(--gf-text-3); font-family: var(--gf-mono); font-size: 9px; letter-spacing: 0.2em; }
 .crate-marker {
   position: absolute; top: 0; bottom: 0; left: 50%; z-index: 2; width: 3px; margin-left: -1.5px;
@@ -153,7 +154,8 @@
 }
 .crate-tile.is-won { animation: crate-win 0.8s ease-out forwards; }
 .crate-window.is-done { border-color: var(--rarity); }
-.crate-window.is-done.rarity-legendaire { animation: crate-flash 0.9s ease-out 2; }
+.crate-window.is-done.rarity-mythique { --rarity: #ff5679; }
+.rarity-legendaire { animation: crate-flash 0.9s ease-out 2; }
 .crate-summary {
   display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 16px; border: 1px solid var(--gf-line-strong);
   background: var(--gf-surface); animation: crate-rise 0.35s ease-out both;

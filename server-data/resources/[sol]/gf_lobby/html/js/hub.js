@@ -189,6 +189,7 @@
     }
     card.appendChild(el('strong', 'hub-card-name', weapon.label || weapon.name));
     card.appendChild(el('span', 'hub-card-meta', weapon.category || ''));
+    if (window.SolCard) window.SolCard(card, weapon);
     if (group.members.length > 1) {
       var row = el('div', 'hub-swatches');
       group.members.forEach(function (other) {

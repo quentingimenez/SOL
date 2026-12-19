@@ -57,6 +57,10 @@ local repliMelees = {}
 for nom, arme in pairs(Config.ShotValidation.degatsMeles) do
     repliMelees[ShotValidation.joaat(nom)] = math.floor(arme.damage * arme.plombs * Config.ShotValidation.partPlombs + 0.5)
 end
+for _, id in ipairs({ 'dbcarrot', 'pmk14', 'boneper', 'dragunov' }) do
+    local w = Config.Weapons[id]
+    if w then repliMelees[ShotValidation.joaat(w.name)] = Config.ShotValidation.degatMax end
+end
 local REGLES_TIRS = {
     toujoursAutorisees = ShotValidation.ensembleArmes(Config.ShotValidation.alwaysAllowed),
     interdites = ShotValidation.ensembleArmes(Config.ShotValidation.forbidden),
@@ -360,13 +364,10 @@ exports('Notify', notify)
 exports('DeleteVehicle', deleteVehicle)
 
 -- ---------------------------------------------------------------- Armes au choix
--- Armes possédées par un joueur : liste d'entrées { id, label, category }.
--- Config.StarterWeapons pour tout le monde, plus les armes obtenues (admin,
--- plus tard caisses) enregistrées en base par gf_inventory.
+-- Le casier complète les armes de départ et précise le chargeur équipé.
 local function inventory()
     return GetResourceState('gf_inventory') == 'started' and exports.gf_inventory or nil
 end
-
 local function ownedWeapons(src)
     local list, seen = {}, {}
     local function add(id)
@@ -379,15 +380,17 @@ local function ownedWeapons(src)
     for _, id in ipairs(Config.StarterWeapons) do add(id) end
     local inv = inventory()
     if inv then
-        local ok, ids = pcall(function() return inv:GetObtained(src) end)
+        local ok, ids, clips = pcall(function() return inv:GetObtained(src) end)
         if ok and type(ids) == 'table' then
             for _, id in ipairs(ids) do add(id) end
+            if type(clips) == 'table' then
+                for _, w in ipairs(list) do w.clipComponent = clips[w.id] end
+            end
         end
     end
     return list
 end
 
--- Armes équipées dans le Casier ({ id1, id2 }), vide si rien d'équipé
 local function equippedWeapons(src)
     local inv = inventory()
     if not inv then return {} end
@@ -402,9 +405,7 @@ local function owns(src, id)
     return false
 end
 
--- Valide un choix envoyé par le client : Config.SelectionCount armes
--- différentes, toutes possédées. Sans choix : les armes équipées dans le
--- Casier, complétées par le choix par défaut.
+-- Compléter le choix du joueur avec les armes de départ.
 local function resolveSelection(src, ids)
     local result, seen = {}, {}
     if type(ids) ~= 'table' or #ids == 0 then ids = equippedWeapons(src) end
@@ -473,11 +474,12 @@ end
 exports('GetOwnedWeapons', ownedWeapons)
 exports('GetEquippedWeapons', equippedWeapons)
 exports('OwnsWeapon', owns)
--- Catalogue complet : { { id, name, label, category }, ... } trié par catégorie puis nom
 exports('GetWeaponCatalog', function()
     local list = {}
     for id, w in pairs(Config.Weapons) do
-        list[#list + 1] = { id = id, name = w.name, label = w.label, category = w.category }
+        local profil = (Config.Profils or {})[id] or {}
+        list[#list + 1] = { id = id, name = w.name, label = w.label, category = w.category,
+            rarete = profil.rarete, famille = profil.famille }
     end
     table.sort(list, function(a, b)
         if a.category ~= b.category then return a.category < b.category end

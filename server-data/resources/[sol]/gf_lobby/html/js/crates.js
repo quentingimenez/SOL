@@ -11,8 +11,7 @@
   var Lobby = window.Lobby;
   if (!Lobby || typeof Lobby.el !== 'function' || !window.Hub) return;
   var el = Lobby.el;
-  var RARETES = { commun: 'Commun', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire' };
-  var PARTS = { commun: 50, rare: 30, epique: 15, legendaire: 5 }; // = GFEconomie.RARETES
+  var RARETES = { commun: 'Commun', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', mythique: 'Mythique' };
   var VISUELS = { armes: 'img/caisse-armes.svg', voitures: 'img/caisse-voitures.svg' };
   var BANDE = 40;        // tuiles par roulette
   var GAGNANTE = 34;     // place du gain dans la roulette
@@ -82,15 +81,17 @@
 
   function chances(c) {
     var liste = el('ul', 'crate-odds');
-    var presentes = {};
-    (c.items || []).forEach(function (item) { presentes[item.rarity] = true; });
+    var weights = {};
     var total = 0;
-    Object.keys(PARTS).forEach(function (r) { if (presentes[r]) total += PARTS[r]; });
-    Object.keys(PARTS).forEach(function (r) {
-      if (!presentes[r]) return;
+    (c.items || []).forEach(function (item) {
+      weights[item.rarity] = (weights[item.rarity] || 0) + item.weight;
+      total += item.weight;
+    });
+    Object.keys(RARETES).forEach(function (r) {
+      if (!weights[r]) return;
       var li = el('li', 'crate-odd rarity-' + r);
       li.appendChild(el('span', null, RARETES[r]));
-      li.appendChild(el('strong', null, Math.round(PARTS[r] * 100 / total) + ' %'));
+      li.appendChild(el('strong', null, (weights[r] * 100 / total).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' %'));
       liste.appendChild(li);
     });
     return liste;
@@ -162,16 +163,8 @@
   // Objet de remplissage, tiré selon la part de sa rareté.
   function hasard(c) {
     var items = c.items || [];
-    var parRarete = {};
-    items.forEach(function (i) { (parRarete[i.rarity] = parRarete[i.rarity] || []).push(i); });
-    var cles = Object.keys(parRarete);
-    var total = 0;
-    cles.forEach(function (r) { total += PARTS[r] || 1; });
-    var x = Math.random() * total;
-    var rarete = cles[0];
-    cles.some(function (r) { x -= PARTS[r] || 1; rarete = r; return x < 0; });
-    var liste = parRarete[rarete] || items;
-    return liste[Math.floor(Math.random() * liste.length)];
+    var x = Math.random() * items.reduce(function (sum, i) { return sum + i.weight; }, 0);
+    return items.find(function (i) { x -= i.weight; return x < 0; }) || items[0];
   }
 
   function roulette(c, gain, index, n) {
@@ -181,6 +174,7 @@
       var item = i === GAGNANTE ? gain : hasard(c);
       var tuile = el('div', 'crate-tile rarity-' + (item && item.rarity));
       tuile.appendChild(photo(item, 'crate-tile-photo'));
+      if (window.SolCard) window.SolCard(tuile, item, false);
       tuile.appendChild(el('span', 'crate-tile-name', item ? item.label : ''));
       bande.appendChild(tuile);
     }
@@ -217,6 +211,7 @@
     res.items.forEach(function (item) {
       var li = el('li', 'crate-win rarity-' + item.rarity + (item.duplicate || item.failed ? ' is-dup' : ' is-new'));
       li.appendChild(photo(item, 'crate-win-photo'));
+      if (window.SolCard) window.SolCard(li, item, false);
       var txt = el('div', 'crate-win-text');
       txt.appendChild(el('span', 'crate-win-rarity', (RARETES[item.rarity] || '').toUpperCase()));
       txt.appendChild(el('strong', null, item.label));

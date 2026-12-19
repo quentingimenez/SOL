@@ -1,6 +1,22 @@
 # Équilibrage des armes
 
-## À quoi sert ce tableau
+## Réglages SOL
+
+Le catalogue compte 201 entrées, coloris compris. Le Perfo AP et la Carabine spéciale restent les armes de départ. Survolez une arme pour consulter ses caractéristiques. Le temps pour éliminer correspond au délai entre le premier et le dernier impact au torse à pleine puissance sur 100 PV et 100 de kevlar. La durée de recharge à vide est estimée (≈) puis mesurée localement après une recharge complète du même chargeur.
+
+| Rareté | Chance en caisse | Impacts au torse des fusils d’assaut et mitraillettes |
+| --- | ---: | ---: |
+| Commune | 70 % | 7 |
+| Rare | 23 % | 7 |
+| Épique | 6 % | 6 |
+| Légendaire | 0,95 % | 6 |
+| Mythique | 0,05 % | 5 |
+
+Chaque famille partage son poids entre ses coloris. Les pompes tirent huit plombs et demandent deux tirs parfaitement groupés à courte distance. Le DB Carrot et les fusils de précision tirent un seul projectile et doivent recharger après chaque tir.
+
+Après modification des familles ou des valeurs dans `scripts/profils_sol.py`, lancer `py scripts/profils_sol.py` à la racine pour régénérer les données des armes, les profils du serveur et les fiches. Les chiffres ci-dessous décrivent les anciennes valeurs GTA de référence.
+
+## Tableau historique
 
 Ce document accompagne le chantier C6 décrit dans
 [chantiers-techniques.md](chantiers-techniques.md). Il s'appuie sur la règle A3

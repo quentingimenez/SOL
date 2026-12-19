@@ -89,6 +89,7 @@
     if (achetes[p.id]) classes += ' is-bought';
     var card = el('article', classes);
     card.setAttribute('data-kind', p.kind);
+    if (window.SolCard) window.SolCard(card, p.content);
     if (p.owned) card.appendChild(el('span', 'shop-chip shop-chip--owned', 'POSSÉDÉ'));
     if (achetes[p.id]) card.appendChild(el('span', 'shop-chip shop-chip--bought', 'ACHETÉ'));
     if (p.soon) card.appendChild(el('span', 'shop-chip shop-chip--soon', 'BIENTÔT'));

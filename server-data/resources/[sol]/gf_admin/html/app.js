@@ -411,7 +411,6 @@
     }
     refs.weaponFilters.appendChild(fragment);
   }
-
   function makeWeaponCard(weapon) {
     var card = document.createElement('button');
     card.type = 'button';
@@ -455,6 +454,7 @@
     category.textContent = weapon.category || '\u2014';
     card.appendChild(name);
     card.appendChild(category);
+    if (window.SolCard) window.SolCard(card, weapon);
     card.addEventListener('click', function () {
       selectWeapon(weapon);
     });

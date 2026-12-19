@@ -79,17 +79,17 @@ end)
 verifier('recompense : entrées de la config, palier ou piste inconnus nil', function()
     local scarh = P.recompense(4, 'free')
     assert(scarh.id == 'scarh' and scarh.kind == 'arme' and scarh.qty == 1 and scarh.label == 'SCAR-H')
-    assert(P.recompense(8, 'free').id == 'deagledrum')
+    assert(P.recompense(8, 'free') == nil)
     assert(P.recompense(20, 'free').kind == 'vehicule' and P.recompense(20, 'free').id == 'keyhawk')
     assert(P.recompense(30, 'free').kind == 'trefles' and P.recompense(30, 'free').qty == 1500)
-    assert(P.recompense(13, 'premium').id == 'g26vvsyellow')
+    assert(P.recompense(13, 'premium') == nil)
     assert(P.recompense(30, 'premium').id == 'gstbisxl3' and P.recompense(30, 'premium').kind == 'vehicule')
     assert(P.recompense(31, 'free') == nil)
     assert(P.recompense(1, 'autre') == nil)
 end)
 
-verifier('rewards : 60 entrées uniques couvrant les 30 paliers des deux pistes', function()
-    assert(#Config.Pass.Rewards == 60)
+verifier('rewards : 58 entrées uniques sur les 30 paliers des deux pistes', function()
+    assert(#Config.Pass.Rewards == 58)
     local index = {}
     for _, recompense in ipairs(Config.Pass.Rewards) do
         local cle = tostring(recompense.niveau) .. ':' .. tostring(recompense.piste)
@@ -99,6 +99,10 @@ verifier('rewards : 60 entrées uniques couvrant les 30 paliers des deux pistes'
     for niveau = 1, P.totalNiveaux() do
         for _, piste in ipairs({ 'free', 'premium' }) do
             local r = index[niveau .. ':' .. piste]
+            if (niveau == 8 and piste == 'free') or (niveau == 13 and piste == 'premium') then
+                assert(r == nil)
+                goto suivant
+            end
             assert(r ~= nil, ('entrée manquante : %s:%s'):format(niveau, piste))
             assert(r.kind == 'trefles' or r.kind == 'arme' or r.kind == 'vehicule', r.kind)
             assert(type(r.qty) == 'number' and r.qty > 0)
@@ -108,6 +112,7 @@ verifier('rewards : 60 entrées uniques couvrant les 30 paliers des deux pistes'
             else
                 assert(type(r.id) == 'string' and #r.id > 0 and r.qty == 1, 'arme ou véhicule : id et qty = 1')
             end
+            ::suivant::
         end
     end
     assert(P.recompense(4, 'free') == index['4:free'], 'recompense doit rendre la table de la config')
@@ -136,7 +141,7 @@ verifier('photos : chaque arme porte son nom GTA du catalogue gf_core, chaque v�
             assert(fichierPresent(vignettes .. 'vehicles/' .. r.id .. '.png'), 'vignette absente : ' .. r.id)
         end
     end
-    assert(armes == 10 and vehicules == 3, ('10 armes et 3 véhicules attendus, trouvé %d et %d'):format(armes, vehicules))
+    assert(armes == 8 and vehicules == 3, ('8 armes et 3 véhicules attendus, trouvé %d et %d'):format(armes, vehicules))
 end)
 
 verifier('recuperable : palier atteint, premium exigé sur sa piste, une seule fois', function()

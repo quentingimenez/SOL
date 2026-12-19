@@ -86,24 +86,29 @@ verifier('ouverture : par 1 ou par 5 seulement', function()
     assert(E.nombreOuvertures(2) == nil and E.nombreOuvertures(0) == nil and E.nombreOuvertures(nil) == nil)
 end)
 
-verifier('armes : catalogue sans les armes de départ, rareté par catégorie', function()
+verifier('armes : catalogue avec départ et partage par famille', function()
     local catalogue = {
         { id = 'p1', name = 'WEAPON_P1', label = 'P1', category = 'Pistolet' },
         { id = 'p2', name = 'WEAPON_P2', label = 'P2', category = 'Pistolet' },
         { id = 'm1', name = 'WEAPON_M1', label = 'M1', category = 'Mitraillette' },
         { id = 'f1', name = 'WEAPON_F1', label = 'F1', category = "Fusil d'assaut" },
         { id = 's1', name = 'WEAPON_S1', label = 'S1', category = 'Précision' },
-        { id = 'special', name = 'WEAPON_SP', label = 'Spé', category = 'Spéciale' },
+        { id = 'special', name = 'WEAPON_SP', label = 'Spé', category = 'Spéciale', rarete = 'mythique' },
     }
-    local contenu = E.contenuArmes(catalogue, { 'special' })
+    local contenu = E.contenuArmes(catalogue)
     local parId = {}
     for _, item in ipairs(contenu) do parId[item.id] = item end
-    assert(parId.special == nil, 'arme de départ exclue')
+    assert(parId.special.poids == 5 and parId.special.rarete == 'mythique')
     assert(parId.p1.rarete == 'commun' and parId.m1.rarete == 'rare')
     assert(parId.f1.rarete == 'epique' and parId.s1.rarete == 'legendaire')
     -- Chaque rareté garde sa part, quel que soit le nombre d'armes : 2 pistolets
     -- se partagent la part commune, le fusil seul a toute la part épique.
-    assert(math.abs(parId.p1.poids * 2 - parId.f1.poids * E.RARETES.commun / E.RARETES.epique) < 1e-6)
+    assert(math.abs(parId.p1.poids * 2 - parId.f1.poids * E.PARTS_ARMES.commun / E.PARTS_ARMES.epique) < 1e-6)
+    local total = 0
+    for _, item in ipairs(contenu) do total = total + item.poids end
+    assert(total == 10000 and parId.special.poids / total == 0.0005)
+    local couleurs = E.contenuArmes({ { id = 'x', famille = 'a' }, { id = 'y', famille = 'a' }, { id = 'z' } })
+    assert(couleurs[1].poids + couleurs[2].poids == couleurs[3].poids)
     assert(parId.p1.label == 'P1' and parId.p1.name == 'WEAPON_P1' and parId.p1.kind == 'arme')
 end)
 

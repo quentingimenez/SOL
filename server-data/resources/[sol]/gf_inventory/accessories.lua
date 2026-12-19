@@ -73,12 +73,14 @@ function WeaponAccessories.catalog(name)
         end
     end
     local weaponGroup = xml and xml:match('<Group>%s*([^<%s]+)%s*</Group>')
-    local originalOnly = weaponGroup == 'GROUP_SHOTGUN' or weaponGroup == 'GROUP_SNIPER'
+    local unique = name == 'WEAPON_BONEPER' or name == 'WEAPON_DRAGUNOV'
+        or name == 'WEAPON_PMK14' or name == 'WEAPON_DBCARROT'
+    local originalOnly = unique or weaponGroup == 'GROUP_SHOTGUN' or weaponGroup == 'GROUP_SNIPER'
     if result.clip and originalOnly then
         local clip = result.clip
         clip.aliases = clip.aliases or {}
         clip.aliases['GF_' .. name:sub(8) .. '_CLIP_60'] = clip.default ~= '' and clip.default or clip.options[1]
-        if #clip.options == 1 then clip.hidden = true end
+        if unique or #clip.options == 1 then clip.hidden = true end
     elseif result.clip then
         local clip = result.clip
         local extended = 'GF_' .. name:sub(8) .. '_CLIP_60'

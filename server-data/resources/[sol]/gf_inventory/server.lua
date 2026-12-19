@@ -148,7 +148,11 @@ exports('GetObtained', function(src)
     local ids = {}
     if entry then for id in pairs(entry.obtained) do ids[#ids + 1] = id end end
     table.sort(ids)
-    return ids
+    local clips = {}
+    if entry then
+        for id, choices in pairs(entry.accessories) do clips[id] = choices.clip end
+    end
+    return ids, clips
 end)
 
 exports('GetEquipped', function(src)

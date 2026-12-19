@@ -18,7 +18,7 @@
 			<HudCapacity value="0"/>
 			<HudAccuracy value="0"/>
 			<HudRange value="0"/>
-			<ClipSize value="10"/>
+			<ClipSize value="1"/>
 			<AmmoInfo/>
 			<ReloadData ref="RELOAD_DEFAULT"/>
 		</Item>
