@@ -220,6 +220,8 @@ local function lireColoris()
 end
 
 RegisterNetEvent('gf_ui:loadout_open', function(d)
+    -- Libérer le lecteur avant de donner le focus à la sélection, sans attendre le spawn.
+    TriggerEvent('gf_ui:beforeLoadout')
     if type(d) == 'table' then d.coloris = lireColoris() end
     loadoutFocus = true
     SetNuiFocus(true, true)

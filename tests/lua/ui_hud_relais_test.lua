@@ -114,7 +114,14 @@ T.equal(sb.provided.GetHudState().hud, hud, 'cas 1 : dernier hud memorise')
 -- ------------------------------------------- Cas 2 : loadout_open non relaye
 
 vider()
+local focusAvant
+sb.env.AddEventHandler('gf_ui:beforeLoadout', function()
+    focusAvant = #sb.focusCalls
+end)
+local appels = #sb.focusCalls
 sb:emit('gf_ui:loadout_open', nil)
+T.equal(focusAvant, appels, 'killcam fermée avant la prise de focus du menu')
+T.equal(sb.focusCalls[appels + 1][1], true, 'le menu prend ensuite le focus')
 T.equal(#messagesRelais(), 0, 'cas 2 : loadout_open non relaye')
 T.equal(#messagesNui(), 1, 'cas 2 : loadout_open envoye a la page')
 T.equal(messagesNui()[1].type, 'loadout_open', 'cas 2 : type loadout_open')

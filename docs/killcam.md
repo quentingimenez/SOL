@@ -277,12 +277,15 @@ Commandes du lecteur, identiques pour la victime et l'administrateur :
 | Position | barre de progression, par glissement | aucune |
 | Passer (victime) ou Liste (admin) | Passer, Liste | Échap |
 
-À la fin du clip, la page envoie `killcamEnded` pour la victime, qui voit alors
-la page se fermer ; l'administrateur reste sur la dernière image. Sur **Échap**
-ou le bouton **Passer**, la victime envoie `killcamSkip`. Dans les deux cas, le
-client ferme la page, retire le calque et rend le focus. Une erreur de lecture
-envoie `killcamError` et suit le même chemin. La minuterie de sécurité fait de
-même si la page ne rend pas la main, à `MaxWatchMs`.
+À la fin du clip, le lecteur reste en pause sur la dernière image. **Revoir**
+ou **Espace** relance la vidéo. **Échap** ou **Passer** rend les commandes.
+La limite de sécurité de 30 secondes reste active, y compris pendant une pause.
+
+En Attaque de zone, la pause entre manches dure 15 secondes à partir du
+résultat, transfert compris. Avant de prendre le focus, le menu d'équipement
+émet `gf_ui:beforeLoadout`. La killcam de la victime se ferme alors, même
+pendant le chargement. Seul un clip correspondant à l'annonce en cours peut
+ouvrir le lecteur victime. Un transfert tardif ne peut donc pas masquer le menu.
 
 ### Visionnage
 
@@ -292,7 +295,7 @@ secondes tant que la page est ouverte. Le serveur repousse alors la fin de
 l'attente de réapparition de **2,5 s** à chaque message, sans jamais dépasser
 **`MaxWatchMs` (30 s) depuis le premier message**.
 
-La lecture se termine par `gf_killcam:viewing(id, false)` : fin du clip, Échap,
+La lecture se termine par `gf_killcam:viewing(id, false)` : sélection des armes, Échap,
 Passer, erreur, fermeture forcée à 30 s, arrêt de la ressource, liste admin,
 lecture d'un autre clip, ou réapparition réelle (plus bas). Le serveur lève alors
 l'attente à l'instant : la victime réapparaît tout de suite, sans attendre les
@@ -494,8 +497,7 @@ garde plus de tampon de positions.
   réapparition forcée ferme la lecture (`gf_core:spawned` sans `spectator`) : la
   victime ne rejoue pas sous la killcam. Un visionnage peut durer plus que cette
   borne (clip reçu jusqu'à `WaitMs`, puis `MaxWatchMs` de 30 s) : il est alors
-  coupé à la réapparition, pas prolongé. Le cas normal se ferme à la fin du clip,
-  8 s après son début.
+  coupé à la réapparition, pas prolongé.
 - Seuls les modes listés dans `Config.Modes` sont couverts. Pas de killcam si le
   tueur est absent (suicide, déconnexion), si son anneau est vide, ou si
   `Config.Enabled` est à `false`.

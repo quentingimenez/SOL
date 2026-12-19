@@ -23,10 +23,6 @@ local DEBIT_REPLI = GFKillcamDebit.sur(150, Config.Video.UploadBps)
 -- Jeton de l'affichage en cours : une fermeture ou un nouvel affichage invalide
 -- les minuteries précédentes.
 local session = 0
--- Vrai quand l'affichage en cours est la liste admin ou une lecture admin : la
--- page ne se ferme pas toute seule à la fin du clip.
-local affichageAdmin = false
-
 -- Rassemblement des morceaux reçus (victime ou admin), un clip à la fois.
 local assemblage = GFKillcamParts.assembleur({
     delaiMs = 15000,
@@ -355,6 +351,7 @@ end
 -- Ferme l'écran d'attente. Rien à rendre côté focus : il n'en a jamais pris.
 local function fermerAttente()
     if attenteId == nil then return end
+    assemblage:abandonner(attenteId)
     quitterAttente()
     SendNUIMessage({ action = 'close' })
 end
@@ -403,7 +400,6 @@ end
 -- change pour que la minuterie de sécurité ne fasse rien ensuite.
 local function fermerLecture()
     session = session + 1
-    affichageAdmin = false
     arreterVue()
     SetNuiFocus(false, false)
     SendNUIMessage({ action = 'close' })
@@ -416,25 +412,29 @@ end
 -- réapparition ~33 s après le kill, pendant que le visionnage peut encore durer. Un passage
 -- en spectateur (attaque) ne ferme rien : la victime regarde encore sa killcam. Une lecture
 -- ou une liste admin (vueId nil) reste ouverte.
-AddEventHandler('gf_core:spawned', function(info)
+local function fermerVictime(info)
     if type(info) == 'table' and info.spectator == true then return end
     fermerAttente()
     if vueId ~= nil then fermerLecture() end
-end)
+end
 
--- Affiche un clip complet. La victime voit le clip puis la page se ferme seule ;
--- l'admin reste sur la dernière image jusqu'à revenir à la liste.
+AddEventHandler('gf_core:spawned', fermerVictime)
+AddEventHandler('gf_ui:beforeLoadout', fermerVictime)
+
+-- La dernière image reste disponible pour la relecture.
 local function jouer(clip)
     local meta = clip.meta
     if type(meta.durationMs) ~= 'number' then return end
     local admin = meta.admin == true
+    -- Le transfert latent peut finir après l'ouverture du casier ou une
+    -- réapparition. Seul le ticket annoncé pour cette mort peut prendre le focus.
+    if not admin and clip.id ~= attenteId then return end
 
     -- Le clip remplace l'écran d'attente, et un visionnage précédent se termine.
     quitterAttente()
     arreterVue()
     session = session + 1
     local jeton = session
-    affichageAdmin = admin
 
     pousserCalque()
     -- Curseur actif : le bouton « Passer » de la page doit être cliquable.
@@ -472,23 +472,23 @@ RegisterNetEvent('gf_killcam:videoAbort', function(id)
     if attenteId == id and not calquePose then fermerAttente() end
 end)
 
--- Fin de clip ou Échap côté victime : fermeture. Côté admin, la page garde la
+-- Garde-fou ou Échap côté victime : fermeture. Côté admin, la page garde la
 -- dernière image (fin du clip) ou gère Échap elle-même (retour à la liste, sans
 -- callback) : ces deux callbacks ne ferment rien.
 RegisterNUICallback('killcamEnded', function(_, cb)
-    if not affichageAdmin then fermerLecture() end
+    if vueId ~= nil then fermerLecture() end
     cb({ ok = true })
 end)
 
 RegisterNUICallback('killcamSkip', function(_, cb)
-    if not affichageAdmin then fermerLecture() end
+    if vueId ~= nil then fermerLecture() end
     cb({ ok = true })
 end)
 
 -- La page signale une erreur de lecture : même sortie qu'un arrêt, sinon le
 -- focus NUI resterait pris.
 RegisterNUICallback('killcamError', function(_, cb)
-    fermerLecture()
+    if vueId ~= nil then fermerLecture() end
     cb({ ok = true })
 end)
 
@@ -509,7 +509,6 @@ RegisterNetEvent('gf_killcam:adminList', function(liste)
     arreterVue()
     quitterAttente()
     session = session + 1
-    affichageAdmin = true
     pousserCalque()
     SetNuiFocus(true, true)
     SendNUIMessage({ action = 'adminList', clips = liste })

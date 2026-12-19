@@ -14,6 +14,7 @@
   "ecoute": [
     "gf:playerKilled",
     "gf_core:spawned",
+    "gf_ui:beforeLoadout",
     "gf_ui:hudMessage",
     "gf_ui:prefsChanged"
   ],

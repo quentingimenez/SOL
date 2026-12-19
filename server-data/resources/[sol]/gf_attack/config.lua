@@ -30,7 +30,7 @@ Config.PlacementTime = 15      -- secondes de placement (zone fermée aux attaqu
 Config.RoundTime = 180         -- chrono de combat en secondes, en pause si un attaquant vivant est dans la zone
 Config.MaxPauseEnabled = false -- plafond de pause par manche (SEC-10) : désactivé ; valeur à décider par l'utilisateur
 Config.MaxPauseTime = 120      -- si MaxPauseEnabled : pause totale du chrono par manche, en secondes (0 = sans limite) ; au-delà il repart
-Config.EndDelay = 6            -- pause entre deux manches : « Manche gagnée / perdue » (secondes)
+Config.EndDelay = 15           -- transfert puis lecture de la dernière killcam avant la sélection
 Config.MatchEndDelay = 15      -- pause après la fin d'un match (secondes)
 Config.SwapSidesEveryRound = true
 
