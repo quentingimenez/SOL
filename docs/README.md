@@ -16,6 +16,8 @@ documents suivants le fonctionnement interne et l'exploitation.
 
 ## Méthode de développement
 
+Le [tableau des tests](tests.md) recense les contrôles et les commandes associées.
+
 À lire **avant** toute modification, par un agent comme par un humain.
 
 | Document | À lire si… |

@@ -1,5 +1,6 @@
 fx_version 'cerulean'
 game 'gta5'
+server_only 'yes'
 
 name 'gf_stats'
 author 'SOL'
