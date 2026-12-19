@@ -39,8 +39,10 @@ class Personnages(unittest.TestCase):
     def test_manifeste(self) -> None:
         manifeste = lire(LOBBY / "fxmanifest.lua")
         dependances = re.search(r"dependencies\s*\{([^}]*)\}", manifeste).group(1)
-        for nom in ("oxmysql", "gf_db", "gf_core"):
+        for nom in ("oxmysql", "gf_core"):
             self.assertIn(f"'{nom}'", dependances)
+        self.assertNotIn("'gf_db'", dependances)
+        self.assertIn("GetResourceState('gf_db')", sans_commentaires(lire(LOBBY / "characters.lua")))
         # Sans cette option, une erreur SQL ne rappelle jamais (pieges-fivem § 8).
         self.assertRegex(manifeste, r"(?m)^mysql_option 'return_callback_errors'$")
 
