@@ -3,7 +3,7 @@
 local function enregistrer()
     exports.gf_core:RegisterMode('attack', {
         label = 'Attaque de zone',
-        bucket = 1,
+        bucket = Config.Bucket,
         canJoinExport = 'CanJoin',
     })
 end

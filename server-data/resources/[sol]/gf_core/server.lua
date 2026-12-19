@@ -80,14 +80,14 @@ local rateReady = {}
 local rateRefus = {}
 
 -- Supprime le véhicule de mode d'un joueur (s'il en a un)
-local function deleteVehicle(src)
+local function deleteVehicle(src, bucket)
     local netId = Vehicles[src]
     Vehicles[src] = nil
     if not netId then return end
     local veh = NetworkGetEntityFromNetworkId(netId)
-    if veh ~= 0 and DoesEntityExist(veh) and GetEntityType(veh) == 2 then
-        DeleteEntity(veh)
-    end
+    if veh == 0 or not DoesEntityExist(veh) or GetEntityType(veh) ~= 2 then return end
+    if bucket ~= nil and GetEntityRoutingBucket(veh) ~= bucket then return end
+    DeleteEntity(veh)
 end
 
 -- Journalise un refus sans spam : au plus un message par joueur et par minute.

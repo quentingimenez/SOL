@@ -139,6 +139,8 @@ Le chat est retiré : les commandes se tapent dans la console F8, sans barre obl
 | touche **E** en Redzone | tous | prendre son véhicule sur un point véhicule |
 | touche **F** en Redzone | tous | sortir du véhicule (il disparaît) |
 
+En Attaque de zone, les voitures restent utilisables pendant la manche, même après la mort du conducteur. À la fin de chaque manche, le serveur retire tous les véhicules de la partie avant le changement de camp.
+
 > **Recherche** : un chef d’escouade la lance depuis le lobby (Attaque de zone puis JOUER) ; tous les joueurs du lobby qui ont un personnage y sont inscrits. Le match démarre à 20 joueurs et en prend 30 au plus (`Config.Matchmaking` de `gf_lobby`, voir [lobby.md](lobby.md)). Si un match est déjà en cours, la file attend sa fin. Les participants reviennent au lobby à la fin du match.
 >
 > Les joueurs inscrits dans la file votent pour la carte du prochain match : la plus votée est jouée, une égalité se départage au hasard et, sans vote, la rotation actuelle s’applique.

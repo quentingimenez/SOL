@@ -54,6 +54,7 @@ local function ouvrir(reglages, dansZone)
         RegisterCommand = function(nom, fn) s.commands[nom] = fn end,
         GetGameTimer = function() return s.horloge end,
         GetPlayerName = function(src) return 'joueur' .. tostring(src) end,
+        GetAllVehicles = function() return {} end,
         GetPlayers = function() return {} end,
         GetPlayerPed = function(src) return src end,
         GetEntityCoords = function()
