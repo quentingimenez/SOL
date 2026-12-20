@@ -17,11 +17,12 @@ const ScoreboardView = (() => {
         if (node.textContent !== text) node.textContent = text;
     }
 
-    function drawRows(parent, rows, tag) {
+    function drawRows(parent, rows, tag, rank) {
         resize(parent, rows.length, 'tr');
         rows.forEach((row, i) => {
             const tr = parent.children[i];
             const cells = row.cells || [];
+            tr.classList.toggle("self", !!rank && cells[0] === "#" + rank);
             resize(tr, cells.length, tag);
             cells.forEach((value, j) => setText(tr.children[j], value));
             if (tr.firstChild) tr.firstChild.style.borderLeftColor = row.color || '';
@@ -30,10 +31,34 @@ const ScoreboardView = (() => {
 
     function draw(root, d) {
         const rows = (d && d.rows) || [];
-        setText(root.querySelector('.sb-title'), (d && d.title) ?? 'Classement');
+        const rz = !!d && Number.isInteger(d.total) && d.columns.length === 6;
+        root.classList.toggle('rz-board', rz);
+        const title = (d && d.title) ?? 'Classement';
+        setText(root.querySelector('.sb-title'), rz ? 'Redzone' : title);
         root.querySelector('.sb-empty').classList.toggle('hidden', rows.length > 0);
-        drawRows(root.querySelector('thead'), d ? [{ cells: d.columns }] : [], 'th');
-        drawRows(root.querySelector('tbody'), rows, 'td');
+        const podium = root.querySelector('.sb-podium');
+        resize(podium, rz ? Math.min(rows.length, 3) : 0, 'div');
+        if (rz) {
+            setText(root.querySelector('.sb-map'), title.replace(/^Redzone\s*·\s*/i, ''));
+            setText(root.querySelector('.sb-count'), d.total + (d.total > 1 ? ' joueurs' : ' joueur'));
+            setText(root.querySelector('.sb-foot b'), (d.myRank || '—') + ' / ' + d.total);
+            rows.slice(0, 3).forEach(({ cells }, i) => {
+                const card = podium.children[i];
+                resize(card, 4, 'span');
+                card.classList.toggle('self', d.myRank === i + 1);
+                setText(card.children[0], cells[0]);
+                setText(card.children[1], cells[1]);
+                setText(card.children[2], cells[2] + ' KILLS · ' + cells[3] + ' MORTS');
+                setText(card.children[3], 'K/D ' + cells[4] + ' · SÉRIE MAX ' + cells[5]);
+            });
+        }
+        const rest = rz ? rows.slice(3) : rows;
+        drawRows(root.querySelector('thead'), d && (!rz || rest.length) ? [{ cells: d.columns }] : [], 'th');
+        drawRows(root.querySelector('tbody'), rest, 'td', rz && d.myRank);
+        if (rz) {
+            const list = root.querySelector('.sb-list');
+            root.classList.toggle('scrollable', list.scrollHeight > list.clientHeight);
+        }
     }
 
     function create(root) {
@@ -55,8 +80,14 @@ const ScoreboardView = (() => {
             },
             show(on) {
                 visible = on;
-                refresh();
                 root.classList.toggle('hidden', !on);
+                refresh();
+                if (!on) root.querySelector('.sb-list').scrollTop = 0;
+            },
+            scroll(direction) {
+                if (!visible || !root.classList.contains('scrollable')) return;
+                const list = root.querySelector('.sb-list');
+                list.scrollTop += direction * list.clientHeight * 0.75;
             },
         };
     }

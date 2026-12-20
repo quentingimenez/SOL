@@ -290,3 +290,21 @@ test('every script of the page is shipped to players', () => {
   assert.ok(scripts.includes('scoreboard.js'));
   scripts.forEach(src => assert.ok(manifest.includes(`'html/${src}'`), src));
 });
+
+test('Redzone podium preserves personal rank and switches back to generic boards', () => {
+  const p = page();
+  p.visible(true);
+  p.board({ ...redzone(8), total: 40, myRank: 4 });
+  const podium = p.sb.querySelector('.sb-podium');
+  assert.equal(podium.children.length, 3);
+  assert.equal(p.cells()[0][0], '#4');
+  assert.ok(p.body.children[0].classList.contains('self'));
+  assert.equal(p.sb.querySelector('.sb-foot b').textContent, '4 / 40');
+  p.board({ ...redzone(1), total: 1, myRank: 1 });
+  assert.equal(podium.children.length, 1);
+  assert.ok(podium.children[0].classList.contains('self'));
+  assert.equal(p.cells().length, 0);
+  p.board(redzone(2));
+  assert.equal(podium.children.length, 0);
+  assert.equal(p.cells().length, 2);
+});

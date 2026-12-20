@@ -577,6 +577,7 @@ window.addEventListener('message', (event) => {
         case 'notify': addToast(msg.data); break;
         case 'scoreboard': scoreboardView.set(msg.data); break;
         case 'match_results': renderMatchResults(msg.data); break;
+        case 'scoreboard_scroll': scoreboardView.scroll(msg.direction); break;
         case 'scoreboard_visible': scoreboardView.show(Boolean(msg.visible)); break;
         case 'prefs': appliquerPrefs(msg.data); break;
     }

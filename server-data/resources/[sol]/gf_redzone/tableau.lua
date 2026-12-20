@@ -61,7 +61,7 @@ local function texte(cells) return table.concat(cells, '\31') end
 local function lire(etat, lecture)
     if not etat.lu or etat.lu.version ~= etat.version then
         local data = lecture()
-        local haut, rangs, cles = {}, {}, { data.title }
+        local haut, rangs, cles = {}, {}, { data.title, tostring(#data.rows) }
         for rang, ligne in ipairs(data.rows) do
             rangs[data.srcs[rang]] = rang
             if rang <= etat.reglages.top then
@@ -74,8 +74,9 @@ local function lire(etat, lecture)
     return etat.lu
 end
 
-local function tableau(lu, lignes)
-    return { title = lu.data.title, columns = lu.data.columns, rows = lignes }
+local function tableau(lu, lignes, src)
+    return { title = lu.data.title, columns = lu.data.columns, rows = lignes,
+        total = #lu.data.rows, myRank = lu.rangs[src] }
 end
 
 -- Ce que le joueur voit en version légère, résumé en un texte : sert à savoir
@@ -105,7 +106,7 @@ function T.envois(etat, joueurs, maintenant, fin, lecture)
             if j.complet ~= etat.version and passe(j.completA, R.fullMs, maintenant) then
                 local lu = lire(etat, lecture)
                 j.complet, j.cle, j.completA = etat.version, cleLegere(lu, src), maintenant
-                liste[#liste + 1] = { src = src, data = tableau(lu, lu.data.rows) }
+                liste[#liste + 1] = { src = src, data = tableau(lu, lu.data.rows, src) }
             end
         elseif passe(j.legerA, R.lightMs, maintenant) then
             local lu = lire(etat, lecture)
@@ -115,7 +116,7 @@ function T.envois(etat, joueurs, maintenant, fin, lecture)
                 j.cle, j.legerA = cle, maintenant
                 -- Peu de joueurs : la version légère est déjà le tableau complet.
                 j.complet = #lignes == #lu.data.rows and etat.version or nil
-                liste[#liste + 1] = { src = src, data = tableau(lu, lignes) }
+                liste[#liste + 1] = { src = src, data = tableau(lu, lignes, src) }
             end
         end
     end
