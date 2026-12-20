@@ -42,6 +42,7 @@ function renderHud(d) {
     if (!d) { hud.classList.add('hidden'); return; }
     hud.classList.remove('hidden');
 
+    hud.classList.toggle('redzone', /^redzone/i.test(d.title || ''));
     $('.title', hud).textContent = d.title ?? '';
     $('.subtitle', hud).textContent = d.subtitle ?? '';
 
@@ -234,43 +235,6 @@ function renderMatchResults(data) {
     });
 }
 
-// ------------------------------------------------------------------ Sons (générés, pas de fichier)
-const VOLUME = 0.35; // volume général des sons (0 à 1)
-let audio = null;
-
-function tone(freq, start, duration, type = 'sine', gain = 1, endFreq = null) {
-    try {
-        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-        if (audio.state === 'suspended') audio.resume();
-        const t0 = audio.currentTime + start;
-        const osc = audio.createOscillator();
-        const g = audio.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, t0);
-        if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.exponentialRampToValueAtTime(VOLUME * gain, t0 + 0.005);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-        osc.connect(g).connect(audio.destination);
-        osc.start(t0);
-        osc.stop(t0 + duration + 0.02);
-    } catch (e) { /* audio indisponible */ }
-}
-
-// Petit « tic » sec à chaque touche
-function playHit() {
-    tone(1800, 0, 0.045, 'square', 0.25);
-    tone(3200, 0, 0.03, 'sine', 0.2);
-}
-
-// « Ding » de kill, plus aigu à chaque kill enchaîné
-function playKill(count) {
-    const k = Math.pow(1.122, Math.min(count, 8) - 1); // +1 ton par kill
-    tone(660 * k, 0, 0.12, 'triangle', 0.8);
-    tone(990 * k, 0.07, 0.22, 'sine', 0.7);
-    if (count >= 2) tone(1320 * k, 0.14, 0.25, 'sine', 0.5);
-}
-
 // ------------------------------------------------------------------ Hitmarker & dégâts
 function showHit(d) {
     const hm = $('#hitmarker');
@@ -364,7 +328,7 @@ function renderLoadout() {
         else media.appendChild(el('span', 'lo-slot-empty', '+'));
         slot.appendChild(media);
         const caption = el('div', 'lo-slot-caption');
-        caption.appendChild(el('small', null, target ? 'Prochain clic' : `Arme ${i + 1}`));
+        caption.appendChild(el('small', null, target ? 'À modifier' : `Arme ${i + 1}`));
         caption.appendChild(el('span', null, weapon ? weapon.label : 'À choisir'));
         if (weapon && weapon.category) caption.appendChild(el('em', null, weapon.category));
         slot.appendChild(caption);
@@ -404,6 +368,7 @@ function tickLoadout() {
 }
 
 function openLoadout(d) {
+    $('.lo-grid').scrollTop = 0;
     LO.weapons = d.weapons || [];
     LoadoutGrid.setData(LO.weapons, d.coloris);
     LO.selected = (d.selected || []).filter(id => weaponById(id)).slice(0, d.count || 2);
@@ -413,7 +378,7 @@ function openLoadout(d) {
     LO.total = (d.seconds || 10) * 1000;
     LO.endsAt = Date.now() + LO.total;
     $('.lo-title').textContent = d.title || 'Choisis tes armes';
-    $('.lo-sub').textContent = 'Clique une arme : elle remplace l’emplacement surligné, puis le suivant.';
+    $('.lo-sub').textContent = 'Clique sur une arme pour remplacer celle en surbrillance.';
     renderLoadout();
     tickLoadout();
     clearInterval(LO.timer);
@@ -575,6 +540,7 @@ window.addEventListener('message', (event) => {
         case 'notify': addToast(msg.data); break;
         case 'scoreboard': scoreboardView.set(msg.data); break;
         case 'match_results': renderMatchResults(msg.data); break;
+        case 'scoreboard_scroll': scoreboardView.scroll(msg.direction); break;
         case 'scoreboard_visible': scoreboardView.show(Boolean(msg.visible)); break;
         case 'prefs': appliquerPrefs(msg.data); break;
     }

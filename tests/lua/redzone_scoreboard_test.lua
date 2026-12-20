@@ -202,6 +202,8 @@ do
     local data = recus[#recus] and recus[#recus].data or { rows = {}, columns = {} }
     local function cellule(ligne, colonne) return data.rows[ligne] and data.rows[ligne].cells[colonne] end
     T.equal(#data.rows, 11, 'léger : 10 premiers et sa ligne')
+    T.equal(data.total, 40, 'effectif complet du podium')
+    T.equal(data.myRank, 40, 'rang personnel hors du top 10')
     T.equal(cellule(1, 1), '#1', 'léger : le premier en tête')
     T.equal(cellule(1, 2), 'Joueur_0001', 'léger : le premier est le meilleur')
     T.equal(cellule(10, 1), '#10', 'léger : le dixième ensuite')

@@ -61,12 +61,19 @@
     <div id="loadout" class="hidden">
         <div class="lo-panel">
             <div class="lo-head">
+                <svg class="lo-target" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+                    <circle cx="32" cy="32" r="24"/><circle cx="32" cy="32" r="8"/>
+                    <path d="M32 0v15M32 49v15M0 32h15M49 32h15"/>
+                </svg>
                 <div>
                     <div class="lo-eyebrow">Attaque de zone · Équipement</div>
                     <div class="lo-title">Choisis tes armes</div>
                     <div class="lo-sub"></div>
                 </div>
                 <div class="lo-timer">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="14" r="8"/><path d="M12 9v5l3 2M9 2h6M18 8l2-2"/>
+                    </svg>
                     <span class="lo-timer-n"></span>
                     <small>secondes</small>
                     <div class="lo-timer-bar"><i></i></div>
@@ -113,11 +120,21 @@
 
     <!-- Classement (touche TAB maintenue) -->
     <div id="scoreboard" class="hidden">
-        <div class="sb-title"></div>
-        <table>
-            <thead></thead>
-            <tbody></tbody>
-        </table>
+        <div class="sb-head">
+            <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="29 4"/><path fill-rule="evenodd" d="M24 10C7 10 6 29 16 31L17 37H21V33H23V37H25V33H27V37H31L32 31C42 29 41 10 24 10ZM15 21Q14 30 22 26L21 23ZM33 21L27 23L26 26Q34 30 33 21ZM24 26L21.5 31H26.5Z"/></svg>
+            <div class="sb-title"></div>
+            <span class="sb-map"></span>
+            <svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><circle cx="18" cy="8" r="3"/><path d="M1 21v-3c0-7 16-7 16 0v3ZM16 13Q24 13 23 21H19V18Q19 15 16 13"/></svg>
+            <span class="sb-count"></span>
+        </div>
+        <div class="sb-podium"></div>
+        <div class="sb-list">
+            <table>
+                <thead></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <div class="sb-foot">Ton rang <b></b><span>Page ↑ ↓ · Défiler</span></div>
         <div class="sb-empty">Rejoins un mode depuis le lobby (bouton JOUER)</div>
     </div>
 
@@ -132,6 +149,7 @@
     <script src="hudfmt.js"></script>
     <script src="loadout.js"></script>
     <script src="scoreboard.js"></script>
+    <script src="combat-audio.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

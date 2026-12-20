@@ -50,6 +50,7 @@
     if (!p || !ranks[p.rarity]) return;
     if (!style.isConnected) document.head.appendChild(style);
     const [label, color] = ranks[p.rarity];
+    card.style.setProperty('--rarity', color);
     const rank = node('span', label);
     rank.className = 'sol-rank';
     rank.style.color = color;

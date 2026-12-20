@@ -277,11 +277,27 @@ end)
 -- Paramètres > Raccourcis clavier > FiveM). TAB est libre ici : gf_core coupe
 -- déjà en permanence le contrôle GTA de la roue d'armes (37).
 -- L'événement local gf_ui:scoreboardOpen(ouvert) prévient le mode de jeu (gf_redzone).
+local classementOuvert = false
 RegisterCommand('+gf_scoreboard', function()
+    if classementOuvert then return end
+    classementOuvert = true
+    CreateThread(function()
+        while classementOuvert do
+            if hudState.scoreboard and hudState.scoreboard.total then
+                if IsControlJustPressed(0, 10) then
+                    afficher({ type = 'scoreboard_scroll', direction = -1 })
+                elseif IsControlJustPressed(0, 11) then
+                    afficher({ type = 'scoreboard_scroll', direction = 1 })
+                end
+            end
+            Wait(0)
+        end
+    end)
     afficher({ type = 'scoreboard_visible', visible = true })
     TriggerEvent('gf_ui:scoreboardOpen', true)
 end, false)
 RegisterCommand('-gf_scoreboard', function()
+    classementOuvert = false
     afficher({ type = 'scoreboard_visible', visible = false })
     TriggerEvent('gf_ui:scoreboardOpen', false)
 end, false)
