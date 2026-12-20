@@ -235,9 +235,29 @@ function renderMatchResults(data) {
     });
 }
 
-// ------------------------------------------------------------------ Sons (générés, pas de fichier)
+// ------------------------------------------------------------------ Sons
 const VOLUME = 0.35; // volume général des sons (0 à 1)
 let audio = null;
+let hitBuffer = null;
+
+// Décoder une seule fois. Chaque impact a sa propre source, même en rafale.
+async function preloadHit() {
+    try {
+        const response = await fetch('hitmarker.wav');
+        if (!response.ok) return;
+        const bytes = await response.arrayBuffer();
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        hitBuffer = await audio.decodeAudioData(bytes);
+    } catch (e) { /* Conserver le son synthétique si le fichier est indisponible. */ }
+}
+preloadHit();
+
+// Chromium peut suspendre le contexte jusqu'au premier geste dans le menu.
+function unlockHitAudio() {
+    if (audio && audio.state === 'suspended') audio.resume();
+}
+window.addEventListener('pointerdown', unlockHitAudio, { once: true });
+window.addEventListener('keydown', unlockHitAudio, { once: true });
 
 function tone(freq, start, duration, type = 'sine', gain = 1, endFreq = null) {
     try {
@@ -258,8 +278,17 @@ function tone(freq, start, duration, type = 'sine', gain = 1, endFreq = null) {
     } catch (e) { /* audio indisponible */ }
 }
 
-// Petit « tic » sec à chaque touche
 function playHit() {
+    if (hitBuffer) {
+        if (audio.state === 'suspended') audio.resume();
+        const source = audio.createBufferSource();
+        const gain = audio.createGain();
+        source.buffer = hitBuffer;
+        gain.gain.value = VOLUME;
+        source.connect(gain).connect(audio.destination);
+        source.start();
+        return;
+    }
     tone(1800, 0, 0.045, 'square', 0.25);
     tone(3200, 0, 0.03, 'sine', 0.2);
 }

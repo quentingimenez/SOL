@@ -17,6 +17,7 @@ files {
     'html/loadout.js',
     'html/scoreboard.js',
     'html/app.js',
+    'html/hitmarker.wav',
     'html/fonts/saira-condensed-400.woff2',
     'html/fonts/saira-condensed-500.woff2',
     'html/fonts/saira-condensed-800.woff2',
