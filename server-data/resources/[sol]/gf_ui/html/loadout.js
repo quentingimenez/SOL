@@ -84,9 +84,11 @@ const LoadoutGrid = (() => {
         bar.replaceChildren();
         if (cats.length > 1) {
             [''].concat(cats).forEach(c => {
-                const chip = el('button', 'lo-cat' + (c === category ? ' on' : ''), `${c || 'Toutes'} (${count[c]})`);
+                const chip = el('button', 'lo-cat' + (c === category ? ' on' : ''), c || 'Toutes');
+                chip.appendChild(el('span', 'lo-total', count[c]));
+                chip.setAttribute('aria-pressed', String(c === category));
                 chip.type = 'button';
-                chip.onclick = () => { category = c; onPick(null); };
+                chip.onclick = () => { category = c; grid.scrollTop = 0; onPick(null); };
                 bar.appendChild(chip);
             });
         }
@@ -104,7 +106,12 @@ const LoadoutGrid = (() => {
             if (index >= 0) card.appendChild(el('span', 'n', index + 1));
             card.appendChild(weaponIcon(weapon.name));
             card.appendChild(el('span', 'lo-card-name', weapon.label));
-    if (window.SolCard) window.SolCard(card, weapon);
+            if (window.SolCard) window.SolCard(card, weapon);
+            const rank = card.querySelector('.sol-rank');
+            if (rank) {
+                card.style.setProperty('--rarity', rank.style.color);
+                card.appendChild(rank);
+            }
             card.onclick = () => onPick(weapon.id);
             if (group.members.length > 1) {
                 const row = el('div', 'lo-swatches');

@@ -42,6 +42,7 @@ function renderHud(d) {
     if (!d) { hud.classList.add('hidden'); return; }
     hud.classList.remove('hidden');
 
+    hud.classList.toggle('redzone', /^redzone/i.test(d.title || ''));
     $('.title', hud).textContent = d.title ?? '';
     $('.subtitle', hud).textContent = d.subtitle ?? '';
 
@@ -364,7 +365,7 @@ function renderLoadout() {
         else media.appendChild(el('span', 'lo-slot-empty', '+'));
         slot.appendChild(media);
         const caption = el('div', 'lo-slot-caption');
-        caption.appendChild(el('small', null, target ? 'Prochain clic' : `Arme ${i + 1}`));
+        caption.appendChild(el('small', null, target ? 'À modifier' : `Arme ${i + 1}`));
         caption.appendChild(el('span', null, weapon ? weapon.label : 'À choisir'));
         if (weapon && weapon.category) caption.appendChild(el('em', null, weapon.category));
         slot.appendChild(caption);
@@ -404,6 +405,7 @@ function tickLoadout() {
 }
 
 function openLoadout(d) {
+    $('.lo-grid').scrollTop = 0;
     LO.weapons = d.weapons || [];
     LoadoutGrid.setData(LO.weapons, d.coloris);
     LO.selected = (d.selected || []).filter(id => weaponById(id)).slice(0, d.count || 2);
@@ -413,7 +415,7 @@ function openLoadout(d) {
     LO.total = (d.seconds || 10) * 1000;
     LO.endsAt = Date.now() + LO.total;
     $('.lo-title').textContent = d.title || 'Choisis tes armes';
-    $('.lo-sub').textContent = 'Clique une arme : elle remplace l’emplacement surligné, puis le suivant.';
+    $('.lo-sub').textContent = 'Clique sur une arme pour remplacer celle en surbrillance.';
     renderLoadout();
     tickLoadout();
     clearInterval(LO.timer);
