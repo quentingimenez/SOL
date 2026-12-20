@@ -58,9 +58,8 @@ Config.Stage = {
   z = 1000.0,
   heading = 0.0,
   spacing = 1.45,
-  -- Lumière des personnages, fixe tant que la scène est présentée : météo du
-  -- jeu (noms de SET_WEATHER_TYPE_NOW) et heure de 0 à 23 (weather.lua).
-  light = { weather = 'EXTRASUNNY', hour = 12 },
+  -- Météo de la scène uniquement. Le client gf_core maintient midi partout.
+  light = { weather = 'EXTRASUNNY' },
   camera = {
     baseDistance = 4.4,
     distancePerMember = 0.95,

@@ -916,22 +916,13 @@ le ped :
   l'ordre (haut-gauche, bas-droite, haut-droite) puis (haut-gauche, bas-gauche,
   bas-droite) tourne les deux triangles vers la caméra.
 - Le fond s'arrête quand la scène est quittée (`leaveLobbyUi`, `suspendUi`).
-- **Météo, heure et pluie** : la scène est à ciel ouvert, 1000 m au-dessus de
-  la carte, devant un fond qui ne change jamais. Sans rien faire, la pluie
-  tombe entre la caméra et les personnages, un orage ou la nuit les
-  assombrissent et les éclairs les font clignoter. Tant que la scène est
-  présentée (lobby et création, même si l'image de fond manque), `weather.lua`
-  force pour ce client la météo et l'heure de `Config.Stage.light`
-  (`SetOverrideWeather`, `NetworkOverrideClockTime`) et coupe la pluie
-  (`SetRainLevel(0.0)`). Quand la scène est quittée ou que `gf_lobby`
-  s'arrête, tout est rendu (`ClearOverrideWeather`,
-  `NetworkClearClockTimeOverride`, `SetRainLevel(-1.0)`) : la météo et
-  l'horloge du jeu n'ont jamais changé, le match qui suit les retrouve. Un
-  plafond dessiné par script n'arrêterait pas la pluie.
-- `gf_thumbs` efface météo et heure forcées à la fin de ses photos, alors que
-  l'admin est encore au lobby : une fois par seconde, `weather.lua` les repose
-  si plus rien ne force l'horloge. Tant que `gf_thumbs` tient la sienne, il
-  n'y touche pas.
+- **Heure** — Le client de gf_core maintient midi dans tous les modes, y
+  compris pendant les photos. Seul l'arrêt de gf_core libère l'horloge.
+- **Éclairage** — Deux lumières communes à la rangée éclairent les visages
+  et les tenues pendant le lobby et la création. Elles suivent l'orientation
+  de la scène et disparaissent dès que la caméra est fermée.
+- **Météo** — La scène utilise la météo de Config.Stage.light et masque la
+  pluie. En partie, la météo du jeu reprend et il reste midi.
 - Interpolation : chaque frame, position/regard/FOV glissent vers la cible
   (`SetCamCoord`, `PointCamAtCoord`, `SetCamFov`), pour éviter les coupures lors
   d'une arrivée dans l'escouade.

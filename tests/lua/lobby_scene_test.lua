@@ -145,7 +145,7 @@ local function newGame(initial)
         -- script override of SET_RAIN (-1.0 means "follow the weather").
         weatherRain = 0.7, rainOverride = -1.0,
         -- Weather and hour of the game, and what a script forces over them.
-        weather = 'THUNDER', hour = 23,
+        weather = 'THUNDER', hour = 23, hourOverride = 12,
     }
     -- Weather and hour that light the characters.
     function world:light()
@@ -256,6 +256,7 @@ local function newGame(initial)
         SetRainLevel = function(level) world.rainOverride = level end,
         SetOverrideWeather = function(name) world.weatherOverride = name end,
         ClearOverrideWeather = function() world.weatherOverride = nil end,
+        DrawLightWithRange = calls('DrawLightWithRange'),
         NetworkOverrideClockTime = function(hour) world.hourOverride = hour end,
         NetworkClearClockTimeOverride = function() world.hourOverride = nil end,
         NetworkIsClockTimeOverridden = function() return bool(world.hourOverride) end,
@@ -941,28 +942,37 @@ do
 end
 
 -- ------------------------------------------------------------------ Light
--- The characters are lit by the weather and the hour of the game: a storm or
--- the night makes them dark in front of a backdrop that never changes. Both
--- are fixed while the scene is presented, and given back with the game.
+-- gf_core owns the clock even while the lobby releases its weather.
 do
     local message = 'light in the lobby'
     local world = newGame()
-    T.equal(world:light(), 'THUNDER 23', message .. ': storm at night before the lobby')
+    world.hourOverride = 12
     world:receive(newState())
     T.equal(world:light(), 'EXTRASUNNY 12', message .. ': fixed once presented')
+    local lights = {}
+    world.sb.env.DrawLightWithRange = function(x, y, z)
+        lights[#lights + 1] = { x = x, y = y, z = z }
+    end
+    cameraDistance(world)
+    T.equal(#lights, 2, 'two studio lights')
+    if #lights == 2 then
+        T.equal(lights[1].y > world.sb.env.Config.Stage.y, true, 'front light faces the stage')
+        T.equal(lights[1].x < lights[2].x, true, 'side light on the other side')
+    end
+    lights = {}
     world.mode = 'redzone'
     world.sb:emit('gf_core:modeChanged', 'redzone')
-    T.equal(world:light(), 'THUNDER 23', message .. ': the match gets the real weather and hour')
+    T.equal(world:light(), 'THUNDER 12', message .. ': weather released, clock kept')
     oneFrame(world)
-    T.equal(world:light(), 'THUNDER 23', message .. ': and keeps them')
-    -- Back from the match, the light is watched again.
+    T.equal(#lights, 0, 'no studio lights in a match')
+    T.equal(world:light(), 'THUNDER 12', message .. ': daylight stays')
+    -- Back from the match, the studio lights resume.
     world.mode = 'lobby'
     world.sb:emit('gf_core:modeChanged', 'lobby')
     world:receive(newState())
     T.equal(world:light(), 'EXTRASUNNY 12', message .. ': fixed again back from the match')
-    world.weatherOverride, world.hourOverride = nil, nil
-    oneFrame(world)
-    T.equal(world:light(), 'EXTRASUNNY 12', message .. ': and put back if cleared')
+    cameraDistance(world)
+    T.equal(#lights, 2, 'lights resume on return')
 end
 
 do
@@ -975,26 +985,20 @@ end
 do
     local message = 'light set in the configuration'
     local world = newGame()
-    world.sb.env.Config.Stage.light = { weather = 'CLEAR', hour = 9 }
+    world.sb.env.Config.Stage.light = { weather = 'CLEAR' }
     world:receive(newState())
-    T.equal(world:light(), 'CLEAR 9', message)
+    T.equal(world:light(), 'CLEAR 12', message)
     local threads = #world.sb.threads
     world:receive(newState({ slot = 2, count = 2 }))
-    T.equal(#world.sb.threads, threads, message .. ': one watch loop, however often the scene is redone')
+    T.equal(#world.sb.threads, threads, message .. ': no extra loops, however often the scene is redone')
 end
 
--- gf_thumbs forces its own light for its photos, then clears every override
--- while the player is still in the lobby.
+-- The lobby does not change the clock on its own.
 do
-    local message = 'light cleared by another script'
-    local world = inLobby()
-    world.weatherOverride, world.hourOverride = 'SMOG', 15
-    oneFrame(world)
-    T.equal(world:light(), 'SMOG 15', message .. ': its light is left alone while it works')
-    world.weatherOverride, world.hourOverride = nil, nil
-    oneFrame(world)
-    T.equal(world:light(), 'EXTRASUNNY 12', message .. ': fixed again within a second')
-    T.equal(world:rain(), 0.0, message .. ': rain still hidden')
+    local world = newGame()
+    world.hourOverride = 13
+    world:receive(newState())
+    T.equal(world.hourOverride, 13, 'the lobby leaves the core clock alone')
 end
 
 do
@@ -1002,9 +1006,9 @@ do
     local world = inLobby()
     world.sb:advance(16000)
     oneFrame(world)
-    T.equal(world:light(), 'THUNDER 23', message .. ': real light with the game view')
+    T.equal(world:light(), 'THUNDER 12', message .. ': real light with the game view')
     oneFrame(world)
-    T.equal(world:light(), 'THUNDER 23', message .. ': kept')
+    T.equal(world:light(), 'THUNDER 12', message .. ': kept')
     world.commands.lobbyui()
     T.equal(world:light(), 'EXTRASUNNY 12', message .. ': fixed again')
 end
@@ -1015,7 +1019,7 @@ do
     world.sb:emit('onResourceStop', 'gf_menu')
     T.equal(world:light(), 'EXTRASUNNY 12', message .. ': another resource changes nothing')
     world.sb:emit('onResourceStop', 'gf_lobby')
-    T.equal(world:light(), 'THUNDER 23', message .. ': real light when gf_lobby stops')
+    T.equal(world:light(), 'THUNDER 12', message .. ': real light when gf_lobby stops')
 end
 
 -- ------------------------------------------------------------ Other members
