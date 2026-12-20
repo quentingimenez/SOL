@@ -601,42 +601,54 @@ body.sans-killfeed #killfeed { display: none; }
 }
 
 /* ------------------------------------------------------------------ Vie et kevlar */
-/* Une seule surface pour les jauges et les consommables. */
+/* Jauges flottantes : fond opaque, liseré et chiffres détourés pour les scènes claires. */
 #vitals {
-  --gf-armour:#64baff; --vital-green:#65ff92;
+  --gf-armour:#65bfff; --vital-green:#5cff90;
   position:absolute;bottom:3.4vh;left:50%;transform:translateX(-50%);
-  font-size:clamp(12px,min(1.13vw,1.73vh),23px);display:flex;gap:.85em;
-  padding:.58em .95em;color:white;pointer-events:none;
-  background:linear-gradient(105deg,#071419e8,#081419c9 66%,#071119e8);
-  clip-path:polygon(.65em 0,100% 0,100% calc(100% - .65em),calc(100% - .65em) 100%,0 100%,0 .65em);
+  font-size:clamp(13px,min(1.13vw,1.73vh),23px);display:flex;align-items:center;gap:1em;
+  color:white;pointer-events:none;
 }
-.vplate {display:grid;gap:.24em;width:17.4em}
+.vplate {display:grid;gap:.22em;width:18em}
 .vrow {--v:var(--vital-green);display:grid;grid-template-columns:1em 2.15em minmax(0,1fr);align-items:center;gap:.55em}
 .vrow.armour,.item.kevlar {--v:var(--gf-armour)}
 .vicon {display:flex;justify-content:center}
-.vicon svg {width:.96em;height:.96em;fill:var(--v)}
-.vrow .val {font:italic 800 1.35em/1.1 var(--gf-font-display);text-align:right;text-shadow:0 1px 3px #000}
+#vitals .vicon svg {
+  width:1.04em;height:1.04em;fill:var(--v);stroke:#041013;stroke-width:1.7;
+  paint-order:stroke;overflow:visible;filter:drop-shadow(0 1px 2px #000b);
+}
+.vrow .val {
+  font:italic 800 1.53em/1.1 var(--gf-font-display);text-align:right;
+  -webkit-text-stroke:.11em #061013;paint-order:stroke fill;
+  text-shadow:0 2px 3px #000;
+}
+.vrow.armour .val {font-size:1.35em}
 .vlabel {position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .vcol {position:relative;padding-inline:2px}
 .vbar {
-  height:.48em;transform:skewX(-18deg);background:#d8e6e72b;
-  mask-image:repeating-linear-gradient(90deg,black 0 calc(10% - 2px),transparent calc(10% - 2px) 10%);
+  height:max(9px,.68em);background:#15232c;border-radius:20px;overflow:hidden;
+  box-shadow:0 0 0 2px #03090d,0 0 0 3px #ffffff42,0 3px 6px #000a;
 }
-.vbar .fill {height:100%;background:var(--v);transition:width var(--gf-fast) linear}
-.vrow.health.low {--v:var(--gf-danger)}
-.vrow.health.low .val {color:var(--gf-danger-text)}
-.vrow.zero .vicon {opacity:.55}
+.armour .vbar {height:max(6px,.46em)}
+.vbar .fill {
+  height:100%;background:var(--v);border-radius:inherit;
+  box-shadow:inset 0 1px #ffffff59,inset 0 -2px #0002;
+  transition:width var(--gf-fast) linear;
+}
+.vrow.health.low {--v:#ff475c}
+.vrow.health.low .val {color:#ff7885}
+.vrow.zero .vicon {fill:#93a5b1}
 .vrow.hit .vbar {animation:vhit var(--gf-slow) var(--gf-ease)}
 @keyframes vhit {
-  0%   { background: rgba(255, 77, 94, 0.85); }
-  100% { background: rgba(233, 238, 234, 0.12); }
+  from {outline:2px solid #ff5366}
+  to {outline:2px solid transparent}
 }
 
-#items {display:flex;gap:.75em}
+#items {display:flex;gap:.4em}
 .item {
   --v:var(--vital-green);display:grid;align-content:center;align-items:center;justify-items:center;
-  grid-template-columns:1.25em 1em 1.1em;gap:.18em .25em;
-  padding-left:.72em;border-left:1px solid #ffffff32;
+  grid-template-columns:1.25em 1em 1.1em;gap:.25em;
+  padding:.42em .56em;border-radius:.42em;
+  background:linear-gradient(0deg,#040b10e8,#07141cbb);box-shadow:0 2px 5px #0005;
 }
 .item .key {font:700 max(.66em,10px)/1.4 var(--gf-font-label);border:1px solid #ffffff4d;background:#ffffff16;border-radius:3px;min-width:1.45em;text-align:center}
 .item .item-icon {width:.95em;height:.95em;fill:var(--v)}
