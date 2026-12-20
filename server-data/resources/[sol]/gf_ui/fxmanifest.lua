@@ -16,6 +16,7 @@ files {
     'html/hudfmt.js',
     'html/loadout.js',
     'html/scoreboard.js',
+    'html/combat-audio.js',
     'html/app.js',
     'html/hitmarker.wav',
     'html/fonts/saira-condensed-400.woff2',
