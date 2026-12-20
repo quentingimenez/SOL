@@ -134,7 +134,7 @@
       }
       card.appendChild(el('strong', 'weapon-name', weapon.label));
       card.appendChild(el('span', 'weapon-category', weapon.category));
-    if (window.SolCard) window.SolCard(card, weapon);
+      if (window.SolCard) window.SolCard(card, weapon);
       var actions = el('div', 'weapon-actions');
       if (admin) {
         var give = el('button', 'btn', weapon.owned ? 'OBTENUE' : '+ AJOUTER');
@@ -145,7 +145,7 @@
       } else {
         [1, 2].forEach(function (slot) {
           var selected = data['slot' + slot] === weapon.id;
-          var equip = el('button', 'btn' + (selected ? ' is-equipped' : ''), selected ? 'ÉQUIPÉE ' + slot : 'EMPLACEMENT ' + slot);
+          var equip = el('button', 'btn' + (selected ? ' is-equipped' : ''), selected ? 'ÉQUIPÉE ' + slot : 'ÉQUIPER ' + slot);
           equip.type = 'button';
           equip.disabled = selected;
           equip.addEventListener('click', function () { send('equipWeapon', { id: weapon.id, slot: slot }); });

@@ -108,10 +108,7 @@ const LoadoutGrid = (() => {
             card.appendChild(el('span', 'lo-card-name', weapon.label));
             if (window.SolCard) window.SolCard(card, weapon);
             const rank = card.querySelector('.sol-rank');
-            if (rank) {
-                card.style.setProperty('--rarity', rank.style.color);
-                card.appendChild(rank);
-            }
+            if (rank) card.appendChild(rank);
             card.onclick = () => onPick(weapon.id);
             if (group.members.length > 1) {
                 const row = el('div', 'lo-swatches');
