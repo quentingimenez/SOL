@@ -347,7 +347,6 @@ local function runBatch(jobs, why)
     local prevCam = GetRenderingCam()
     local s = Config.Studio
     SetFocusPosAndVel(s.x, s.y, s.z, 0.0, 0.0, 0.0)
-    NetworkOverrideClockTime(12, 0, 0)
     SetWeatherTypeNowPersist('EXTRASUNNY')
     DisplayRadar(false)
     ClearPrints()
@@ -376,8 +375,6 @@ local function runBatch(jobs, why)
 
     SendNUIMessage({ type = 'progress' })
     ClearFocus()
-    NetworkClearClockTimeOverride()
-    ClearOverrideWeather()
     ClearWeatherTypePersist()
     DisplayRadar(true)
     if prevCam ~= -1 and DoesCamExist(prevCam) then

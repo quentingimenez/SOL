@@ -224,14 +224,11 @@ essai**.
   `SetRainLevel(0.0)` les coupe (`GetRainLevel` passe de 0,76 à 0,00, mesuré
   le 4 décembre 2026) et `SetRainLevel(-1.0)` rend la pluie de la météo (0,75
   de retour en partie) : `gf_lobby/weather.lua`.
-- **La même scène prend la lumière de la météo et de l'heure du jeu** : orage
-  ou nuit assombrissent le ped, les éclairs le font clignoter.
-  `SetOverrideWeather` et `NetworkOverrideClockTime` les fixent pour ce client
-  seul, `ClearOverrideWeather` et `NetworkClearClockTimeOverride` les rendent
-  (mesuré le 4 décembre 2026, orage forcé : 12 h au lobby, 4 h et pluie à 0,75
-  en partie). L'heure forcée n'est pas immédiate : 3 s après l'appel,
-  `GetClockHours` lisait 7 en allant de 4 vers 12. `gf_thumbs` efface ces deux
-  réglages à la fin de ses photos : `gf_lobby/weather.lua` les repose.
+- **Une seule ressource pilote l'heure** — gf_core maintient midi avec
+  NetworkOverrideClockTime. Ne pas libérer l'horloge à la sortie du lobby
+  ou à la fin des photos. Le retour à midi peut prendre plusieurs secondes.
+  gf_lobby gère la météo et ses deux lumières de studio, gf_thumbs libère
+  uniquement la météo persistante qu'il a demandée.
 - **Calculer la géométrie dans un module pur** (sans natif), testé hors du jeu
   par `tests/lua/*.lua`, comme `gf_lobby/backdrop.lua` et
   `tests/lua/lobby_backdrop.lua`. Le jeu ne sert plus qu'à confirmer, et

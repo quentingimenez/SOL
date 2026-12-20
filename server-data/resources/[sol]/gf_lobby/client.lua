@@ -527,6 +527,7 @@ CreateThread(function()
             SetCamCoord(cam, camPos.x, camPos.y, camPos.z)
             PointCamAtCoord(cam, camLook.x, camLook.y, camLook.z)
             SetCamFov(cam, camFov)
+            GFLobbyWeather.drawLights(groundOrigin())
         else
             Wait(100)
         end
