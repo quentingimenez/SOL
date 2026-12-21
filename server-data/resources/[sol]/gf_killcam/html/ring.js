@@ -37,12 +37,13 @@
 
   function createRing() {
     var chunks = [];
+    var debut = 0;
     var ordonne = true;
 
     function push(chunk) {
       var propre = normaliser(chunk);
       if (propre === null) return false;
-      if (chunks.length > 0 && propre.timestampUs < chunks[chunks.length - 1].timestampUs) {
+      if (chunks.length > debut && propre.timestampUs < chunks[chunks.length - 1].timestampUs) {
         ordonne = false;
       }
       chunks.push(propre);
@@ -50,24 +51,39 @@
     }
 
     function size() {
-      return chunks.length;
+      return chunks.length - debut;
     }
 
     function clear() {
       chunks.length = 0;
+      debut = 0;
       ordonne = true;
     }
 
-    /* Retire les chunks plus vieux que nowUs - keepUs. Renvoie le nombre retire. */
+    /* Sortie normale de VP8 en ordre chronologique. Les trames expirées
+       sont libérées immédiatement, le tableau d'index est compacté par lots. */
+    function ordonner() {
+      if (ordonne) return;
+      chunks = chunks.slice(debut);
+      debut = 0;
+      trier(chunks);
+      ordonne = true;
+    }
+
     function prune(nowUs, keepUs) {
       if (!estNombre(nowUs) || !estNombre(keepUs) || keepUs <= 0) return 0;
+      ordonner();
       var limite = nowUs - keepUs;
-      var gardes = [];
-      for (var i = 0; i < chunks.length; i++) {
-        if (chunks[i].timestampUs >= limite) gardes.push(chunks[i]);
+      var avant = debut;
+      while (debut < chunks.length && chunks[debut].timestampUs < limite) {
+        chunks[debut++] = null;
       }
-      var retires = chunks.length - gardes.length;
-      if (retires > 0) chunks = gardes;
+      var retires = debut - avant;
+      if (debut === chunks.length) clear();
+      else if (debut >= 128 && debut * 2 >= chunks.length) {
+        chunks = chunks.slice(debut);
+        debut = 0;
+      }
       return retires;
     }
 
@@ -78,21 +94,18 @@
       var now = estNombre(nowUs) && nowUs >= 0 ? nowUs : 0;
       var duree = estNombre(durationUs) && durationUs > 0 ? durationUs : 0;
 
-      if (!ordonne) {
-        trier(chunks);
-        ordonne = true;
-      }
+      ordonner();
       prune(now, keepUs);
 
       if (chunks.length === 0) return [];
 
       var cible = now - duree;
       var depart = -1;
-      for (var i = 0; i < chunks.length; i++) {
-        if (chunks[i].keyFrame && chunks[i].timestampUs <= cible) depart = i;
+      for (var i = chunks.length - 1; i >= debut; i--) {
+        if (chunks[i].keyFrame && chunks[i].timestampUs <= cible) { depart = i; break; }
       }
       if (depart < 0) {
-        for (var j = 0; j < chunks.length; j++) {
+        for (var j = debut; j < chunks.length; j++) {
           if (chunks[j].keyFrame) { depart = j; break; }
         }
       }
@@ -102,7 +115,7 @@
     }
 
     function at(index) {
-      return chunks[index];
+      return index >= 0 ? chunks[debut + index] : undefined;
     }
 
     return {

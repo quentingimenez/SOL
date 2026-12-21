@@ -10,13 +10,14 @@
 -- chargement pour ne pas suivre les changements de l'horloge système.
 local base = os.time() * 1000 - GetGameTimer()
 
--- Tickets ouverts : ticket -> { victime, tueur, durationMs, meta, assemblage,
--- total, chars, recus, victimeAbsente }.
+-- Un ticket garde chaque morceau une seule fois, à son index d'origine.
+-- Le décompte ne change qu'à l'arrivée d'un nouvel index.
 local Tickets = {}
 -- Compteur des tickets : garantit l'unicité même si math.random se répète.
 local compteurTicket = 0
--- Fin de l'attente de réapparition par victime (horloge serveur).
-local Restants = {}
+-- Le téléchargement en attente et la lecture ont chacun leur ticket.
+-- Une réponse d'une mort précédente ne doit pas libérer la suivante.
+local Attentes = {}
 -- Dernière réponse d'heure par joueur, pour le rate-limit.
 local DerniereHeure = {}
 local HEURE_INTERVALLE = 5000
@@ -25,7 +26,9 @@ local DerniereListe = {}
 local LISTE_INTERVALLE = 1000
 -- Envoi admin en cours, par admin : un seul à la fois.
 local EnvoiAdmin = {}
--- Clip complet que la victime peut regarder : victime -> { id, debut }. debut (horloge
+-- Le débit reste réservé si l'admin ferme la liste ou change de vidéo.
+local ProchainEnvoi = {}
+-- Clip complet que la victime peut regarder : victime -> { id, debut, fin }. debut (horloge
 -- serveur) est posé au premier viewing(true) accepté ; nil tant que la lecture n'a pas commencé.
 local Vues = {}
 -- Dernier viewing(true) accepté, par joueur (rate-limit).
@@ -41,7 +44,6 @@ local FENETRE_VUE_MS = 2500
 local VUE_INTERVALLE = 400
 local DEMARRAGE_LECTURE_MS = 5000
 
-local PREFIXE_WEBM = 'GkXf'
 local IDENTIFIANT_MAX = 48
 
 -- Stock des clips pour les admins (RAM uniquement). Nil si la configuration est
@@ -49,8 +51,17 @@ local IDENTIFIANT_MAX = 48
 local Store = GFKillcamStore.nouveau({
     keepMs = Config.Video.KeepMs,
     maxClips = Config.Video.MaxClips,
-    maxChars = Config.Video.MaxStoreChars,
+    maxBytes = Config.Video.MaxStoreBytes,
 })
+
+-- Un seul réveil pour toutes les archives. Même si la partie se termine,
+-- les dernières vidéos expirent sans attendre un nouvel accès au stock.
+local purgePrevue = false
+local function planifierPurge()
+    local delai = Store:purger(GetGameTimer())
+    purgePrevue = delai ~= nil
+    if purgePrevue then SetTimeout(delai, planifierPurge) end
+end
 
 -- ---------------------------------------------------------------- Utilitaires
 
@@ -103,9 +114,9 @@ local function abandonner(ticket)
     local t = Tickets[ticket]
     if t == nil then return end
     Tickets[ticket] = nil
-    Restants[t.victime] = nil
-    -- Garde : un ticket abandonné n'a jamais de clip complet, donc aucun visionnage à effacer.
-    if Vues[t.victime] and Vues[t.victime].id == ticket then Vues[t.victime] = nil end
+    local attente = Attentes[t.victime]
+    if not attente or attente.id ~= ticket then return end
+    Attentes[t.victime] = nil
     if not t.victimeAbsente and joueurConnecte(t.victime) then
         TriggerClientEvent('gf_killcam:videoAbort', t.victime, ticket)
     end
@@ -114,17 +125,29 @@ end
 -- Envoi d'un clip gardé à un admin : les morceaux partent un par un, chacun
 -- attend son temps de transfert avant le suivant. Le départ de l'admin annule
 -- le reste.
-local function diffuserAdmin(admin, clip)
-    local morceaux = GFKillcamParts.split(clip.data, Config.Video.PartChars)
-    if morceaux == nil or #morceaux == 0 then return end
-    local total = #morceaux
-    local envoi = {}
-    EnvoiAdmin[admin] = envoi
+local function diffuserAdmin(admin, id, envoi)
+    local clip
 
     local function suivant(index)
         if EnvoiAdmin[admin] ~= envoi then return end
-        local data = morceaux[index]
-        local meta = nil
+        -- La vérification des droits peut attendre la base. Une fermeture ou un départ pendant
+        -- cet appel doit aussi arrêter le tout premier morceau.
+        local autorise = estAdmin(admin)
+        if EnvoiAdmin[admin] ~= envoi then return end
+        if not autorise or not joueurConnecte(admin) then
+            EnvoiAdmin[admin] = nil
+            return
+        end
+        if index == 1 then
+            clip = Store:get(id, GetGameTimer())
+            if not clip then
+                EnvoiAdmin[admin] = nil
+                return
+            end
+        end
+        local data = clip.parts[index]
+        local total = #clip.parts
+        local meta
         if index == 1 then
             meta = {
                 durationMs = clip.durationMs,
@@ -138,18 +161,23 @@ local function diffuserAdmin(admin, clip)
                 admin = true,
             }
         end
+        local pause = GFKillcamDebit.dureeMs(#data, Config.Video.ForwardBps) + 50
+        ProchainEnvoi[admin] = GetGameTimer() + pause
         TriggerLatentClientEvent('gf_killcam:videoPart', admin, Config.Video.ForwardBps,
-            clip.id, index, total, data, meta)
+            id, index, total, data, meta, envoi.demande)
         if index == total then
             EnvoiAdmin[admin] = nil
-            return
+        else
+            SetTimeout(pause, function() suivant(index + 1) end)
         end
-        SetTimeout(math.ceil(#data * 1000 / Config.Video.ForwardBps) + 50, function()
-            suivant(index + 1)
-        end)
     end
 
-    suivant(1)
+    local attente = (ProchainEnvoi[admin] or 0) - GetGameTimer()
+    if attente > 0 then
+        SetTimeout(attente, function() suivant(1) end)
+    else
+        suivant(1)
+    end
 end
 
 -- ------------------------------------------------------------------- Heure
@@ -196,7 +224,6 @@ AddEventHandler('gf:playerKilled', function(victime, tueur, arme, mode, depart)
     Tickets[ticket] = {
         victime = id,
         tueur = tueur,
-        durationMs = durationMs,
         meta = {
             durationMs = durationMs,
             killerName = GetPlayerName(tueur),
@@ -208,13 +235,9 @@ AddEventHandler('gf:playerKilled', function(victime, tueur, arme, mode, depart)
             killedAt = base + maintenant,
             admin = false,
         },
-        assemblage = GFKillcamParts.assembleur({
-            delaiMs = Config.Video.WaitMs,
-            maxParts = Config.Video.MaxParts,
-            partChars = Config.Video.PartChars,
-        }),
         total = nil,
-        chars = 0,
+        octets = 0,
+        nombre = 0,
         recus = {},
         victimeAbsente = victimeAbsente,
     }
@@ -223,7 +246,7 @@ AddEventHandler('gf:playerKilled', function(victime, tueur, arme, mode, depart)
     -- La victime, si elle est là et veut sa killcam, attend le clip et affiche
     -- aussitôt l'écran d'attente.
     if not victimeAbsente then
-        Restants[id] = maintenant + Config.Video.WaitMs
+        Attentes[id] = { id = ticket, fin = maintenant + Config.Video.WaitMs }
         TriggerClientEvent('gf_killcam:pending', id, ticket, GetPlayerName(tueur) or '?')
     end
     SetTimeout(Config.Video.WaitMs, function()
@@ -244,7 +267,7 @@ RegisterNetEvent('gf_killcam:clipPart', function(ticket, index, total, data)
         abandonner(ticket)
         return
     end
-    if not GFKillcamParts.valide(index, total, data, Config.Video.MaxParts, Config.Video.PartChars) then
+    if not GFKillcamParts.valide(index, total, data, Config.Video.MaxParts, Config.Video.PartBytes) then
         abandonner(ticket)
         return
     end
@@ -255,36 +278,38 @@ RegisterNetEvent('gf_killcam:clipPart', function(ticket, index, total, data)
         abandonner(ticket)
         return
     end
-    if i == 1 and string.sub(data, 1, #PREFIXE_WEBM) ~= PREFIXE_WEBM then
+    if i == 1 and not GFKillcamParts.webm(data) then
         abandonner(ticket)
         return
     end
     if t.recus[i] then return end
-    if t.chars + #data > Config.Video.MaxClipChars then
+    if t.octets + #data > Config.Video.MaxClipBytes then
         abandonner(ticket)
         return
     end
 
     t.total = n
-    t.recus[i] = true
-    t.chars = t.chars + #data
+    t.recus[i] = data
+    t.nombre = t.nombre + 1
+    t.octets = t.octets + #data
 
     -- Relais immédiat à la victime, tant qu'elle est là.
     local meta = i == 1 and t.meta or nil
-    if not t.victimeAbsente and joueurConnecte(t.victime) then
+    local attente = Attentes[t.victime]
+    local destinataire = attente and attente.id == ticket and not t.victimeAbsente and joueurConnecte(t.victime)
+    if destinataire then
         TriggerLatentClientEvent('gf_killcam:videoPart', t.victime, Config.Video.ForwardBps,
             ticket, i, n, data, meta)
     end
 
+    if t.nombre < n then return end
     local maintenant = GetGameTimer()
-    local clip = t.assemblage:recevoir(maintenant, ticket, i, n, data, meta)
-    if clip == nil then return end
 
     -- Clip complet : rangé en RAM pour les admins, et la victime attend sa fin.
     Tickets[ticket] = nil
     Store:ajouter(maintenant, {
         id = ticket,
-        data = clip.data,
+        parts = t.recus,
         killedAt = t.meta.killedAt,
         killerName = t.meta.killerName,
         killerId = t.meta.killerId,
@@ -294,12 +319,13 @@ RegisterNetEvent('gf_killcam:clipPart', function(ticket, index, total, data)
         mode = t.meta.mode,
         durationMs = t.meta.durationMs,
     })
+    if not purgePrevue then planifierPurge() end
     -- La victime attend le transfert du dernier morceau puis 5 s pour démarrer la lecture ;
     -- ensuite, c'est son visionnage qui garde la fenêtre ouverte.
-    if not t.victimeAbsente and joueurConnecte(t.victime) then
-        Restants[t.victime] = maintenant + math.ceil(#data * 1000 / Config.Video.ForwardBps)
-            + DEMARRAGE_LECTURE_MS
-        Vues[t.victime] = { id = ticket, debut = nil }
+    if destinataire then
+        Attentes[t.victime] = nil
+        local transfert = GFKillcamDebit.dureeMs(#data, Config.Video.ForwardBps)
+        Vues[t.victime] = { id = ticket, fin = maintenant + transfert + DEMARRAGE_LECTURE_MS }
     end
 end)
 
@@ -322,23 +348,34 @@ RegisterNetEvent('gf_killcam:adminList', function()
 
     local maintenant = GetGameTimer()
     local precedent = DerniereListe[src]
-    if precedent and maintenant - precedent < LISTE_INTERVALLE then return end
-    DerniereListe[src] = maintenant
+    if precedent and maintenant - precedent.debut < LISTE_INTERVALLE then return end
+    local demande = { debut = maintenant }
+    DerniereListe[src] = demande
 
-    if Store == nil or not estAdmin(src) then return end
-    TriggerClientEvent('gf_killcam:adminList', src, Store:liste(maintenant))
+    -- La vérification des droits peut suspendre ce traitement. Un départ, une reconnexion au
+    -- même identifiant ou une nouvelle demande invalide cette réponse.
+    if Store == nil or not estAdmin(src) or DerniereListe[src] ~= demande then return end
+    TriggerClientEvent('gf_killcam:adminList', src, Store:liste(GetGameTimer()))
 end)
 
 -- Visionnage d'un clip gardé, demandé par un admin.
-RegisterNetEvent('gf_killcam:adminWatch', function(id)
+RegisterNetEvent('gf_killcam:adminWatch', function(id, session)
     local src = source
+    local demande = entier(session)
+    if not demande or demande < 1 or demande > 0x7fffffff then return end
     if Store == nil or not identifiantValide(id) then return end
     if not joueurConnecte(src) or EnvoiAdmin[src] ~= nil then return end
-    if not estAdmin(src) then return end
+    local envoi = { demande = demande }
+    EnvoiAdmin[src] = envoi
+    diffuserAdmin(src, id, envoi)
+end)
 
-    local clip = Store:get(id, GetGameTimer())
-    if clip == nil then return end
-    diffuserAdmin(src, clip)
+-- La fermeture d'une liste ou le choix d'un autre clip annule uniquement
+-- le transfert demandé par cet admin. Le morceau déjà transmis reste borné.
+RegisterNetEvent('gf_killcam:adminCancel', function(demande)
+    local src = source
+    local envoi = EnvoiAdmin[src]
+    if envoi and envoi.demande == demande then EnvoiAdmin[src] = nil end
 end)
 
 -- ---------------------------------------------------------------- Visionnage
@@ -358,7 +395,6 @@ RegisterNetEvent('gf_killcam:viewing', function(id, ouvert)
 
     if ouvert == false then
         Vues[src] = nil
-        Restants[src] = nil
         return
     end
 
@@ -368,7 +404,7 @@ RegisterNetEvent('gf_killcam:viewing', function(id, ouvert)
     DerniereVue[src] = maintenant
 
     if vue.debut == nil then vue.debut = maintenant end
-    Restants[src] = math.min(maintenant + FENETRE_VUE_MS, vue.debut + Config.Video.MaxWatchMs)
+    vue.fin = math.min(maintenant + FENETRE_VUE_MS, vue.debut + Config.Video.MaxWatchMs)
 end)
 
 -- ------------------------------------------------------------- Préférence
@@ -390,7 +426,8 @@ end)
 -- partie : le clip continue pour les admins, mais plus rien ne lui est relayé.
 AddEventHandler('playerDropped', function()
     local src = source
-    Restants[src] = nil
+    Attentes[src] = nil
+    ProchainEnvoi[src] = nil
     DerniereHeure[src] = nil
     DerniereListe[src] = nil
     DerniereVue[src] = nil
@@ -414,9 +451,9 @@ end)
 -- ------------------------------------------------------------------- Export
 
 exports('RemainingMs', function(victime)
-    local echeance = Restants[victime]
-    if not echeance then return 0 end
-    local reste = echeance - GetGameTimer()
+    local active = Attentes[victime] or Vues[victime]
+    if not active then return 0 end
+    local reste = active.fin - GetGameTimer()
     if reste <= 0 then return 0 end
     return math.floor(reste)
 end)

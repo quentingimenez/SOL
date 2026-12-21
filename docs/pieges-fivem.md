@@ -163,6 +163,17 @@ essai**.
   comme une méthode** : `deps.requestAnimationFrame(f)` lève « Illegal
   invocation » dans la NUI, alors que les tests Node passent. Écrire
   `(0, deps.requestAnimationFrame)(f)`.
+- **Les octets WebM passent par le pont NUI brut.** Sur le client Windows
+  testé, un POST binaire et sa réponse via `RegisterRawNuiCallback` ont
+  conservé les 262 147 octets de la sonde, y compris les octets nuls et
+  non UTF-8. Vérifier `req.resource`, `req.method` et `req.path`, qui inclut
+  ici la requête `?ticket=…`. Répondre même en cas de refus. Tester à nouveau
+  le trajet dans FiveM après une mise à jour de la plateforme.
+- **Relire le manifeste lors d'un ajout de script.** Avec `gf_killcam`, un
+  simple `restart` sur la copie de test a laissé la page sans configuration.
+  La capture déclenchée par la sonde a utilisé 854 × 480. Après `refresh`
+  puis `restart gf_killcam`, le client a chargé `enregistrement.lua` et
+  reçu la configuration 1280 × 720.
 - **Un `SendNUIMessage` envoyé avant le chargement de la page est perdu**
   (journal : « has no UI frame »). La page annonce qu'elle est prête, et le Lua
   renvoie alors ce qui compte.

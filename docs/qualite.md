@@ -111,6 +111,7 @@ un index en cours de synchronisation.
 | Style Python | `ruff check --extend-ignore EXE002 tests/` | import inutilisé, nom non défini, erreur évidente dans les tests. EXE002 est ignoré : un dossier Windows monté sous Docker Desktop est vu en 0777 |
 | Tests du dépôt | `python -m unittest discover -s tests -v` | manifestes, configuration, maps, documentation, Compose, chaîne CI ; `GF_OUTILS_OBLIGATOIRES=1` fait échouer un test sauté faute d'outil ; la raison de tout autre test sauté est affichée (`saute …`), et le bilan annonce une vérification incomplète |
 | Écran admin | `lua5.4 tests/lua/screen_flux_test.lua`, `lua5.4 tests/lua/screen_client_test.lua`, `lua5.4 tests/lua/screen_server_test.lua` et `node --test tests/js/screen_direct.test.js` | débit partagé avec la killcam, validation des images, droits, arrêt et reprise, décodage et cadence. Le [scénario à deux joueurs](tests.md#direct-admin-à-deux-joueurs) complète la suite |
+| Killcam | `lua5.4 tests/lua/killcam_server_test.lua`, `lua5.4 tests/lua/killcam_video_test.lua`, `node --test tests/js/killcam*.test.js` | 300 identifiants simulés, octets binaires, échéances, droits, annulations, lecture et temps d’assemblage du WebM. [Scénario de combat](tests.md#killcam-à-deux-joueurs) |
 | Compose | `docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q` et idem avec `docker-compose.prod.yml` | YAML invalide, référence de volume inexistante, variable mal écrite, surcouche qui ne se combine plus au socle |
 
 Un outil absent fait **échouer** le script (« outil absent : X ») : plus de

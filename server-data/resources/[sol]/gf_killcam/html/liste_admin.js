@@ -29,11 +29,11 @@
     return id !== undefined && id !== null ? texte + ' #' + id : texte;
   }
 
-  /* Taille du clip : base64 -> octets (3/4), en Ko. */
-  function tailleKo(caracteres) {
-    var nombre = Number(caracteres);
+  /* Taille du fichier WebM en Ko. */
+  function tailleKo(octets) {
+    var nombre = Number(octets);
     if (!isFinite(nombre) || nombre <= 0) return '-';
-    return Math.round(nombre * 3 / 4 / 1024) + ' Ko';
+    return Math.round(nombre / 1024) + ' Ko';
   }
 
   function dureeSecondes(ms) {
@@ -109,7 +109,7 @@
         libelleJoueur(clip.victimName, clip.victimId),
         libelleMode(clip.mode),
         dureeSecondes(clip.durationMs),
-        tailleKo(clip.chars)
+        tailleKo(clip.bytes)
       ];
       for (var i = 0; i < cellules.length; i += 1) {
         var td = doc.createElement('td');

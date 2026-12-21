@@ -589,13 +589,13 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
   serveur (faite) ; 3. lecteur de la victime et retrait du rejeu de données
   (faits) ; 4. accès admin (fait) ; 5. essais à deux joueurs et plus (à
   faire). Ne jamais charger le jeu du tueur au moment du kill.
-- **Livré** : capture continue en anneau chez chaque joueur, sans encodage au
-  kill ; clip envoyé par morceaux de 64 Ki caractères à 256 000 o/s et relayé
-  aussitôt à la victime ; clips gardés 10 minutes en mémoire pour les admins
-  (`/killcams` et bouton KILLCAMS du panneau F10) ; lecteur WebCodecs sur canvas ;
-  rejeu par positions retiré, sans repli. Détail dans
-  [`killcam.md`](killcam.md). Reste la preuve : les essais à deux joueurs
-  (étape 5), à faire en jeu.
+- La capture continue conserve les images encodées sur le poste du tireur.
+  Le [transfert binaire](adr/0026-killcam-binaire.md) relaie les morceaux de
+  128 Kio au fil de l'arrivée. Le lecteur WebCodecs sert à la victime et à
+  la relecture des archives en RAM (commande `/killcams` et bouton F10).
+  Voir le [guide](killcam.md). Le [scénario à deux joueurs](tests.md#killcam-à-deux-joueurs)
+  de l'étape 5 reste à valider en jeu, notamment quand le direct se ferme
+  pendant l'envoi d'un clip.
 - **Matière brute** : `gf_killcam/capture.lua`, `html/capture.js`, rapports
   de plantage du tueur (signature `GTA5_b3889.exe+…`) à récupérer en test.
 - **Outils** : test à deux joueurs (T6), journal client

@@ -18,17 +18,17 @@ local RESSOURCE = 'server-data/resources/[sol]/gf_killcam/'
 -- Heure serveur : os.time() est figé à 1700000000 par le bac à sable, et
 -- GetGameTimer() vaut 0 au chargement : killedAt = BASE_HEURE + GetGameTimer().
 local BASE_HEURE = 1700000000 * 1000
-local PREFIXE = 'GkXf'
+local PREFIXE = '\x1a\x45\xdf\xa3'
 local PARTIE = 131072
 -- Plafond d'envoi tueur vers serveur (Config.Video.UploadBps) : le débit demandé ne le dépasse jamais.
 local PLAFOND_ENVOI = 700000
 -- Débit de relais serveur vers la victime ou l'admin (Config.Video.ForwardBps).
 local DEBIT = 786432
--- Un morceau de PARTIE caractères attend ceil(131072 * 1000 / 786432) + 50 ms.
+-- Un morceau de PARTIE octets attend ceil(131072 * 1000 / 786432) + 50 ms.
 local PAUSE_PARTIE = math.ceil(PARTIE * 1000 / DEBIT) + 50
 local NOMS = { [1] = 'Victime', [2] = 'Tueur', [3] = 'Temoin', [4] = 'Admin', [5] = 'Autre' }
 local CHAMPS_LISTE = {
-    'chars', 'durationMs', 'id', 'killedAt', 'killerId', 'killerName', 'mode', 'victimId', 'victimName', 'weapon',
+    'bytes', 'durationMs', 'id', 'killedAt', 'killerId', 'killerName', 'mode', 'victimId', 'victimName', 'weapon',
 }
 
 -- Compteur global : toute lecture d'identifiant (licence, IP) par la ressource est une faute.
@@ -131,7 +131,7 @@ local function tueEtDemande(sb, mode)
     return ticketDe(sb)
 end
 
--- Morceau de taille donnée, valide (base64, en-tête WebM).
+-- Morceau de taille donnée, valide (octets, en-tête WebM).
 local function donnees(taille)
     return PREFIXE .. string.rep('A', taille - #PREFIXE)
 end
@@ -168,6 +168,44 @@ local function triees(liste)
     return copie
 end
 
+-- ---------------------------------------------------------------- charge simulée
+-- 300 joueurs simulés, 150 tickets simultanés, un fichier commun de 2 Mo
+-- pour borner le coût du test. Aucun réseau réel ni mesure de CPU FXServer.
+do
+    local sb = serveur()
+    for id = 1, 300 do sb.noms[id] = 'J' .. id end
+    sb.convars.rateLimiter_latentEventFlood_rate = '600'
+    for victime = 1, 150 do tuer(sb, victime, victime + 150, 24, 'redzone') end
+    local demandes = evenements(sb, 'gf_killcam:clipRequest')
+    T.equal(#demandes, 150, 'charge : un ticket par élimination')
+    local blocs = sb.env.GFKillcamParts.split(PREFIXE .. string.rep('\0\255', 999998), PARTIE)
+    sb.sent = {}
+    local octets, erreurs = 0, 0
+    for i, data in ipairs(blocs) do
+        for victime, demande in ipairs(demandes) do
+            local ticket = demande.args[1]
+            morceau(sb, victime + 150, ticket, i, #blocs, data)
+            if i == 2 then morceau(sb, victime + 150, ticket, i, #blocs, data) end
+            local envoi = sb.sent[#sb.sent]
+            if envoi and envoi.nom == 'gf_killcam:videoPart' and envoi.cible == victime
+                and envoi.args[2] == ticket and envoi.args[5] == data then
+                octets = octets + #envoi.args[5]
+            else
+                erreurs = erreurs + 1
+            end
+        end
+        sb:advance(243)
+    end
+    T.equal(erreurs, 0, 'charge : aucun croisement de destinataires')
+    T.equal(octets, 300000000, 'charge : 2 Mo par clip transmis sans expansion')
+    T.equal(#sb.sent, 150 * #blocs, 'charge : aucun doublon relayé')
+    depuis(sb, 4, 'gf_killcam:adminList')
+    local archives = evenements(sb, 'gf_killcam:adminList')[1].args[1]
+    T.equal(#archives, 83, 'charge : 83 fichiers de 2 Mo tiennent sous 160 Mio')
+    T.equal(archives[1] and archives[1].id, demandes[150].args[1], 'charge : dernier clip conservé')
+    T.equal(archives[83] and archives[83].id, demandes[68].args[1], 'charge : éviction du plus ancien')
+end
+
 -- ---------------------------------------------------------------- configuration
 do
     local sb = serveur()
@@ -182,9 +220,9 @@ do
     T.equal(C.Video.Bitrate, 2000000, 'config : débit vidéo 2000000 bit/s')
     T.equal(C.Video.RingMs, 30000, 'config : anneau de 30 s')
     T.equal(C.Video.ClockMs, 60000, 'config : horloge incrustée rafraîchie toutes les 60 s')
-    T.equal(C.Video.PartChars, PARTIE, 'config : morceau de 128 Ki caractères')
-    T.equal(C.Video.MaxParts, 48, 'config : 48 morceaux au plus')
-    T.equal(C.Video.MaxClipChars, 6 * 1024 * 1024, 'config : clip de 6 Mi caractères au plus')
+    T.equal(C.Video.PartBytes, PARTIE, 'config : morceau de 128 Kio')
+    T.equal(C.Video.MaxParts, 36, 'config : 36 morceaux au plus')
+    T.equal(C.Video.MaxClipBytes, 36 * PARTIE, 'config : clip de 4,5 Mio au plus')
     T.equal(C.Video.UploadBps, PLAFOND_ENVOI, 'config : plafond d envoi tueur vers serveur à 700000 o/s')
     T.equal(C.Video.ForwardBps, DEBIT, 'config : relais serveur vers victime à 786432 o/s')
     T.equal(C.Video.WaitMs, 12000, 'config : 12 s pour recevoir tout le clip')
@@ -192,7 +230,7 @@ do
     T.equal(C.Video.EndMarginMs, 3000, 'config : marge de fin de lecture 3 s (plus lue)')
     T.equal(C.Video.KeepMs, 600000, 'config : clips gardés 10 minutes')
     T.equal(C.Video.MaxClips, 100, 'config : 100 clips au plus')
-    T.equal(C.Video.MaxStoreChars, 160 * 1024 * 1024, 'config : 160 Mi caractères en RAM au plus')
+    T.equal(C.Video.MaxStoreBytes, 160 * 1024 * 1024, 'config : 160 Mio en RAM au plus')
     for _, cle in ipairs({ 'BufferSeconds', 'SampleMs', 'BatchMs', 'MaxOthers', 'OthersRadius' }) do
         T.equal(C[cle], nil, 'config : ' .. cle .. ' supprimé')
     end
@@ -200,7 +238,7 @@ do
     T.equal(C.Video.MarginMs, nil, 'config : Video.MarginMs supprimé')
 
     for _, nom in ipairs({ 'gf:playerKilled', 'playerDropped', 'gf_killcam:clipPart', 'gf_killcam:clipFailed',
-        'gf_killcam:adminList', 'gf_killcam:adminWatch', 'gf_killcam:heure' }) do
+        'gf_killcam:adminList', 'gf_killcam:adminWatch', 'gf_killcam:adminCancel', 'gf_killcam:heure' }) do
         T.check(sb.events[nom] ~= nil and sb.events[nom][1] ~= nil, 'handler présent : ' .. nom)
     end
     for _, nom in ipairs({ 'gf_killcam:samples', 'gf_killcam:clip', 'gf:modeLeft' }) do
@@ -219,7 +257,7 @@ do
     T.equal(demandes[1] and demandes[1].cible, 2, 'kill : demande adressée au tueur')
     local ticket = demandes[1] and demandes[1].args[1]
     T.check(type(ticket) == 'string' and #ticket <= 48 and ticket:match('^[%w%-]+$') ~= nil,
-        'kill : ticket de 48 caractères au plus, [%w%-] uniquement')
+        'kill : ticket de 48 octets au plus, [%w%-] uniquement')
     T.equal(demandes[1] and demandes[1].args[2], 8000, 'kill : durée demandée = ReplaySeconds')
     T.equal(sb.provided.RemainingMs(1), 12000, 'kill : victime retenue WaitMs')
     T.equal(sb.provided.RemainingMs(9), 0, 'kill : joueur sans attente = 0')
@@ -338,7 +376,7 @@ do
     sb.sent = {}
     envoyerClip(sb, ticket, { donnees(100), donnees(200), 'AAAA' })
     T.equal(#relais(sb, 1), 3, 'clip : chaque morceau relayé à la victime')
-    -- Dernier morceau de 4 caractères : ceil(4 * 1000 / 786432) + 5000 pour démarrer la lecture.
+    -- Dernier morceau de 4 octets : ceil(4 * 1000 / 786432) + 5000 pour démarrer la lecture.
     T.equal(sb.provided.RemainingMs(1), math.ceil(4 * 1000 / DEBIT) + 5000,
         'clip : attente = transfert du dernier morceau + 5 s de démarrage')
 end
@@ -365,9 +403,9 @@ refuse('index nul', function(sb, t) morceau(sb, 2, t, 0, 2, donnees(16)) end)
 refuse('index au-delà du total', function(sb, t) morceau(sb, 2, t, 3, 2, donnees(16)) end)
 refuse('index non entier', function(sb, t) morceau(sb, 2, t, 1.5, 2, donnees(16)) end)
 refuse('total nul', function(sb, t) morceau(sb, 2, t, 1, 0, donnees(16)) end)
-refuse('total au-delà de MaxParts', function(sb, t) morceau(sb, 2, t, 1, 49, donnees(16)) end)
+refuse('total au-delà de MaxParts', function(sb, t) morceau(sb, 2, t, 1, 37, donnees(16)) end)
 refuse('données vides', function(sb, t) morceau(sb, 2, t, 1, 2, '') end)
-refuse('données hors base64', function(sb, t) morceau(sb, 2, t, 1, 2, 'GkXf!') end)
+refuse('ancien texte refusé', function(sb, t) morceau(sb, 2, t, 1, 2, 'GkXf!') end)
 refuse('données trop longues', function(sb, t) morceau(sb, 2, t, 1, 2, donnees(PARTIE + 1)) end)
 refuse('morceau 1 sans en-tête WebM', function(sb, t) morceau(sb, 2, t, 1, 2, 'AAAA') end)
 
@@ -382,12 +420,12 @@ end
 
 do
     local sb = serveur()
-    sb.env.Config.Video.MaxClipChars = 150
+    sb.env.Config.Video.MaxClipBytes = 150
     local t = tueEtDemande(sb)
     morceau(sb, 2, t, 1, 2, donnees(100))
     sb.sent = {}
     morceau(sb, 2, t, 2, 2, donnees(60))
-    T.equal(#abandons(sb, 1), 1, 'refus : total cumulé au-delà de MaxClipChars abandonne le ticket')
+    T.equal(#abandons(sb, 1), 1, 'refus : total cumulé au-delà de MaxClipBytes abandonne le ticket')
 end
 
 -- ---------------------------------------------------------------- ignorés sans effet
@@ -523,7 +561,7 @@ do
     local liste = evenements(sb, 'gf_killcam:adminList')[1].args[1]
     T.equal(#liste, 2, 'liste : deux clips')
     T.equal(liste[1].id, t2, 'liste : du plus récent au plus ancien')
-    T.equal(liste[1].chars, 32, 'liste : longueur en caractères')
+    T.equal(liste[1].bytes, 32, 'liste : longueur en octets')
     T.equal(liste[1].mode, 'redzone', 'liste : mode du kill')
     T.equal(liste[1].killedAt, BASE_HEURE + 1000, 'liste : heure serveur du kill')
     T.equal(liste[1].data, nil, 'liste : aucune donnée vidéo')
@@ -567,8 +605,68 @@ do
     depuis(sb, 4, 'gf_killcam:adminList')
     T.equal(#evenements(sb, 'gf_killcam:adminList')[1].args[1], 0, 'conservation : clip effacé après KeepMs')
     sb.sent = {}
-    depuis(sb, 4, 'gf_killcam:adminWatch', t)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 7)
     T.equal(#relais(sb, 4), 0, 'conservation : clip expiré jamais envoyé à l admin')
+end
+
+-- Une fois le serveur vide, aucun autre appel à la liste ou au stockage ne
+-- doit être nécessaire pour libérer les octets. Les volumes dépassent
+-- largement les quelques Kio de métadonnées et de minuteries du scénario.
+do
+    local sb = serveur()
+    local function memoireKio()
+        collectgarbage('collect')
+        return collectgarbage('count')
+    end
+    local function archiver()
+        local t = tueEtDemande(sb)
+        for i = 1, 8 do morceau(sb, 2, t, i, 8, donnees(PARTIE)) end
+        sb.sent = {}
+    end
+    local avant = memoireKio()
+    archiver()
+    sb:advance(1000)
+    archiver()
+    sb:advance(sb.env.Config.Video.KeepMs - 1001)
+    T.check(memoireKio() > avant + 1950, 'les deux archives restent en mémoire avant expiration')
+    sb:advance(1)
+    local apres = memoireKio() - avant
+    T.check(apres >= 950 and apres < 1150, 'une seule archive expire à dix minutes sans autre activité')
+    sb:advance(1000)
+    T.check(memoireKio() < avant + 100, 'aucune vidéo conservée en mémoire après la dernière expiration')
+    T.equal(#sb.timeouts, 0, 'plus aucun réveil après expiration du dernier clip')
+    archiver()
+    sb:advance(sb.env.Config.Video.KeepMs)
+    T.check(memoireKio() < avant + 100, 'nouvel enregistrement après une période inactive')
+end
+
+-- Le contrôle des droits peut suspendre le traitement de la demande.
+do
+    for _, action in ipairs({ 'départ', 'remplacement', 'expiration' }) do
+        local sb = serveur()
+        local t = tueEtDemande(sb)
+        envoyerClip(sb, t, { donnees(64) })
+        local droit = sb.env.exports.gf_core.Peut
+        sb.env.exports.gf_core.Peut = function()
+            sb.env.exports.gf_core.Peut = droit
+            if action == 'départ' then
+                playerDropped(sb, 4)
+                sb.noms[4] = 'Nouvelle connexion'
+            elseif action == 'remplacement' then
+                sb:advance(1000)
+                depuis(sb, 4, 'gf_killcam:adminList')
+            else
+                sb:advance(sb.env.Config.Video.KeepMs + 1)
+            end
+            return true
+        end
+        depuis(sb, 4, 'gf_killcam:adminList')
+        local listes = evenements(sb, 'gf_killcam:adminList')
+        T.equal(#listes, action == 'départ' and 0 or 1, 'liste différée, seule la demande courante reçoit une réponse après ' .. action)
+        if action == 'expiration' then
+            T.equal(#listes[1].args[1], 0, 'liste vérifiée à la date de réponse')
+        end
+    end
 end
 
 -- ---------------------------------------------------------------- admins : visionnage
@@ -578,7 +676,7 @@ do
     local gros = { donnees(PARTIE), string.rep('B', PARTIE), string.rep('C', 10) }
     envoyerClip(sb, t, gros)
     sb.sent = {}
-    depuis(sb, 4, 'gf_killcam:adminWatch', t)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 7)
     T.equal(#relais(sb, 4), 1, 'admin : premier morceau envoyé aussitôt')
     sb:advance(PAUSE_PARTIE - 1)
     T.equal(#relais(sb, 4), 1, 'admin : morceau 2 pas avant la fin estimée du morceau 1')
@@ -601,20 +699,106 @@ do
     T.equal(table.concat(reconstitue), table.concat(gros), 'admin : la concaténation redonne le clip')
 end
 
+-- Envoi binaire relayé et conservé sans concaténation ni redécoupage.
+do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    local blocs = { PREFIXE .. '\0\255', '\x80\0\1\2', '\xfe\0' }
+    morceau(sb, 2, t, 3, 3, blocs[3])
+    morceau(sb, 2, t, 1, 3, blocs[1])
+    morceau(sb, 2, t, 2, 3, blocs[2])
+    T.equal(#relais(sb, 1), 3, 'tous les morceaux binaires relayés à la victime')
+    sb.sent = {}
+    for _, jeton in ipairs({ -1, 0, '1', 1.5, 0/0 }) do
+        depuis(sb, 4, 'gf_killcam:adminWatch', t, jeton)
+    end
+    T.equal(#relais(sb, 4), 0, 'numéro de session incorrect refusé')
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 9)
+    depuis(sb, 2, 'gf_killcam:adminCancel', 9)
+    depuis(sb, 4, 'gf_killcam:adminCancel', 10)
+    sb:advance(51)
+    local recus = relais(sb, 4)
+    T.equal(#recus, 2, 'ni autre joueur ni autre session ne coupe le transfert')
+    T.equal(recus[1] and recus[1].args[5], blocs[1], 'morceau 1 inchangé')
+    T.equal(recus[2] and recus[2].args[5], blocs[2], 'morceau 2 inchangé')
+    T.equal(recus[2] and recus[2].args[7], 9, 'tous les morceaux portent le numéro de lecture')
+    depuis(sb, 4, 'gf_killcam:adminCancel', 9)
+    sb:advance(PAUSE_PARTIE)
+    T.equal(#relais(sb, 4), 2, 'fermeture de la liste arrête l’envoi')
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 10)
+    sb.env.exports.gf_core.Peut = function() return false end
+    sb:advance(PAUSE_PARTIE)
+    T.equal(#relais(sb, 4), 3, 'retrait du droit pendant le transfert')
+end
+
+-- L'export de droits peut attendre la base. Le jeton est réservé avant
+-- l'appel, pour qu'une fermeture ou un départ en cours de vérification gagne.
+do
+    for _, action in ipairs({ 'fermer', 'partir', 'remplacer' }) do
+        local sb = serveur()
+        local t = tueEtDemande(sb)
+        envoyerClip(sb, t, { donnees(32) })
+        sb.sent = {}
+        local droit = sb.env.exports.gf_core.Peut
+        sb.env.exports.gf_core.Peut = function()
+            sb.env.exports.gf_core.Peut = droit
+            if action == 'partir' then
+                playerDropped(sb, 4)
+            else
+                depuis(sb, 4, 'gf_killcam:adminCancel', 3)
+                if action == 'remplacer' then depuis(sb, 4, 'gf_killcam:adminWatch', t, 4) end
+            end
+            return true
+        end
+        depuis(sb, 4, 'gf_killcam:adminWatch', t, 3)
+        sb:advance(PAUSE_PARTIE)
+        local recus = relais(sb, 4)
+        T.equal(#recus, action == 'remplacer' and 1 or 0, 'droit tardif : ' .. action)
+        if action == 'remplacer' then
+            T.equal(recus[1] and recus[1].args[7], 4, 'droit tardif : seul le remplaçant part')
+        end
+    end
+end
+
+do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    envoyerClip(sb, t, { donnees(PARTIE), 'fin' })
+    sb.sent = {}
+    for demande = 1, 15 do
+        depuis(sb, 4, 'gf_killcam:adminWatch', t, demande)
+        depuis(sb, 4, 'gf_killcam:adminCancel', demande)
+    end
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 16)
+    sb:advance(PAUSE_PARTIE - 1)
+    T.equal(#relais(sb, 4), 1, 'quinze annulations ne rendent pas le budget du premier morceau')
+    sb:advance(1)
+    local recus = relais(sb, 4)
+    T.equal(#recus, 2, 'nouvel envoi après la pause du précédent')
+    T.equal(recus[2] and recus[2].args[7], 16, 'seule la dernière demande est servie')
+    sb:advance(PAUSE_PARTIE)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 17)
+    sb:advance(50)
+    T.equal(#relais(sb, 4), 3, 'le dernier morceau aussi consomme son budget')
+    sb:advance(1)
+    T.equal(#relais(sb, 4), 4, 'demande suivante servie après la pause finale')
+end
+
 -- Un seul envoi à la fois par admin : le second est ignoré tant que le premier court.
 do
     local sb = serveur()
     local t = tueEtDemande(sb)
     envoyerClip(sb, t, { donnees(PARTIE), string.rep('B', PARTIE), 'CCCC' })
     sb.sent = {}
-    depuis(sb, 4, 'gf_killcam:adminWatch', t)
-    depuis(sb, 4, 'gf_killcam:adminWatch', t)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 7)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 7)
     -- Le bac à sable fixe l'heure avant de lancer les minuteries : une chaîne de
     -- SetTimeout ne progresse donc que d'un maillon par advance.
     sb:advance(PAUSE_PARTIE)
     sb:advance(PAUSE_PARTIE)
     T.equal(#relais(sb, 4), 3, 'admin : un seul envoi à la fois, aucun doublon')
-    depuis(sb, 4, 'gf_killcam:adminWatch', t)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 7)
+    sb:advance(51)
     T.equal(#relais(sb, 4), 4, 'admin : nouvel envoi accepté une fois le précédent terminé')
 end
 
@@ -624,7 +808,7 @@ do
     local t = tueEtDemande(sb)
     envoyerClip(sb, t, { donnees(PARTIE), string.rep('B', PARTIE), 'CCCC' })
     sb.sent = {}
-    depuis(sb, 4, 'gf_killcam:adminWatch', t)
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 7)
     playerDropped(sb, 4)
     sb:advance(PAUSE_PARTIE)
     sb:advance(PAUSE_PARTIE)
@@ -636,9 +820,9 @@ do
     local t = tueEtDemande(sb)
     envoyerClip(sb, t, { donnees(16) })
     sb.sent = {}
-    depuis(sb, 2, 'gf_killcam:adminWatch', t)
-    depuis(sb, 4, 'gf_killcam:adminWatch', 'k999-abc')
-    depuis(sb, 4, 'gf_killcam:adminWatch', 42)
+    depuis(sb, 2, 'gf_killcam:adminWatch', t, 7)
+    depuis(sb, 4, 'gf_killcam:adminWatch', 'k999-abc', 7)
+    depuis(sb, 4, 'gf_killcam:adminWatch', 42, 7)
     T.equal(#sb.sent, 0, 'admin : non admin, id inconnu ou mal formé, aucun envoi')
 end
 
@@ -748,5 +932,6 @@ do
 end
 
 T.equal(IDENTIFIANTS.lus, 0, 'vie privée : aucune licence ni IP lue par la ressource')
+
 
 T.finish('killcam serveur')

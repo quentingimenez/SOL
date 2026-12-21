@@ -164,6 +164,9 @@ function F.sandbox(options)
         sb.nui[name] = fn
     end
 
+    -- Pour le pont brut, l'appelant fournit method, resource, path et body.
+    env.RegisterRawNuiCallback = env.RegisterNUICallback
+
     function sb:nuiCall(name, data)
         local callback = sb.nui[name]
         if not callback then

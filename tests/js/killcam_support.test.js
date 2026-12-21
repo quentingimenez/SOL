@@ -17,7 +17,7 @@ test('sans objet de config, les valeurs par defaut sont 854x480 a 30 i/s', () =>
   assert.equal(cfg.fps, 30);
   assert.equal(cfg.bitrate, 1000000);
   assert.equal(cfg.ringMs, 30000);
-  assert.equal(cfg.maxClipChars, 0);
+  assert.equal(cfg.maxClipBytes, 0);
 });
 
 test('la config 720p (1280x720, 2 Mbit/s) passe la normalisation sans changement', () => {
@@ -62,11 +62,10 @@ test('raisonDe extrait un message exploitable', () => {
   assert.equal(support.raisonDe(new Error('boum')), 'boum');
 });
 
-test('bytesToBase64 encode des octets, y compris au-dela d une tranche', () => {
-  const octets = new Uint8Array(70000);
-  for (let i = 0; i < octets.length; i += 1) octets[i] = i % 251;
-  const attendu = Buffer.from(octets).toString('base64');
-  assert.equal(support.bytesToBase64(octets), attendu);
+test('le plafond du fichier reçu de Lua est exprimé en octets', () => {
+  const maxClipBytes = 4718592;
+  assert.equal(support.normaliserConfig({ maxClipBytes }).maxClipBytes, maxClipBytes);
+  assert.equal(support.normaliserConfig({ maxClipBytes: -15 }).maxClipBytes, 0);
 });
 
 test('les shaders retournent la texture en Y', () => {

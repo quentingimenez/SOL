@@ -702,3 +702,40 @@ test('les donnees sont copiees : muter l entree ou la vue ne change pas l etat',
   vueItems[0].label = 'vue modifiee';
   assert.equal(etat.vue(0).items[0].label, 'c');
 });
+
+test('un classement de 300 joueurs ne change pas sur un battement de HUD identique', () => {
+  const etat = creer();
+  const data = { title: 'Classement', columns: ['Nom', 'Total'],
+    rows: Array.from({ length: 300 }, (_, i) => ({ cells: ['J' + i, String(i)] })) };
+  const vitaux = { type: 'vitals', data: { health: 50, armour: 15 } };
+  etat.appliquer({ type: 'scoreboard', data }, 0);
+  assert.equal(etat.version(0), 0);
+  etat.appliquer({ type: 'scoreboard_visible', visible: true }, 0);
+  etat.appliquer(vitaux, 0);
+  const version = etat.version(0);
+  const avant = etat.vue(0);
+  for (let i = 1; i <= 500; i++) {
+    etat.appliquer(vitaux, i);
+    assert.equal(etat.version(i), version);
+  }
+  assert.deepEqual(etat.vue(501), avant);
+  etat.appliquer({ type: 'vitals', data: { health: 19, armour: 0 } }, 502);
+  assert.equal(etat.version(502), version + 1);
+  etat.appliquer({ type: 'scoreboard_visible', visible: false }, 503);
+  assert.equal(etat.version(503), version + 2);
+  assert.equal(etat.vue(503).classement, null);
+});
+
+test('un changement de vie seule ou de gilet seul invalide le HUD enregistré', () => {
+  const etat = creer();
+  function vitaux(health, armour) {
+    etat.appliquer({ type: 'vitals', data: { health, armour } }, 0);
+    return etat.version(0);
+  }
+  const depart = vitaux(100, 50);
+  const gilet = vitaux(100, 49);
+  const vie = vitaux(99, 49);
+  assert.notEqual(gilet, depart);
+  assert.notEqual(vie, gilet);
+  assert.equal(vitaux(99, 49), vie);
+});

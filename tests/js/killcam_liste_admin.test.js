@@ -17,7 +17,7 @@ const { formater } = liste;
 function uneKillcam(id, extra) {
   return Object.assign({
     id, killedAt: 0, killerName: 'Alpha', killerId: 3, victimName: 'Beta', victimId: 7,
-    weapon: 'pistol', mode: 'attack', durationMs: 8000, chars: 4096,
+    weapon: 'pistol', mode: 'attack', durationMs: 8000, bytes: 3072,
   }, extra || {});
 }
 
@@ -110,7 +110,7 @@ test('formater : mode, joueur, taille et duree', () => {
   assert.equal(formater.libelleJoueur('Alpha'), 'Alpha');
   assert.equal(formater.libelleJoueur(undefined, 7), '? #7');
   assert.equal(formater.libelleJoueur('', null), '?');
-  assert.equal(formater.tailleKo(4096), '3 Ko');
+  assert.equal(formater.tailleKo(4096), '4 Ko');
   assert.equal(formater.tailleKo(0), '-');
   assert.equal(formater.tailleKo(undefined), '-');
   assert.equal(formater.dureeSecondes(8000), '8,0 s');

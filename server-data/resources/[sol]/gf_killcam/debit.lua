@@ -41,8 +41,8 @@ function D.sur(limiteParSeconde, plafondBps)
     return math.min(math.max(bps, 1), plafondBps)
 end
 
--- Durée en millisecondes d'un envoi de `caracteres` caractères à `bps` octets par
+-- Durée en millisecondes d'un envoi de `octets` octets à `bps` octets par
 -- seconde, arrondie au supérieur.
-function D.dureeMs(caracteres, bps)
-    return math.ceil(caracteres * 1000 / bps)
+function D.dureeMs(octets, bps)
+    return math.ceil(octets * 1000 / bps)
 end
