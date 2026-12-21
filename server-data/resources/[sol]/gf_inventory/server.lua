@@ -167,7 +167,7 @@ exports('GetEquipped', function(src)
 end)
 
 -- Menu CUSTOM de l'onglet VOITURES (voir gf_inventory:customVehicle et custom.lua).
-local MONDE_LOBBY = 0 -- monde du mode lobby (gf_core/config.lua), si gf_lobby ne répond pas
+local MONDE_LOBBY = 0 -- monde du mode lobby (gf_core/config_serveur.lua), si gf_lobby ne répond pas
 
 local customs = GFInventaireCustom.new({
     mode = function(src)

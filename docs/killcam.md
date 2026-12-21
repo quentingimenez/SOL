@@ -433,7 +433,9 @@ killcam, même si son visionnage dure plus longtemps.
 
 ## Réglages
 
-Partagés client et serveur, dans `config.lua`.
+Le client et le serveur lisent `config.lua`. Le serveur lit aussi
+`config_serveur.lua` pour `Config.ReplaySeconds` et les champs vidéo
+`ForwardBps`, `KeepMs`, `MaxClips` et `MaxStoreBytes`.
 
 | Réglage | Valeur | Effet |
 |---|---|---|

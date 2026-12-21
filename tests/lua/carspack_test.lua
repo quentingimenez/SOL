@@ -39,7 +39,7 @@ local function charger(avecPack)
         end, encode = function() return '{}' end },
         print = function() end,
     }, { __index = _G })
-    for _, f in ipairs({ 'config.lua', 'server.lua' }) do
+    for _, f in ipairs({ 'config.lua', 'config_serveur.lua', 'server.lua' }) do
         assert(loadfile(base .. f, 't', env))()
     end
     return env.Config, global, lus

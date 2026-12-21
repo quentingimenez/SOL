@@ -57,6 +57,7 @@ local function partie(options)
     sb.env._G = sb.env
     h.sb = sb
     sb:load(CORE .. 'config.lua')
+    sb:load(CORE .. 'config_serveur.lua')
     sb:load(CORE .. 'config_degats.lua')
     if options.config then options.config(sb.env.Config) end
     for _, fichier in ipairs({ 'validation', 'rate_limit', 'shot_validation', 'victimes', 'state_guard', 'modes',
@@ -220,15 +221,31 @@ do
 end
 
 -- ------------------------------------------------------------ loadout inconnu
--- Par défaut, un tir sans loadout connu est seulement signalé.
+-- Le mode d'observation reste testable si un opérateur le réactive explicitement.
 do
-    local h = partie({ sansApparition = true })
+    local h = partie({ sansApparition = true, config = function(c)
+        c.ShotValidation.actions['loadout-inconnu'] = 'journal'
+    end })
     attendu(h, 'journal-loadout-inconnu', false, 'aucune apparition dans ce mode, signalé')
 end
 
--- Réglé en refus : un tir sans loadout connu est annulé, les poings non.
+-- Un changement de mode révoque aussi une arme qui était valable avant.
 do
-    local h = partie({ sansApparition = true, config = refuser('loadout-inconnu') })
+    local h = partie()
+    attendu(h, 'ok', false, 'premier équipement')
+    h.sb.provided.SetMode(TIREUR, 'lobby')
+    h.sb.provided.SetMode(TIREUR, 'duel')
+    h.sb.provided.SetProtected(TIREUR, false) -- fin de la protection du lobby
+    attendu(h, 'loadout-inconnu', true, 'ancien équipement révoqué')
+    h.sb.provided.GiveWeapons(TIREUR, { 'appistol' })
+    attendu(h, 'arme-hors-loadout', true, 'ancienne arme après nouveau don')
+    attendu(h, 'ok', false, 'arme attribuée par le serveur',
+        { weaponType = h.sb.env.ShotValidation.joaat('WEAPON_APPISTOL') })
+end
+
+-- Par défaut, un tir sans loadout connu est annulé, les poings non.
+do
+    local h = partie({ sansApparition = true })
     attendu(h, 'loadout-inconnu', true, 'aucune apparition dans ce mode')
     local poing = { weaponType = h.sb.env.ShotValidation.joaat('WEAPON_UNARMED'), weaponDamage = 10 }
     attendu(h, 'ok', false, 'les poings restent permis', poing)

@@ -36,7 +36,7 @@ un VPS dans [mise-en-ligne.md](mise-en-ligne.md). En cas de blocage :
    Quand tu vois `Started resource gf_redzone`, c'est prêt.
 4. Lance FiveM, appuie sur **F8** et tape :
    ```
-   connect localhost
+   connect 127.0.0.1:30120
    ```
 5. À la première connexion, crée ton personnage (nom, genre, apparence) : tu arrives
    ensuite dans le lobby. Les connexions suivantes ouvrent directement le lobby.
@@ -151,11 +151,16 @@ Les réglages du jeu sont dans les fichiers `config.lua` :
 
 | Fichier | Contenu |
 |---|---|
-| `server-data/resources/[sol]/gf_core/config.lua` | lobby, catalogue d'armes et armes de départ (choix des 2 armes), gilet, régénération, délai des multi-kills |
-| `server-data/resources/[sol]/gf_lobby/config.lua` | scène et caméra du lobby, taille d'escouade, catalogue des modes, apparence |
-| `server-data/resources/[sol]/gf_attack/config.lua` | durées (choix, placement, combat), voiture, manches gagnantes, couleurs d'équipes, opacité de la zone sur la carte, zones de secours |
-| `server-data/resources/[sol]/gf_redzone/config.lua` | nombre de places (`MaxPlayers`), durée de partie, véhicule, délai de réapparition, zones de secours |
-| `server-data/resources/[sol]/gf_vehicles/` | modèles 3D (`stream/`) et réglages (`data/*.meta`) des véhicules ajoutés ; changer de véhicule de base = `Config.Vehicle` dans `gf_attack` et `gf_redzone` (un véhicule ajouté demande un redémarrage complet du serveur) |
+| `server-data/resources/[sol]/gf_core/config.lua` | catalogue des armes, personnage, régénération, collisions et chutes |
+| `server-data/resources/[sol]/gf_core/config_serveur.lua` | lobby, armes de départ, gilet, délai des multi-kills, validation des tirs et contrôles réseau |
+| `server-data/resources/[sol]/gf_menu/config_serveur.lua` | contenu du menu et limites de débit |
+| `server-data/resources/[sol]/gf_lobby/config.lua` | scène, caméra et apparence |
+| `server-data/resources/[sol]/gf_lobby/config_serveur.lua` | taille d'escouade, catalogue des modes, limites de débit et stockage des personnages |
+| `server-data/resources/[sol]/gf_attack/config.lua` | objets, couleurs d'équipes et opacité de la zone sur la carte |
+| `server-data/resources/[sol]/gf_attack/config_serveur.lua` | durées, voiture, manches gagnantes et zones de secours |
+| `server-data/resources/[sol]/gf_redzone/config.lua` | véhicule des points véhicule |
+| `server-data/resources/[sol]/gf_redzone/config_serveur.lua` | nombre de places (`MaxPlayers`), durée de partie, équipement, délai de réapparition et zones de secours |
+| `server-data/resources/[sol]/gf_vehicles/` | modèles 3D (`stream/`) et réglages (`data/*.meta`) des véhicules ajoutés ; changer de véhicule de base = `Config.Vehicle` dans `gf_attack/config_serveur.lua` et `gf_redzone/config.lua` (un véhicule ajouté demande un redémarrage complet du serveur) |
 
 Le volume des sons de touche et de kill se règle en haut de
 `gf_ui/html/app.js` (`const VOLUME = 0.35`).

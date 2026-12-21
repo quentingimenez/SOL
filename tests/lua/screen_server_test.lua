@@ -150,6 +150,7 @@ env._G = env
 local chunkConfig = assert(loadfile(base .. 'config.lua', 't', env),
     'gf_screen/config.lua introuvable')
 chunkConfig()
+assert(loadfile(base .. 'config_serveur.lua', 't', env))()
 check(env.Config.Presets.haute.fps >= 30, 'la qualité de départ doit pouvoir relayer 30 images/s')
 assert(loadfile(base .. 'flux.lua', 't', env))()
 local chunkServer = assert(loadfile(base .. 'server.lua', 't', env),

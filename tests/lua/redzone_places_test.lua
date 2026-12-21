@@ -189,7 +189,7 @@ local function nouveauServeur()
     end
 
     s.core = bac('gf_core', { gf_attack = { CanJoin = function() return s.attaqueOuverte end } })
-    for _, f in ipairs({ 'config', 'config_degats', 'validation', 'rate_limit', 'shot_validation', 'state_guard',
+    for _, f in ipairs({ 'config', 'config_serveur', 'config_degats', 'validation', 'rate_limit', 'shot_validation', 'state_guard',
         'droits', 'bans_pur', 'roles', 'modes', 'server_modes', 'apparition', 'server_apparition', 'depart_combat', 'server' }) do
         s.core:load(BASE .. 'gf_core/' .. f .. '.lua')
     end
@@ -198,7 +198,7 @@ local function nouveauServeur()
         CanJoin = function() return s.attaqueOuverte end,
         GetMapChoices = function() return { { id = 'a', name = 'Alpha' } } end,
     } })
-    for _, f in ipairs({ 'config', 'queue', 'diffusion', 'etat', 'character_store', 'characters', 'fichier',
+    for _, f in ipairs({ 'config', 'config_serveur', 'queue', 'diffusion', 'etat', 'character_store', 'characters', 'fichier',
         'escouade', 'lancement', 'server' }) do
         B.charger(s.lobby, BASE .. 'gf_lobby/' .. f .. '.lua')
     end
@@ -207,7 +207,7 @@ local function nouveauServeur()
     s.redzone = bac('gf_redzone', { gf_core = exportsCore })
     invoquant = 'gf_redzone'
     s.redzone:load(BASE .. 'gf_core/rate_limit.lua')
-    for _, f in ipairs({ 'config', 'regles', 'tableau', 'server', 'mode' }) do
+    for _, f in ipairs({ 'config', 'config_serveur', 'regles', 'tableau', 'server', 'mode' }) do
         s.redzone:load(BASE .. 'gf_redzone/' .. f .. '.lua')
     end
 
@@ -333,7 +333,7 @@ end
 -- --------------------------------------------------- commande redzone et plafond
 do
     local s = nouveauServeur()
-    T.equal(s.redzone.env.Config.MaxPlayers, 100, 'plafond réglé dans gf_redzone/config.lua')
+    T.equal(s.redzone.env.Config.MaxPlayers, 100, 'plafond réglé dans gf_redzone/config_serveur.lua')
     s.remplir(99)
     T.equal(s.presents(), 99, '99 joueurs entrés par la commande')
 

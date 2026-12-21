@@ -162,7 +162,7 @@ env.MySQL = {
 
 -- Un seul monde pour tous les modules : leurs exports y sont enregistrés.
 reinitialiser()
-for _, fichier in ipairs({ 'config.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua', 'bans.lua' }) do
+for _, fichier in ipairs({ 'config.lua', 'config_serveur.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua', 'bans.lua' }) do
     assert(loadfile(GF .. fichier, 't', env))()
 end
 

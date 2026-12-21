@@ -17,6 +17,12 @@
 # =============================================================================
 services:
   fxserver:
+    # Remplacer toute la liste du socle pour ne pas exposer le jeu, rcon
+    # ou la passerelle de test sur les autres interfaces du poste.
+    ports: !override
+      - "127.0.0.1:30120:30120/tcp"
+      - "127.0.0.1:30120:30120/udp"
+      - "127.0.0.1:40120:40120/tcp"
     build:
       context: .
       args:

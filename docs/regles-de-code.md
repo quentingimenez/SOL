@@ -54,9 +54,10 @@ de vérité côté serveur que s'il est prouvé que le client ne peut pas l'écr
 `startProjectileEvent` et `ptFxEvent` partent du client. Le serveur les
 valide (arme du loadout, dégât et cadence plausibles, distance) ou les annule
 par `CancelEvent()`, et journalise. Un événement qui vise le personnage d'un
-autre joueur est annulé par `gf_core/net_guard.lua` (`Config.NetGuard`) ; les
-siens passent. *Doit. Test Lua du module de validation ; en jeu avec deux
-clients.*
+autre joueur est annulé par `gf_core/net_guard.lua` (`Config.NetGuard`).
+Les dons d'armes réseau et projectiles sont refusés quelle que soit la cible.
+Les dégâts par arme sur un autre joueur identifié exigent un équipement connu du serveur. Les poings restent
+permis. *Doit. Test Lua du module et essai en jeu avec deux clients.*
 
 **S5 — Les entités réseau sont créées par le serveur.** Véhicules et objets
 partagés naissent côté serveur (`CreateVehicleServerSetter`…). Le client ne
@@ -74,10 +75,11 @@ le droit d'agir sur lui. *Doit. Revue, test Lua.*
 jamais par un drapeau venu du client ou de la NUI. *Doit. Revue.*
 
 **S8 — Les convars de FXServer durcissent le serveur.**
-`sv_scriptHookAllowed 0`, `sv_stateBagStrictMode true` et
-`sv_enableNetworkedSounds false` sont en place et exigés par
-`tests/test_depot.py`. Un script client n'écrit donc jamais un state bag et ne
-joue jamais un son en réseau. `sv_pureLevel`, `sv_enforceGameBuild`,
+`tests/test_depot.py` exige `sv_scriptHookAllowed 0`, `sv_pureLevel 1`,
+`sv_endpointPrivacy true`, `sv_stateBagStrictMode true`,
+`sv_enableNetworkedSounds false`, `sv_enableNetworkedPhoneExplosions false`
+et `sv_enableNetworkedScriptEntityStates false`. Un script client n'écrit
+jamais un state bag et ne joue jamais un son en réseau. `sv_enforceGameBuild`,
 `sv_entityLockdown` et `sv_filterRequestControl` restent à décider (C5). *Doit.
 CI.*
 
@@ -100,7 +102,8 @@ des exports et des événements documentés dans
 interne d'une autre. *Doit. Revue.*
 
 **A3 — Pas de valeur magique.** Durées, distances, quantités et probabilités
-vont dans `config.lua`, avec leur unité dans le nom ou le commentaire
+vont dans `config.lua` ou, pour une règle exclusivement serveur dans une
+ressource partagée, `config_serveur.lua`. Indiquer l’unité dans le nom ou le commentaire
 (`KillCreditWindow` en secondes, `MaxKillDistance` en mètres). Une valeur
 d'équilibrage dit d'où elle vient (V8). *Doit. Revue.*
 

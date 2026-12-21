@@ -1,6 +1,6 @@
 -- Fusils à pompe : BulletsInBatch > 1 dans gf_weapons/data/*/weapons.meta, Damage et
 -- BulletsInBatch recopiés. Dégât rendu à la victime permise d'un tir mêlé quand
--- weaponDamage vaut 0 (Config.ShotValidation, config.lua) :
+-- weaponDamage vaut 0 (Config.ShotValidation, config_serveur.lua) :
 --   arrondi(damage x plombs x partPlombs), borné à degatMax.
 -- Tenu à jour par tests/test_degats_melee.py.
 Config.ShotValidation.degatsMeles = {

@@ -10,6 +10,7 @@ ui_page 'html/index.html'
 
 shared_scripts { 'config.lua', 'flux.lua' }
 client_scripts { 'base64.lua', 'client.lua' }
+server_script 'config_serveur.lua'
 server_script 'server.lua'
 
 dependencies { 'gf_core', 'gf_admin', 'gf_ui' }

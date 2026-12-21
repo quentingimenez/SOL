@@ -40,7 +40,7 @@ do
         T.equal(D.examiner(nil, cas()), false, 'sans raison : décidé par le jeu')
         T.equal(D.examiner('jeu', cas()), false, 'autre raison : décidé par le jeu')
         T.equal(D.examiner(true, cas()), false, 'raison mal formée : décidé par le jeu')
-        T.equal(D.examiner('volontaire', cas({ actif = false })), false, 'règle coupée dans config.lua')
+        T.equal(D.examiner('volontaire', cas({ actif = false })), false, 'règle coupée dans config_serveur.lua')
         T.equal(D.examiner('volontaire', cas({ mode = 'lobby' })), false, 'au lobby : jamais en combat')
         T.equal(D.examiner('volontaire', { actif = true }), false, 'sans mode (connexion) : jamais en combat')
         T.equal(D.examiner('volontaire', cas({ protege = true })), false, 'protégé ou spectateur')
@@ -294,12 +294,17 @@ local function nouveau(ressources, reglages)
     exportes.gf_db = { Pret = function() return true end }
     for _, ressource in ipairs(ressources) do
         local env = nouvelEnv(ressource)
-        for _, fichier in ipairs(scriptsServeur(ressource)) do
+        local scripts = scriptsServeur(ressource)
+        local config = 'config.lua'
+        for _, nom in ipairs(scripts) do
+            if nom == 'config_serveur.lua' then config = nom end
+        end
+        for _, fichier in ipairs(scripts) do
             -- '@gf_core/rate_limit.lua' : fichier partagé d'une autre ressource.
             local chemin = fichier:gsub('^@', '')
             if chemin == fichier then chemin = ressource .. '/' .. fichier end
             assert(loadfile(RESSOURCES .. chemin, 't', env))()
-            if fichier == 'config.lua' then
+            if fichier == config then
                 if ressource == 'gf_core' then env.Config.ShotValidation.enabled = false end
                 local regler = reglages and reglages[ressource]
                 if regler then regler(env.Config) end
@@ -927,7 +932,7 @@ do
     local m = enRedzone(2, { gf_core = function(c) c.CombatLeaveIsDeath = false end })
     m:toucher(1, 2)
     m:taper(2, 'lobby')
-    aucuneMort(m, 'règle coupée dans config.lua')
+    aucuneMort(m, 'règle coupée dans config_serveur.lua')
     T.equal(m:mode(2), 'lobby', 'règle coupée : retour au lobby')
 end
 do

@@ -7,6 +7,7 @@ description 'SOL PVP : Attaque de zone (2 équipes, attaque / défense, dernièr
 version '1.0.0'
 
 shared_script 'config.lua'
+server_script 'config_serveur.lua'
 server_script 'chrono.lua'
 server_script 'rules.lua'
 server_script 'radio_server.lua'

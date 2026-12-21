@@ -304,7 +304,7 @@ Refus du tir **entier** : personne ne prend de dégât. Le premier motif arrête
 - `arme-interdite` : c'est une explosion ou un choc de véhicule. Réglage : `forbidden`.
 - `arme-invalide` et `degat-invalide` : l'arme ou le dégât reçu n'est pas un nombre valable. Réglage : aucun.
 - `tireur-mort` : le tireur est mort depuis plus de `deadShooterGraceMs` (1,5 s) et n'est pas réapparu. Réglage : `deadShooterGraceMs`.
-- `loadout-inconnu` : le tireur n'est jamais apparu dans ce mode. Réglage : `requireLoadout`.
+- `loadout-inconnu` : le serveur n'a pas encore attribué d'équipement pour ce mode. Réglage : `requireLoadout`.
 - `arme-hors-loadout` : l'arme n'a pas été donnée par le serveur. Réglage : aucun.
 - `degat-plafond` et `cadence` : le dégât est trop fort, ou le tir trop rapide. Réglage : `damageCaps`, `fireIntervals`.
 - `poing-degat` et `poing-cadence` : pareil, pour les armes toujours permises (poings). Réglage : `damageCaps`, `fireIntervals`.
@@ -315,11 +315,11 @@ dans `Config.ShotValidation.actions` :
 - `'refuser'` annule le dégât ;
 - `'journal'` laisse passer le tir et écrit `journal-<motif>` dans `gf:hit`.
 
-Par défaut, seul `arme-hors-loadout` annule : ce refus est mesuré en production.
-Les autres motifs sont en `'journal'`, parce que leurs seuils (délai de mort,
-distance, loadout inconnu, cadence et plafonds des poings) ne sont pas mesurés
-en jeu. Un motif ne passe en `'refuser'` qu'après une mesure en jeu à deux
-clients (T6). Un tir sans `overrideDefaultDamage` ou avec `willKill` n'est jamais
+Dans `gf_core/config_serveur.lua`, `arme-hors-loadout` et `loadout-inconnu`
+annulent le dégât contre un autre joueur reconnu. Les poings échappent à ces deux contrôles. Un tir tardif
+pendant un changement de mode peut être annulé, sans bannissement
+([ADR 0028](adr/0028-protection-addons.md)). Les autres seuils restent
+en observation jusqu'aux mesures à deux joueurs (T6). Un tir sans `overrideDefaultDamage` ou avec `willKill` n'est jamais
 refusé pour cette seule raison (voir `docs/pieges-fivem.md`).
 
 Une règle de mode qui plante est écrite en console, au plus une fois par minute
@@ -372,8 +372,8 @@ surface client → serveur, mais ils sont documentés pour la cohérence.
 | `weaponDamageEvent` | FiveM (serveur), à chaque dégât annoncé par un client | arme, dégât, `willKill` et horodatage viennent du client du tireur : chaque touche est validée (S4) | aucun | non | Sert de source de vérité pour `lastDamager` après les annulations de dégâts. Explosions et chocs de véhicule (`Config.ShotValidation.forbidden`) sont toujours refusés entre joueurs (`arme-interdite`). Tous les motifs : « Contrôle de chaque tir ». |
 | `gf_core:degat` | `gf_core/server.lua` (`weaponDamageEvent`, tir mêlé) : serveur vers le joueur visé seulement | entier positif (montant fixé par le serveur) | aucun | non | Le client applique `ApplyDamageToPed(ped, degat, true)` seulement si le joueur est vivant, ni protégé ni spectateur. Aucun événement n'est envoyé du client au serveur. |
 | `explosionEvent` | FiveM (serveur), à chaque explosion créée par un client | toujours annulé (`CancelEvent`) : aucune arme explosive ni véhicule destructible dans le jeu | refus journalisé au plus 1/min/joueur | non | Empêche un tricheur de tuer avec une arme explosive donnée ; les véhicules de mode sont indestructibles (`gf_core/client.lua`). |
-| `giveWeaponEvent`, `removeWeaponEvent`, `removeAllWeaponsEvent`, `clearPedTasksEvent`, `ptFxEvent`, `fireEvent` | FiveM, action réseau d'un client | refus en cas de dépassement du débit ou de cible appartenant à un autre joueur | au plus 1 ligne/min/joueur/événement | non | Les effets sans cible et les actions sur soi comptent aussi. |
-| `startProjectileEvent` | FiveM, projectile tiré | refus si le personnage appartient à un autre joueur ou si le débit est dépassé | au plus 1 ligne/min/joueur | non | Les contrôles de dégâts et d'explosions restent indépendants. |
+| `removeWeaponEvent`, `removeAllWeaponsEvent`, `clearPedTasksEvent`, `ptFxEvent`, `fireEvent` | FiveM, action réseau d'un client | refus en cas de dépassement du débit ou de cible appartenant à un autre joueur | au plus 1 ligne/min/joueur/événement | non | Les effets sans cible et les actions sur soi comptent aussi. |
+| `giveWeaponEvent`, `startProjectileEvent` | FiveM, don réseau ou projectile d'un client | refus systématique, même sur soi ou sans cible reconnue | au plus 1 ligne/min/joueur/événement | non | Les modes équipent le joueur localement sur ordre du serveur. Les armes du catalogue sont à tir instantané. |
 | `entityCreating` | FiveM, création réseau | listes de modèles et de scripts autorisés, puis débit par propriétaire et catégorie | au plus 1 ligne/min/joueur | non | Véhicules et personnages de mission hors joueurs, objets de script. Voir [ADR 0023](adr/0023-debit-reseau.md). |
 
 Un nouveau code serveur qui déplace loin un joueur en match sans passer par

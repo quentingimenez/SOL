@@ -60,5 +60,6 @@ dependencies {
 }
 
 shared_script 'config.lua'
+server_script 'config_serveur.lua'
 server_script 'server.lua'
 client_script 'client.lua'

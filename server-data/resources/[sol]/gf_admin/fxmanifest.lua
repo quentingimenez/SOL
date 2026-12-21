@@ -8,11 +8,9 @@ version '1.0.0'
 
 ui_page 'html/index.html'
 
-shared_scripts {
-    'config.lua',
-    'commands.lua',
-}
+shared_script 'commands.lua'
 server_scripts {
+    'config.lua',
     '@oxmysql/lib/MySQL.lua',
     'texte.lua',
     'file_journal.lua',

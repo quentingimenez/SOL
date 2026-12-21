@@ -28,7 +28,7 @@ local function scriptsInventaire()
 end
 
 local SCRIPTS_LOBBY = {
-    'config.lua', 'queue.lua', 'diffusion.lua', 'etat.lua', 'character_store.lua', 'characters.lua', 'fichier.lua', 'escouade.lua', 'lancement.lua', 'server.lua',
+    'config.lua', 'config_serveur.lua', 'queue.lua', 'diffusion.lua', 'etat.lua', 'character_store.lua', 'characters.lua', 'fichier.lua', 'escouade.lua', 'lancement.lua', 'server.lua',
 }
 
 local function nouveauServeur()
@@ -535,6 +535,7 @@ end
 do
     local coreEnv = F.sandbox({ globals = { vector3 = function() return {} end } })
     coreEnv:load(BASE .. 'gf_core/config.lua')
+    coreEnv:load(BASE .. 'gf_core/config_serveur.lua')
     local mondeBase = coreEnv.env.Config.Modes.lobby.bucket
     for _, panne in ipairs({ 'arrêté', 'en panne', 'joueur inconnu' }) do
         local S = nouveauServeur()

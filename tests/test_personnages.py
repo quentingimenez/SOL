@@ -86,7 +86,7 @@ class Personnages(unittest.TestCase):
         self.assertIn("character_data TEXT NULL", sql)
 
     def test_taille_maximale_tient_dans_la_colonne(self) -> None:
-        taille = int(re.search(r"maxBytes = (\d+)", lire(LOBBY / "config.lua")).group(1))
+        taille = int(re.search(r"maxBytes = (\d+)", lire(LOBBY / "config_serveur.lua")).group(1))
         self.assertLessEqual(taille, 65535, "TEXT de MariaDB : 65 535 octets")
 
     def test_requetes_parametrees(self) -> None:

@@ -2,7 +2,7 @@
 --  gf_menu : menu_state.lua (module pur) — cas nominaux et limites.
 --  Exécuter depuis la racine du dépôt : lua5.4 tests/lua/menu_state_test.lua
 --
---  config.lua puis menu_state.lua sont chargés comme dans la ressource : le
+--  config_serveur.lua puis menu_state.lua sont chargés comme dans la ressource : le
 --  module lit Config, aucune native n'est nécessaire.
 -- =============================================================================
 
@@ -19,7 +19,7 @@ end
 
 local RESOURCE = repoRoot() .. '/server-data/resources/[sol]/gf_menu/'
 
-dofile(RESOURCE .. 'config.lua')
+dofile(RESOURCE .. 'config_serveur.lua')
 dofile(RESOURCE .. 'menu_state.lua')
 
 local passed, failed = 0, 0

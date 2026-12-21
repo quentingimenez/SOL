@@ -3,8 +3,8 @@
 --  Décide quelles actions réseau d'un client sont refusées. Aucune native FiveM
 --  ici : server_net_guard.lua lit l'événement, annule et écrit le journal.
 --
---  Un client agit sur son personnage. Le contrôle de propriété ignore les
---  cibles inconnues. Les plafonds de débit et d'effets restent indépendants.
+--  Le contrôle de propriété ignore les cibles inconnues. Le refus des dons
+--  et des projectiles s'applique aussi à ces cibles.
 -- =============================================================================
 
 GardeReseau = {}
@@ -123,8 +123,7 @@ function GardeReseau.visees(evenement, data)
     return ids
 end
 
---- Dit si un événement qui vise un personnage est refusé : oui si l'un de ces
---- personnages a pour propriétaire un autre joueur que l'expéditeur.
+--- Refuse les actions sur autrui et celles qu'aucun client ne doit relayer.
 --- @param evenement string Nom d'un événement de VISANT_UN_PERSONNAGE
 --- @param data any Contenu reçu du client (non fiable)
 --- @param expediteur number|nil Joueur qui envoie ; nil : inconnu, jamais « soi-même »
@@ -145,6 +144,10 @@ function GardeReseau.refusePersonnage(evenement, data, expediteur, entiteDe)
             return ('personnage id=%d, proprietaire=%s'):format(id, tostring(entite.proprietaire))
         end
     end
+    -- Les modes équipent le joueur localement sur ordre du serveur. Toutes
+    -- les armes du catalogue sont à tir instantané, sans projectile réseau.
+    if evenement == 'giveWeaponEvent' then return "don d'arme réseau" end
+    if evenement == 'startProjectileEvent' then return 'projectile réseau' end
     return nil
 end
 

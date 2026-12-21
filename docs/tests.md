@@ -7,19 +7,19 @@ sur le poste de développement avec Docker.
 
 | Pratique | État et commande |
 |---|---|
-| Unitaires | En place dans la suite, modules Lua, JavaScript et Python |
+| Unitaires | En place dans la suite, modules Lua, JavaScript et Python. Pour les lots privés, `python3 -m unittest discover -s tests -p 'test_*escrow.py'` dans Coder |
 | Fonctionnels | En place dans la suite, handlers Lua avec le harnais FiveM et visionneuse avec `node --test tests/js/screen_direct.test.js` et lecture par `node --test tests/js/killcam_app.test.js` |
 | Propriétés | En place dans la suite, suites à graine fixe dans `tests/lua/apparition_test.lua` et budgets pour les limites de 10 à 5 000 fragments/s dans `lua5.4 tests/lua/killcam_debit_test.lua` |
 | Fuzz | En place dans la suite, `lua5.4 tests/lua/screen_flux_test.lua` génère des octets arbitraires et altère les entrées avec une graine fixe. `lua5.4 tests/lua/killcam_parts_test.lua` vérifie la restitution de morceaux binaires et les doublons |
-| Mutation | Manuelle, retirer une directive `server_only` ou inverser le contrôle de session dans une copie et relancer la suite. Pour les transferts, inverser dans une copie le contrôle de ticket, de délai ou de session puis lancer `lua5.4 tests/lua/killcam_video_test.lua` et `node --test tests/js/killcam_app.test.js`. Dans le direct, enlever le contrôle de session de Quitter ou celui de révision de la clé, puis lancer `lua5.4 tests/lua/screen_server_test.lua` |
+| Mutation | Manuelle, retirer une directive `server_only`, faire passer une configuration en script partagé ou inverser le contrôle de session ou des armes dans une copie et relancer la suite. Pour les transferts, inverser dans une copie le contrôle de ticket, de délai ou de session puis lancer `lua5.4 tests/lua/killcam_video_test.lua` et `node --test tests/js/killcam_app.test.js`. Dans le direct, enlever le contrôle de session de Quitter ou celui de révision de la clé, puis lancer `lua5.4 tests/lua/screen_server_test.lua` |
 | Couverture | En place pour le périmètre de distribution, parcours des ressources SOL par `DistributionClient` dans la suite. Pour les pages du direct, `node --test --experimental-test-coverage tests/js/screen_direct.test.js` mesure les lignes, fonctions et branches. Même mesure avec `node --test --experimental-test-coverage tests/js/killcam*.test.js` pour la killcam |
 | Contrat | En place dans la suite, `tests/test_contrats.py` et `tests/test_evenements.py` |
 | Lint | En place dans la suite, Luacheck, Ruff et ShellCheck |
 | Analyse statique | En place dans la suite, syntaxe Lua et JavaScript, Actionlint et Hadolint |
 | Acceptation | Sur serveur de développement, `python scripts/scenario.py scripts/scenarios/manche-attaque.json`, puis essais en jeu selon la matrice et [direct à deux joueurs](#direct-admin-à-deux-joueurs) et [killcam à deux joueurs](#killcam-à-deux-joueurs) |
 | Smoke | En place, `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate fxserver` avec TXADMIN=false et MAX_PLAYERS=48, puis lecture des journaux |
-| Configuration | En place dans la suite, contrôles de server.cfg et des manifestes par `tests/test_depot.py` |
-| Sécurité et modèle de menaces | En place dans la suite, Gitleaks et `DistributionClient`. Tout fichier fourni au joueur est considéré comme copiable. `lua5.4 tests/lua/screen_server_test.lua` vérifie les droits, la cible et les paquets tardifs ou mal formés. Pour les clips, `lua5.4 tests/lua/killcam_server_test.lua` couvre les droits et les changements de connexion, `node --test tests/js/killcam_lecteur.test.js` vérifie les limites vidéo avant décodage |
+| Configuration | En place dans la suite, contrôles de server.cfg et des manifestes par `tests/test_depot.py` et des ports de développement par `tests/test_runtime.py` |
+| Sécurité et modèle de menaces | En place dans la suite, Gitleaks, `DistributionClient`, essais de préparation et de [comparaison avec un export privé](protection-addons.md), y compris les fichiers de travail présents dans les deux copies et les données de jeu manquantes ou modifiées. Tout fichier fourni au joueur est considéré comme copiable. `lua5.4 tests/lua/screen_server_test.lua` vérifie les droits, la cible et les paquets tardifs ou mal formés. Pour les clips, `lua5.4 tests/lua/killcam_server_test.lua` couvre les droits et les changements de connexion, `node --test tests/js/killcam_lecteur.test.js` vérifie les limites vidéo avant décodage |
 | Performance et charge | `lua5.4 tests/lua/net_guard_test.lua` simule 20 000 demandes de création réparties entre huit joueurs et contrôle les plafonds et la reprise. `lua5.4 tests/lua/screen_flux_test.lua` vérifie le budget du direct avec le débit de la killcam sur 1 991 limites de réception et le coût inchangé en fragments des 130 496 tailles de lots possibles. Le test `node --test tests/js/screen_direct.test.js` rejoue les arrivées de lots en désordre et mesure les pauses. La suite exécute aussi `node --test tests/js/killcam_performance.test.js` sur un WebM de 2 Mo et `lua5.4 tests/lua/killcam_server_test.lua` avec 300 identifiants, 150 tickets et un fichier partagé. La capacité du serveur réel reste à mesurer |
 | Intégration | En place dans la suite, `lua5.4 tests/lua/screen_client_test.lua` relie deux clients Lua et le serveur pendant 60 secondes simulées. La pile d'interfaces est couverte par `lua5.4 tests/lua/screen_calque_test.lua` et les transitions du lobby par `lua5.4 tests/lua/lobby_scene_test.lua`. Sur le serveur du smoke, `docker compose logs fxserver` doit confirmer que gf_db a mis le schéma à jour |
 | Régression visuelle | Sur Windows avec FiveM, `python scripts/verifier_nui.py` |
@@ -28,6 +28,10 @@ Les migrations restent sur le disque du serveur. Le registre de gf_db les
 référence et le serveur les lit avec `LoadResourceFile`. Ne pas les ajouter
 à `files`. Après démarrage, vérifier que les index `resource.rpf.db` du
 cache des ressources ne mentionnent aucun fichier SQL.
+
+Les [essais avec deux joueurs et deux serveurs de test](protection-addons.md#recette)
+distinguent le filtrage des dégâts, la distribution réelle, le rendu des
+armes et le droit d'exécuter une ressource.
 
 ## Killcam à deux joueurs
 

@@ -245,14 +245,14 @@ local function newHarness(admin)
     local attackEnv = newEnv('gf_attack')
     h.attackEnv = attackEnv
     loadFiles(attackEnv, {
-        'gf_attack/config.lua', 'gf_attack/chrono.lua', 'gf_attack/rules.lua', 'gf_attack/server.lua',
+        'gf_attack/config.lua', 'gf_attack/config_serveur.lua', 'gf_attack/chrono.lua', 'gf_attack/rules.lua', 'gf_attack/server.lua',
     })
     loadFiles(newEnv('gf_redzone'), {
-        'gf_redzone/config.lua', 'gf_redzone/regles.lua', 'gf_redzone/tableau.lua',
+        'gf_redzone/config.lua', 'gf_redzone/config_serveur.lua', 'gf_redzone/regles.lua', 'gf_redzone/tableau.lua',
         'gf_redzone/server.lua',
     })
     loadFiles(newEnv('gf_core'), {
-        'gf_core/config.lua', 'gf_core/config_degats.lua', 'gf_core/validation.lua', 'gf_core/rate_limit.lua',
+        'gf_core/config.lua', 'gf_core/config_serveur.lua', 'gf_core/config_degats.lua', 'gf_core/validation.lua', 'gf_core/rate_limit.lua',
         'gf_core/shot_validation.lua', 'gf_core/victimes.lua', 'gf_core/state_guard.lua',
         'gf_core/modes.lua',
         'gf_core/server_modes.lua', 'gf_core/apparition.lua', 'gf_core/server_apparition.lua',

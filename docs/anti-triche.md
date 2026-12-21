@@ -21,9 +21,10 @@ pas cités : ils se périment à chaque PR. Les chemins `gf_*` sont relatifs à
 
 - **Le serveur décide** du score, du crédit des kills, des équipes, de la
   protection des joueurs et des droits d'administration.
-- **Le serveur annule** les tirs interdits, les armes hors loadout, les
-  explosions, les actions sur le personnage d'un autre joueur, les entités
-  réseau hors liste et toute écriture de state bag par un client.
+- **Le serveur annule** les tirs interdits, dont ceux d'une arme non
+  attribuée contre un adversaire identifié, les dons d'armes et les projectiles
+  réseau, les explosions, les actions sur le personnage d'un autre joueur,
+  les entités réseau hors liste et toute écriture de state bag par un client.
 - **Le client applique encore** la vie, l'armure, les munitions, les armes
   données, le véhicule de mode et une partie des dégâts.
 - **Le serveur détecte sans sanctionner** : vie, armure, déplacements et
@@ -43,22 +44,27 @@ pas cités : ils se périment à chaque PR. Les chemins `gf_*` sont relatifs à
 | Arme hors loadout | Refusée et annulée (`arme-hors-loadout`) : 39 refus d'un même joueur relevés en production le 26/11/2026 | `gf_core/shot_validation.lua`, `Config.ShotValidation.actions` |
 | Cibles multiples | Au plus 16 victimes par événement (`maxVictims`). Tir mêlé (une victime permise, une refusée) : tout est annulé, puis le serveur rend lui-même un dégât borné à `degatMax` (200) aux seules victimes permises | `gf_core/victimes.lua` (`Victimes.trier`, `Victimes.montant`), événement `gf_core:degat` |
 | Explosions et chocs | Toute `explosionEvent` est annulée et journalisée. `WEAPON_EXPLOSION`, `WEAPON_RUN_OVER_BY_CAR` et `WEAPON_RAMMED_BY_CAR` sont refusés entre joueurs | `gf_core/server.lua` (gestionnaire `explosionEvent`), `Config.ShotValidation.forbidden` |
-| Garde réseau (SEC-06) | `giveWeaponEvent`, `removeWeaponEvent`, `removeAllWeaponsEvent`, `clearPedTasksEvent`, `startProjectileEvent`, `ptFxEvent` et `fireEvent` visant le personnage d'un autre joueur sont annulés. `entityCreating` refuse les entités hors liste. Les rafales sont plafonnées par joueur ([ADR 0023](adr/0023-debit-reseau.md)) | `gf_core/server_net_guard.lua`, `gf_core/net_guard.lua`, `Config.NetGuard`, `Config.NetGuardAllowed` |
+| Garde réseau (SEC-06) | Le serveur annule `giveWeaponEvent` et `startProjectileEvent` même sur soi ou sans cible reconnue. Il annule aussi `removeWeaponEvent`, `removeAllWeaponsEvent`, `clearPedTasksEvent`, `ptFxEvent` et `fireEvent` visant le personnage d'un autre joueur. `entityCreating` refuse les entités hors liste. Les rafales sont plafonnées par joueur ([ADR 0023](adr/0023-debit-reseau.md)) | `gf_core/server_net_guard.lua`, `gf_core/net_guard.lua`, `Config.NetGuard`, `Config.NetGuardAllowed` |
 | State bags | `sv_stateBagStrictMode true` : FXServer jette tout state bag écrit par un client. Le garde de `gf_core` reste en second rideau : il rétablit la valeur du serveur et journalise. Aucune décision ne lit un state bag | `server-data/server.cfg`, `gf_core/state_guard.lua`, `gf_core/server.lua` (`AddStateBagChangeHandler`) |
 | Droits d'administration | `Peut(src, action, cible)` est le seul point de décision. Les rôles en base sont relus à chaque appel ; le fondateur est reconnu par l'ACE `Config.AdminAce` ([ADR 0018](adr/0018-roles-et-bannissements.md)) | `gf_core/droits.lua`, `gf_core/roles.lua` |
-| Verrous FXServer | `sv_scriptHookAllowed 0`, `sv_stateBagStrictMode true` et `sv_enableNetworkedSounds false`, exigés par la CI | `server-data/server.cfg`, `tests/test_depot.py` (`ConfigurationServeur`) |
+| Verrous FXServer | La CI vérifie `sv_scriptHookAllowed 0`, `sv_pureLevel 1`, `sv_endpointPrivacy true`, `sv_stateBagStrictMode true`, `sv_enableNetworkedSounds false`, `sv_enableNetworkedPhoneExplosions false` et `sv_enableNetworkedScriptEntityStates false` | `server-data/server.cfg`, `tests/test_depot.py` (`ConfigurationServeur`) |
 
 ### Motifs de validation des tirs
 
-Un motif en `journal` laisse passer la touche et l'écrit au journal des
-touches sous `journal-<motif>`. Un motif passe en `refuser` seulement après
-une mesure en jeu (chantiers C1 et C6) : `Config.ShotValidation.actions`
-dans `gf_core/config.lua`.
+Quand un tir vise un autre joueur identifié, le serveur vérifie l'arme du
+tireur. Il annule le dégât si le mode n'a pas encore attribué l'équipement,
+y compris pendant une transition. Les poings restent autorisés
+([ADR 0028](adr/0028-protection-addons.md)).
+
+Dans `gf_core/config_serveur.lua`, `Config.ShotValidation.actions` fixe
+la réponse par motif. Le mode `journal` laisse passer la touche et inscrit
+`journal-<motif>` dans le journal. Les seuils encore en observation
+demandent des mesures en jeu avant tout refus (chantiers C1 et C6).
 
 | Motif | Action par défaut |
 |---|---|
-| `arme-hors-loadout` | refuser |
-| `tireur-mort`, `distance`, `loadout-inconnu` | journal |
+| `arme-hors-loadout`, `loadout-inconnu` | refuser |
+| `tireur-mort`, `distance` | journal |
 | `degat-plafond`, `cadence` | journal |
 | `poing-degat`, `poing-cadence` | journal |
 
@@ -68,7 +74,7 @@ dans `gf_core/config.lua`.
 
 `damageCaps` et `fireIntervals` ne contiennent que les poings
 (`WEAPON_UNARMED`), en journal : les armes à feu n'ont ni plafond de dégât ni
-cadence (`Config.ShotValidation`, `gf_core/config.lua`). Un one-shot ou une
+cadence (`Config.ShotValidation`, `gf_core/config_serveur.lua`). Un one-shot ou une
 cadence anormale ne sont donc pas bloqués. Une touche mortelle annonce 484 à
 730 de dégât, sans rapport stable avec l'arme, et `willKill` vient du client
 du tireur : exempter ces touches ouvrirait une faille. La cadence lit
@@ -110,14 +116,18 @@ poser `sv_entityLockdown` (C5).
   la pose hors zone (C35).
 - Le chrono d'Attaque se met en pause sans limite tant qu'un attaquant est
   dans la zone : `Config.MaxPauseEnabled = false` dans
-  `gf_attack/config.lua`, plafond à décider (C35, SEC-10).
+  `gf_attack/config_serveur.lua`, plafond à décider (C35, SEC-10).
 
-### Verrous FXServer non posés
+### Contrôle des fichiers et verrous FXServer
 
-Les raisons sont écrites dans `server-data/server.cfg` et au chantier C5 :
+Le réglage `sv_pureLevel 1` tolère les sons et les modifications graphiques
+reconnues. Il ne chiffre aucun fichier transmis au joueur. Le guide de
+[protection des ajouts](protection-addons.md) décrit les limites pour les
+scripts, modèles et textures.
 
-- `sv_pureLevel` contrôle les fichiers du client, donc les mods : décision
-  produit à prendre ;
+Les contrôles suivants restent ouverts dans `server-data/server.cfg` et
+au chantier C5.
+
 - `sv_enforceGameBuild` demande un essai avec un vrai client ;
 - `sv_entityLockdown` refuserait la voiture des modes et l'aperçu du Casier,
   créés par le client ;
@@ -209,8 +219,8 @@ Checklist par priorité :
 2. Remplir les plafonds et les cadences des armes à feu à partir de la mesure
    de C6, sans jamais exempter une touche dont `willKill` vient du client.
 3. Passer la vie, les soins et les munitions sous contrôle du serveur (C3).
-4. Créer le véhicule de mode côté serveur, puis poser `sv_entityLockdown` ;
-   trancher `sv_pureLevel` et `sv_enforceGameBuild` (C5).
+4. Créer le véhicule de mode côté serveur, puis poser `sv_entityLockdown`.
+   Tester `sv_enforceGameBuild` avec un vrai client (C5).
 5. Refuser les dégâts d'un mode retiré pendant un redémarrage (C28) ; porter
    la zone d'Attaque et le plafond de pause côté serveur (C35).
 6. Corriger les points ouverts de sécurité opérationnelle (C41).

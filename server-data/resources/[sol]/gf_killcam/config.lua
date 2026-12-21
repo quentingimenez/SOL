@@ -9,9 +9,6 @@ Config = {}
 -- Active ou désactive complètement la killcam.
 Config.Enabled = true
 
--- Durée du clip vidéo demandé au tueur (en secondes). Bornée à 3..12 par le serveur.
-Config.ReplaySeconds = 8
-
 -- Modes de jeu dans lesquels la killcam est active.
 -- La clé doit correspondre à LocalPlayer.state.gf_mode côté client.
 Config.Modes = {
@@ -45,7 +42,6 @@ Config.Video = {
     -- Le serveur adapte le débit à rateLimiter_latentEventFlood_rate. À 600
     -- fragments/s, il demande 682333 o/s. La marge laisse circuler le direct F10.
     UploadBps = 700000,            -- plafond du tueur vers le serveur
-    ForwardBps = 786432,           -- serveur vers victime ou admin
     -- 2 Mo prennent environ 3,75 s, marges de 50 ms comprises. Le clip
     -- maximal occupe 36 morceaux, soit 8,75 s hors latence et retransmissions.
     WaitMs = 12000,
@@ -55,8 +51,4 @@ Config.Video = {
     -- Visionnage de la victime : la killcam reste ouverte tant qu'elle la regarde, au plus
     -- MaxWatchMs après le premier message (Échap, Passer ou la sélection suivante ferment plus tôt).
     MaxWatchMs = 30000,
-    -- Conservation en RAM, pour les admins uniquement.
-    KeepMs = 10 * 60 * 1000,        -- dix minutes, puis effacement
-    MaxClips = 100,                 -- au-delà, le plus ancien est effacé
-    MaxStoreBytes = 160 * 1024 * 1024, -- budget vidéo en RAM, archives les plus anciennes évincées en premier
 }

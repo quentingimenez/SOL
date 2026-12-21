@@ -13,7 +13,12 @@ version '1.0.0'
 -- dépassait la limite de taille d'un fichier Lua (règle A6 de docs/regles-de-code.md).
 files {
     'data/index.json',
-    'data/**/*.meta',
+    'data/**/weaponcomponents.meta',
+    'data/GF_VANILLA_60/vanilla60.patch.meta',
+    'data/**/weaponarchetypes.meta',
+    'data/**/weaponanimations.meta',
+    'data/**/pedpersonality.meta',
+    'data/**/weapons.meta',
     'data/**/names.json',
 }
 

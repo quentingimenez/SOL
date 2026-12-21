@@ -184,7 +184,7 @@ La caméra passe en **vue du ciel** :
 
 Les maps sont sauvegardées dans `server-data/resources/[sol]/gf_maps/data/maps.json`
 (pense à le sauvegarder !). Une nouvelle map est utilisée à la **prochaine partie / prochain match**.
-Tant qu'aucune map n'est cochée pour un mode, les zones de secours des `config.lua` sont utilisées.
+Tant qu'aucune map n'est cochée pour un mode, les zones de secours des `config_serveur.lua` sont utilisées.
 
 **Maps en jeu / retirées** : dans la liste (`/maps`), chaque map a une **case à cocher**.
 Cochée = la map est jouée (et sera proposée au vote plus tard). Décochée = elle reste
