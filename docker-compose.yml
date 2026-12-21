@@ -112,7 +112,7 @@ services:
   mariadb:
     # Digest figé : MariaDB 11.4 LTS, résolu le 2026-11-25. Dependabot propose
     # les mises à jour ; les montées majeures (11.8) restent manuelles.
-    image: mariadb:11.4@sha256:3142de550b6cd60c30636e2b260eb2f923fe10a5675e88dc86a8ea09eacda8c5
+    image: mariadb:11.4@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
     container_name: sol-mariadb
     restart: unless-stopped
     # Plafond mémoire : protège la machine hôte d'une fuite mémoire. 2g couvre le
