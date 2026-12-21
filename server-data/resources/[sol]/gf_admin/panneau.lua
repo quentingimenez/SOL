@@ -78,7 +78,7 @@ end
 
 -- Bannir un joueur connecté (cible = identifiant de session).
 RegisterNetEvent('gf_admin:panelBan', function(cible, nombre, unite, raison)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelBan', DELAI_ACTION_MS) then return end
     local id = entier(cible, 1, MAX_ID)
     local dureeTexte = duree(nombre, unite)
@@ -95,7 +95,7 @@ end)
 
 -- Bannir un joueur absent, par son nom exact (base gf_stats_players).
 RegisterNetEvent('gf_admin:panelBanHors', function(nom, nombre, unite, raison)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelBanHors', DELAI_ACTION_MS) then return end
     local nomPropre = nomExact(nom)
     local dureeTexte = duree(nombre, unite)
@@ -111,7 +111,7 @@ end)
 
 -- Lever un ban par son numéro (règles de rôle dans gf_core).
 RegisterNetEvent('gf_admin:panelUnban', function(numero)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelUnban', DELAI_ACTION_MS) then return end
     local id = entier(numero, 1, MAX_ENTIER)
     if not id then return reponse(src, 'unban', false, 'Numéro de ban invalide.') end
@@ -122,7 +122,7 @@ end)
 
 -- Message privé : droit, délai, texte nettoyé et journal sont dans sanctions.lua.
 RegisterNetEvent('gf_admin:panelMp', function(cible, texteBrut)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelMp', DELAI_ACTION_MS) then return end
     local id = entier(cible, 1, MAX_ID)
     if not id or type(texteBrut) ~= 'string' or #texteBrut > MAX_TEXTE_BRUT then
@@ -134,7 +134,7 @@ end)
 
 -- Donner, retirer ou changer un rôle (fondateur). Le fondateur ne reçoit jamais de rôle.
 RegisterNetEvent('gf_admin:panelRole', function(cible, role)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelRole', DELAI_ACTION_MS) then return end
     local id = entier(cible, 1, MAX_ID)
     if not id or type(role) ~= 'string' or not ROLES_ATTRIBUABLES[role] then
@@ -154,7 +154,7 @@ end)
 
 -- Liste paginée des bans (helper et plus). Aucun identifiant dans la réponse.
 RegisterNetEvent('gf_admin:panelBans', function(page)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelBans', DELAI_LISTE_MS) then return end
     local ok, donnees = core:ListerBans(src, entier(page, 1, MAX_PAGE) or 1)
     if not ok then return reponse(src, 'bansVoir', false, donnees) end
@@ -163,7 +163,7 @@ end)
 
 -- Journal paginé (helper et plus). Aucun identifiant dans la réponse.
 RegisterNetEvent('gf_admin:panelJournal', function(page)
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelJournal', DELAI_LISTE_MS) then return end
     if not droit(src, 'journal.voir') then return reponse(src, 'journalVoir', false, 'Réservé aux helpers.') end
     local numero = entier(page, 1, MAX_PAGE) or 1
@@ -176,7 +176,7 @@ end)
 
 -- Effacer tout le journal (fondateur seul) : une ligne de trace reste.
 RegisterNetEvent('gf_admin:panelErase', function()
-    local src = source
+    local src = tonumber(source)
     if not admis(src, 'panelErase', DELAI_ACTION_MS) then return end
     if not droit(src, 'journal.effacer') then return reponse(src, 'journalErase', false, 'Réservé au fondateur.') end
     local ok, nombre = GfAudit.effacer(src)
@@ -185,5 +185,5 @@ RegisterNetEvent('gf_admin:panelErase', function()
 end)
 
 AddEventHandler('playerDropped', function()
-    DERNIER[source] = nil
+    DERNIER[tonumber(source)] = nil
 end)

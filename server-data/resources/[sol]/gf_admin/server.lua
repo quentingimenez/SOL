@@ -97,12 +97,13 @@ RegisterNetEvent('gf_admin:requestData', function()
     end
 
     local players = GfDroitsAdmin.joueurs()
-    local okCatalogue, catalogue = pcall(function() return core:GetWeaponCatalog() end)
+    local droits = GfDroitsAdmin.droitsDe(src)
+    local okCatalogue, catalogue = pcall(function() return droits.donArme and core:GetWeaponCatalog() end)
     local weapons = okCatalogue and type(catalogue) == 'table' and catalogue or {}
 
     if not Service.actif(src) then return end
     TriggerClientEvent('gf_admin:data', src, {
-        players = players, weapons = weapons, vehicles = voituresDeclarees(), droits = GfDroitsAdmin.droitsDe(src),
+        players = players, weapons = weapons, vehicles = droits.donVoiture and voituresDeclarees() or {}, droits = droits,
     })
 end)
 
@@ -118,7 +119,7 @@ local MESSAGES_DON = {
 }
 
 RegisterNetEvent('gf_admin:give', function(cible, arme)
-    local src = source
+    local src = tonumber(source)
     if not estAdmin(src, 'don.arme') then return end
     local function repondre(ok, message)
         TriggerClientEvent('gf_admin:giveResult', src, { ok = ok, message = message })
@@ -157,7 +158,7 @@ local MESSAGES_VOITURE = {
 }
 
 RegisterNetEvent('gf_admin:giveVehicle', function(cible, modele)
-    local src = source
+    local src = tonumber(source)
     if not estAdmin(src, 'don.voiture') then return end
     local function repondre(ok, message)
         TriggerClientEvent('gf_admin:vehicleResult', src, { ok = ok, message = message })
@@ -194,7 +195,7 @@ end)
 local DON_TREFLES_MAX = 1000000
 
 RegisterNetEvent('gf_admin:trefles', function(cible, montant)
-    local src = source
+    local src = tonumber(source)
     if not estAdmin(src, 'don.trefles') then return end
     local function repondre(ok, message)
         TriggerClientEvent('gf_admin:trefleResult', src, { ok = ok, message = message })
@@ -569,7 +570,7 @@ end)
 -- Aucun contrôle admin : cet événement ne retire que l'état propre à `src`
 -- (Spectating[src]), il ne peut donc pas toucher un autre joueur.
 RegisterNetEvent('gf_admin:spectateEnded', function(...)
-    local src = source
+    local src = tonumber(source)
     -- arguments ignorés : le contrat n'en transmet aucun
     if select('#', ...) > 0 then return end
     -- rate-limit 1 / 500 ms par joueur, AVANT le contrôle d'état
@@ -584,7 +585,7 @@ RegisterNetEvent('gf_admin:spectateEnded', function(...)
 end)
 
 AddEventHandler('playerDropped', function()
-    local src = source
+    local src = tonumber(source)
     DERNIERE_DEMANDE[src] = nil
     DERNIERE_FIN_SPECTATE[src] = nil
     Geles[src] = nil

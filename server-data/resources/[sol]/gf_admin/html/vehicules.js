@@ -46,7 +46,7 @@
       if (!joueur || typeof joueur.id !== 'number') return;
       var option = document.createElement('option');
       option.value = String(joueur.id);
-      option.textContent = (joueur.name || 'Joueur') + ' (ID ' + joueur.id + ')';
+      option.textContent = (joueur.name || 'Joueur') + ' (#' + (joueur.uid || '—') + ')';
       select.appendChild(option);
     });
     if (Array.prototype.some.call(select.options, function (o) { return o.value === garde; })) select.value = garde;

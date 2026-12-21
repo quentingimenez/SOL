@@ -57,6 +57,26 @@ RegisterNUICallback('service', function(data, cb)
     repondre(cb, { ok = true })
 end)
 
+AddEventHandler('gf_admin:sortieRapide', function()
+    if not ouvert then ouvrir('confirmerSortie') end
+end)
+
+RegisterNUICallback('libererInvite', function(data, cb)
+    if ouvert and type(data) == 'table' then
+        TriggerServerEvent('gf_admin:libererInvite', tonumber(data.id), tonumber(data.uid))
+    end
+    repondre(cb, { ok = true })
+end)
+
+RegisterNUICallback('dossier', function(data, cb)
+    if ouvert and type(data) == 'table' then TriggerServerEvent('gf_admin:dossier', data) end
+    repondre(cb, { ok = true })
+end)
+
+RegisterNetEvent('gf_admin:dossierResult', function(data)
+    if ouvert then SendNUIMessage({ type = 'dossier', data = data }) end
+end)
+
 -- Passerelle de test NUI : fermeture demandée par la console serveur.
 RegisterNetEvent('gf_testbridge:fermer', function(page)
     if page ~= GetCurrentResourceName() then return end

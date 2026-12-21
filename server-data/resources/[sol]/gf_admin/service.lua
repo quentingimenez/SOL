@@ -9,6 +9,8 @@ function Service.actif(id)
         and GetPlayerRoutingBucket(id) == 900001
 end
 
+function Service.invite(id) return invites[id] ~= nil end
+
 local function liberer(id)
     equipe[id], invites[id] = nil, nil
     local retours = {}
@@ -25,6 +27,7 @@ local function entrer(id, responsable)
     if core:GetMode(id) ~= 'lobby' or exports.gf_lobby:EnRecherche(id) then return false end
     if not core:SetMode(id, 'staff') then return false end
     if responsable then invites[id] = responsable else equipe[id] = true end
+    if not responsable then TriggerClientEvent('gf_admin:enService', id) end
     local angle = (id % 24) * math.pi / 12
     local rayon = responsable and 4 or 7
     TriggerEvent('gf:teleported', id)
@@ -68,7 +71,7 @@ AddEventHandler('gf:modeLeft', function(id, mode)
     if mode == 'staff' then liberer(id) end
 end)
 AddEventHandler('playerDropped', function()
-    local id = source
+    local id = tonumber(source)
     demandes[id] = nil
     liberer(id)
 end)

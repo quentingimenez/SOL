@@ -11,6 +11,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_inventory:GiveVehicleToLocker
   - gf_inventory:GiveWeaponToLocker
   - gf_lobby:EnRecherche
+  - gf_lobby:GetCfxProfile
   - gf_stats:OffrirTrefles
   - gf_thumbs:Get
   - gf_ui:PopLayer
@@ -168,6 +169,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - Notify
   - OwnsWeapon
   - Peut
+  - PeutAvertir
   - RegisterMode
   - ResolveSelection
   - Role

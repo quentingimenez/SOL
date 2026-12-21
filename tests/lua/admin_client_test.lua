@@ -75,6 +75,7 @@ do
     for cle in table_droits:gmatch("([%a]+) = '") do envoyes[cle] = true end
     for cle in table_droits:gmatch("%['([%a]+)'%] = '") do envoyes[cle] = true end
     for cle in lire('html/sanctions.js'):match('function visibilite(.-)\n  }'):gmatch('d%.(%a+) === true') do lus[cle] = true end
+    for cle in lire('html/staff.js'):gmatch('droits%.(%a+)') do lus[cle] = true end
     verifier(next(envoyes) and next(lus), 'listes de droits trouvées')
     for cle in pairs(lus) do verifier(envoyes[cle], 'droit lu par la NUI mais jamais envoyé : ' .. cle) end
     for cle in pairs(envoyes) do

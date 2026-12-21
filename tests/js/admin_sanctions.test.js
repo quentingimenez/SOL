@@ -101,16 +101,16 @@ test('rôles : libellés français, badge vide pour un simple joueur', () => {
 
 test('visibilité : les boutons existants du panneau suivent aussi leur droit', () => {
   const sans = sanctions.visibilite({});
-  for (const id of ['btn-kick', 'btn-goto', 'btn-bring', 'btn-heal', 'btn-freeze', 'btn-spectate', 'btn-screen',
+  for (const id of ['btn-kick', 'btn-goto', 'btn-bring', 'btn-freeze', 'btn-screen',
     'btn-resetchar', 'btn-give', 'btn-give-vehicle', 'btn-trefle-joueur', 'btn-trefle-tous', 'btn-announce',
-    'mode-buttons', 'team-buttons', 'tab-matches']) {
+    'tab-tools', 'tab-matches']) {
     assert.equal(sans[id], false, `${id} caché sans droit`);
   }
   const avec = sanctions.visibilite({ kick: true, goto: true, bring: true, soin: true, freeze: true,
     spectate: true, screen: true, resetchar: true, donArme: true, donVoiture: true, donTrefles: true,
-    annonce: true, setmode: true, setteam: true, partie: true });
-  for (const id of ['btn-kick', 'btn-goto', 'btn-heal', 'btn-give', 'btn-trefle-tous', 'btn-announce',
-    'mode-buttons', 'team-buttons', 'tab-matches']) {
+    annonce: true, outils: true, partie: true });
+  for (const id of ['btn-kick', 'btn-goto', 'btn-give', 'btn-trefle-tous', 'btn-announce',
+    'tab-tools', 'tab-matches']) {
     assert.equal(avec[id], true, `${id} visible avec le droit`);
   }
 });
@@ -118,7 +118,7 @@ test('visibilité : les boutons existants du panneau suivent aussi leur droit', 
 test('visibilité : chaque élément suit son droit ; sans droits, tout est caché', () => {
   const v = sanctions.visibilite({ bansVoir: true, journalVoir: false, ban: true, mp: false,
     role: true, journalEffacer: false });
-  assert.equal(v['tab-sanctions'], true);
+  assert.equal(v['tab-sanctions'], undefined);
   assert.equal(v['tab-journal'], false);
   assert.equal(v['form-ban'], true);
   assert.equal(v['form-mp'], false);

@@ -8,6 +8,7 @@
     "gf_inventory:GiveVehicleToLocker",
     "gf_inventory:GiveWeaponToLocker",
     "gf_lobby:EnRecherche",
+    "gf_lobby:GetCfxProfile",
     "gf_stats:OffrirTrefles",
     "gf_thumbs:Get",
     "gf_ui:PopLayer",

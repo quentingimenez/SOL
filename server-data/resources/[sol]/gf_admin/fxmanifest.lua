@@ -21,9 +21,10 @@ server_scripts {
     'panneau.lua',
     'droits.lua',
     'service.lua',
+    'annuaire.lua',
     'server.lua',
 }
-client_scripts { 'client.lua', 'terrasse.lua' }
+client_scripts { 'client.lua', 'terrasse.lua', 'raccourcis.lua' }
 
 data_file 'DLC_ITYP_REQUEST' 'stream/sol_staff_types_v2.ytyp'
 
@@ -34,6 +35,10 @@ files {
     'html/index.html',
     'html/style.css',
     'html/service.js',
+    'html/identite.js',
+    'html/staff.js',
+    'html/staff.css',
+    'html/sol-logo.png',
     'html/app.js',
     'html/don.js',
     'html/trefles.js',

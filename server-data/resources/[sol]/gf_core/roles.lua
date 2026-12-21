@@ -260,6 +260,17 @@ AddEventHandler('playerDropped', function()
     ID_LICENCE[src] = nil
 end)
 
+-- Vérifie aussi les cibles hors ligne. Une licence ne quitte jamais le serveur.
+exports('PeutAvertir', function(src, licence)
+    if type(licence) ~= 'string' or not licence:match('^license:%x+$') then return false end
+    if not GfRoles.baseOK() or licence == GfRoles.licenseDe(src) or not GfRoles.peut(src, 'avertir') then return false end
+    for _, joueur in ipairs(GetPlayers()) do
+        local id = tonumber(joueur)
+        if GfRoles.licenseDe(id) == licence then return GfRoles.peut(src, 'avertir', id) end
+    end
+    return Droits.peutAgirSur(GfRoles.roleDe(src), GfRoles.roleDeLicence(licence))
+end)
+
 exports('Peut', GfRoles.peut)
 exports('Role', GfRoles.roleDe)
 exports('Roles', GfRoles.roles)
