@@ -76,9 +76,22 @@ env.SetControlNormal = function(_, control) assert(control == 249 and target > 0
 assert(loadfile(base .. 'radio_client.lua', 't', env))()
 local roule, interruptions = true, 0
 env.GetIsTaskActive = function(_, task) assert(task == 3) return roule end
-env.ClearPedTasksImmediately = function()
+env.ClearPedTasksImmediately = function() error('arrêt brutal du joueur') end
+env.ClearPedTasks = function()
     assert(not sent, 'interrompre avant le réseau')
     interruptions = interruptions + 1
+end
+local gestes, controles = 0, 0
+env.DisableControlAction = function(_, id) assert(id == 19) controles = controles + 1 end
+env.RequestAnimDict, env.RequestModel = noop, noop
+env.RemoveAnimDict, env.SetModelAsNoLongerNeeded = noop, noop
+env.HasAnimDictLoaded, env.HasModelLoaded = env.MumbleIsConnected, env.MumbleIsConnected
+env.IsPedRagdoll, env.DoesEntityExist = no, no
+env.GetEntityCoords = function() return { x = 0, y = 0, z = 0 } end
+env.CreateObjectNoOffset = function() return 0 end
+env.TaskPlayAnim = function(_, _, _, entree, _, _, flags)
+    assert(not roule and entree < 5 and flags & 48 == 48, 'geste progressif du haut du corps')
+    gestes = gestes + 1
 end
 local state = handlers['gf_attack:radioState']
 handlers['+gf_teamradio']()
@@ -88,6 +101,11 @@ handlers['+gf_teamradio']()
 assert(sent and target == 0 and interruptions == 1, 'roulade coupée dès Alt')
 state('A', { 1, 2 }, { { id = 1 }, { id = 2 } })
 step(2)
+step(3)
+assert(gestes == 0 and controles > 0, 'pas de geste pendant la transition')
+roule = false
+step(3)
+assert(gestes == 1)
 assert(target > 0 and recipients[2] and not recipients[1] and overrides[2] == 0.85)
 assert(#hud.speakers == 2 and hud.self == 1)
 handlers['-gf_teamradio']()

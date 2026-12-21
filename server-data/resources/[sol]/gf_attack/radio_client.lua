@@ -1,5 +1,7 @@
 -- Cible temporaire Mumble, sans changer le canal du vocal de proximité.
 local CIBLE = 17
+local COMBAT_ROLL = 3 -- CTaskCombatRoll
+local GESTE_RADIO = 1 | 16 | 32 -- boucle secondaire limitée au haut du corps
 local canal, membres, volumes = nil, {}, {}
 local appui, autorise, generation = false, false, 0
 local objet, acteur
@@ -18,8 +20,9 @@ local function animer(ticket)
         RequestAnimDict(dict)
         RequestModel(modele)
         while generation == ticket and GetGameTimer() < limite do
-            if HasAnimDictLoaded(dict) and HasModelLoaded(modele) then
-                local ped = PlayerPedId()
+            local ped = PlayerPedId()
+            -- La voix est déjà routée. Ne pas superposer le geste à la sortie de roulade.
+            if HasAnimDictLoaded(dict) and HasModelLoaded(modele) and not GetIsTaskActive(ped, COMBAT_ROLL) then
                 if IsEntityDead(ped) or IsPedRagdoll(ped) then break end
                 local pos = GetEntityCoords(ped)
                 objet = CreateObjectNoOffset(modele, pos.x, pos.y, pos.z, false, false, false)
@@ -29,7 +32,7 @@ local function animer(ticket)
                         -0.01, -0.01, 0.02, 0.0, 0.0, 0.0, false, false, false, true, 2, true)
                 end
                 acteur = ped
-                TaskPlayAnim(ped, dict, geste, 5.0, -3.0, -1, 49, 0.0, false, false, false)
+                TaskPlayAnim(ped, dict, geste, 2.5, -2.5, -1, GESTE_RADIO, 1.0, false, false, false)
                 break
             end
             Wait(0)
@@ -105,12 +108,11 @@ local function disponible()
         and not IsPauseMenuActive() and not IsNuiFocused() and not IsEntityDead(PlayerPedId())
 end
 
-local COMBAT_ROLL = 3 -- CTaskCombatRoll
 RegisterCommand('+gf_teamradio', function()
     if appui or not disponible() then return end
-    -- Interrompre la roulade localement avant l'aller-retour serveur.
+    -- Laisser GTA faire la transition vers la marche sans réinitialisation brutale.
     local ped = PlayerPedId()
-    if GetIsTaskActive(ped, COMBAT_ROLL) then ClearPedTasksImmediately(ped) end
+    if GetIsTaskActive(ped, COMBAT_ROLL) then ClearPedTasks(ped) end
     appui = true
     generation = generation + 1
     local ticket = generation
@@ -119,6 +121,8 @@ RegisterCommand('+gf_teamradio', function()
         local debut = GetGameTimer()
         local rappel = debut + 2000
         while ticket == generation and disponible() do
+            -- Alt gauche commande aussi la roue des personnages de GTA.
+            DisableControlAction(0, 19, true)
             local now = GetGameTimer()
             if not autorise and now - debut > 1500 then break end
             if autorise then
