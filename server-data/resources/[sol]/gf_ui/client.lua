@@ -109,6 +109,10 @@ local function afficher(msg)
     TriggerEvent('gf_ui:hudMessage', msg)
 end
 
+AddEventHandler('gf_ui:radio', function(data)
+    SendNUIMessage({ type = 'radio', data = data })
+end)
+
 -- Copie superficielle : chaque appel rend une table neuve, les valeurs peuvent
 -- rester les mêmes références.
 exports('GetHudState', function()

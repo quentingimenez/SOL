@@ -58,6 +58,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_admin:LogAction
   - gf_core:RegisterMode
   - gf_lobby:ForceLaunchQueue
+  - gf_lobby:GetCfxProfile
   - gf_maps:GetActiveMaps
 - Événements émis
   - gf:itemUsed
@@ -75,6 +76,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui:loadout_close
   - gf_ui:loadout_open
   - gf_ui:match_results
+  - gf_ui:radio
   - gf_ui:scoreboard
 - Événements écoutés
   - gf:loadoutChosen

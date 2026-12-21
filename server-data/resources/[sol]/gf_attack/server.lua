@@ -416,6 +416,7 @@ executer = function(effets)
             -- L'équipe est tenue par gf_core : on passe par l'export, qui pose
             -- la table serveur avant d'écrire le state bag.
             core:SetTeam(e.src, e.equipe)
+            TriggerEvent('gf_attack:radioTeam', e.src, e.equipe)
         elseif e.type == 'vivant' then
             if GetPlayerName(e.src) then
                 Player(e.src).state:set('gf_alive', e.vivant and true or false, true)
@@ -512,6 +513,7 @@ executer = function(effets)
             })
             sendMatchResults(e.gagnant, e.participants, e.partis, e.score)
         elseif e.type == 'retourLobby' or e.type == 'nettoyerJoueur' then
+            TriggerEvent('gf_attack:radioTeam', e.src, nil)
             local retour = e.type == 'retourLobby'
             if retour then
                 clearItems(e.src)

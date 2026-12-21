@@ -1010,3 +1010,62 @@ body.sans-killfeed #killfeed { display: none; }
 .sb-foot b {color:#78ffad}
 .sb-foot span {margin-left:auto}
 .rz-board:not(.scrollable) .sb-foot span {display:none}
+
+/* Radio d'équipe : quatre transmissions au plus à mi-hauteur. */
+#team-radio {
+  position: absolute;
+  right: 1.65vw;
+  top: 50%;
+  transform: translateY(-50%);
+  width: clamp(148px, 17vh, 204px);
+  font-size: clamp(14px, 1.54vh, 18px);
+  pointer-events: none;
+  color: white;
+}
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: .52em;
+  margin-top: 3px;
+  padding: .12em .48em .12em .25em;
+  background: rgba(42, 46, 51, .67);
+  border: 1px solid #ffffff20;
+  border-radius: 5px;
+  font: 700 1em/1.2 var(--gf-font-text);
+  text-shadow: 0 1px 3px #000b;
+}
+.radio-avatar {
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  width: 1.28em;
+  height: 1.28em;
+  border-radius: 50%;
+  background: #636a71;
+  box-shadow: 0 0 0 1px #ffffff42;
+}
+.radio-avatar img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.radio-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.radio-self .radio-name { color: #98ffba; }
+.radio-mic {
+  flex: none;
+  margin-left: auto;
+  width: .94em;
+  height: 1em;
+  background: currentColor;
+  mask: url('mic.svg') center / contain no-repeat;
+  animation: radio-pulse .65s ease-in-out infinite alternate;
+}
+@keyframes radio-pulse { from { opacity: .58; } to { opacity: 1; color: #85ffb5; } }
+.radio-more {
+  margin: 4px 0 0 auto;
+  width: fit-content;
+  border-radius: 4px;
+  background: #272c31ad;
+  padding: .25em .6em;
+  font: 700 .73em/1.4 var(--gf-font-label);
+}
+.radio-more:empty { display: none; }
+body:has(#loadout:not(.hidden), #match-results:not(.hidden)) #team-radio { visibility: hidden; }

@@ -94,7 +94,7 @@ function page() {
   const body = sb.querySelector('tbody');
   const head = sb.querySelector('thead');
   return {
-    stats, sb, body, head,
+    stats, sb, body, head, radio: document.querySelector('#team-radio'),
     send: (type, extra) => receive({ data: { type, ...extra } }),
     board: data => receive({ data: { type: 'scoreboard', data } }),
     visible: on => receive({ data: { type: 'scoreboard_visible', visible: on } }),
@@ -307,4 +307,19 @@ test('Redzone podium preserves personal rank and switches back to generic boards
   p.board(redzone(2));
   assert.equal(podium.children.length, 0);
   assert.equal(p.cells().length, 2);
+});
+
+test('radio prioritizes the local speaker, limits rows and hides on release', () => {
+  const p = page();
+  const speakers = Array.from({ length: 8 }, (_, id) => ({ id, name: 'Joueur' + id }));
+  p.send('radio', { data: { speakers, self: 7 } });
+  const list = p.radio.querySelector('.radio-names');
+  assert.equal(list.children.length, 4);
+  assert.match(list.firstChild.textContent, /Joueur7/);
+  assert.equal(p.radio.querySelector('.radio-more').textContent, '+ 4 autres');
+  p.send('radio', { data: { speakers: speakers.slice(0, 5), self: 7 } });
+  assert.equal(p.radio.querySelector('.radio-more').textContent, '+ 1 autre');
+  p.send('radio', { data: { speakers: [] } });
+  assert.ok(p.radio.classList.contains('hidden'));
+  assert.equal(list.children.length, 0);
 });

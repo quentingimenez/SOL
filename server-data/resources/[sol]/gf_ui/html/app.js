@@ -520,6 +520,7 @@ function renderWeapons(list) {
 window.addEventListener('message', (event) => {
     const msg = event.data || {};
     switch (msg.type) {
+        case 'radio': renderRadio(msg.data); break;
         case 'hud': renderHud(msg.data); break;
         case 'vitals': renderVitals(msg.data); break;
         case 'items': renderItems(msg.data); break;

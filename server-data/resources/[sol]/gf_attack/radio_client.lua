@@ -1,0 +1,142 @@
+-- Cible temporaire Mumble, sans changer le canal du vocal de proximité.
+local CIBLE = 17
+local canal, membres, volumes = nil, {}, {}
+local appui, autorise, generation = false, false, 0
+local objet, acteur
+local dict, geste = 'cellphone@str', 'cellphone_call_listen_a'
+local modele = joaat('prop_cs_hand_radio')
+
+local function enlever()
+    if objet and DoesEntityExist(objet) then DeleteEntity(objet) end
+    if acteur and DoesEntityExist(acteur) then StopAnimTask(acteur, dict, geste, 3.0) end
+    objet, acteur = nil, nil
+end
+
+local function animer(ticket)
+    CreateThread(function()
+        local limite = GetGameTimer() + 2500
+        RequestAnimDict(dict)
+        RequestModel(modele)
+        while generation == ticket and GetGameTimer() < limite do
+            if HasAnimDictLoaded(dict) and HasModelLoaded(modele) then
+                local ped = PlayerPedId()
+                if IsEntityDead(ped) or IsPedRagdoll(ped) then break end
+                local pos = GetEntityCoords(ped)
+                objet = CreateObjectNoOffset(modele, pos.x, pos.y, pos.z, false, false, false)
+                if objet ~= 0 then
+                    SetEntityCollision(objet, false, false)
+                    AttachEntityToEntity(objet, ped, GetPedBoneIndex(ped, 28422),
+                        -0.01, -0.01, 0.02, 0.0, 0.0, 0.0, false, false, false, true, 2, true)
+                end
+                acteur = ped
+                TaskPlayAnim(ped, dict, geste, 5.0, -3.0, -1, 49, 0.0, false, false, false)
+                break
+            end
+            Wait(0)
+        end
+        SetModelAsNoLongerNeeded(modele)
+        RemoveAnimDict(dict)
+    end)
+end
+
+local function arreter()
+    if not appui then return end
+    generation = generation + 1
+    appui = false
+    if autorise then
+        MumbleSetVoiceTarget(0)
+        MumbleClearVoiceTarget(CIBLE)
+        autorise = false
+    end
+    enlever()
+    TriggerServerEvent('gf_attack:radio', false)
+end
+
+local function ecouter(voix)
+    local actifs = {}
+    local moi = GetPlayerServerId(PlayerId())
+    for _, v in ipairs(voix) do
+        if v.id ~= moi then
+            actifs[v.id] = true
+            MumbleSetVolumeOverrideByServerId(v.id, 0.85)
+        end
+    end
+    for id in pairs(volumes) do
+        if not actifs[id] then MumbleSetVolumeOverrideByServerId(id, -1.0) end
+    end
+    volumes = actifs
+    TriggerEvent('gf_ui:radio', { speakers = voix, self = moi, team = canal })
+end
+
+local function quitter()
+    arreter()
+    canal, membres = nil, {}
+    ecouter({})
+end
+
+RegisterNetEvent('gf_attack:radioState', function(equipe, ids, voix)
+    if not Config.Teams[equipe] then quitter() return end
+    if equipe ~= canal then quitter() end
+    canal, membres = equipe, ids
+    local moi, emis = GetPlayerServerId(PlayerId()), false
+    for _, v in ipairs(voix) do
+        if v.id == moi then emis = true end
+    end
+    ecouter(voix)
+    if not appui then return end
+    if not emis then
+        if autorise then arreter() end
+        return
+    end
+    -- Conserver uniquement les coéquipiers, même hors de la portée OneSync.
+    MumbleClearVoiceTargetPlayers(CIBLE)
+    for _, id in ipairs(membres) do
+        if id ~= moi then MumbleAddVoiceTargetPlayerByServerId(CIBLE, id) end
+    end
+    if not autorise then
+        MumbleSetVoiceTarget(CIBLE)
+        autorise = true
+        animer(generation)
+    end
+end)
+
+local function disponible()
+    return canal and LocalPlayer.state.gf_mode == 'attack' and MumbleIsConnected()
+        and not IsPauseMenuActive() and not IsNuiFocused() and not IsEntityDead(PlayerPedId())
+end
+
+RegisterCommand('+gf_teamradio', function()
+    if appui or not disponible() then return end
+    appui = true
+    generation = generation + 1
+    local ticket = generation
+    TriggerServerEvent('gf_attack:radio', true)
+    CreateThread(function()
+        local debut = GetGameTimer()
+        local rappel = debut + 2000
+        while ticket == generation and disponible() do
+            local now = GetGameTimer()
+            if not autorise and now - debut > 1500 then break end
+            if autorise then
+                for groupe = 0, 2 do SetControlNormal(groupe, 249, 1.0) end
+                if now >= rappel then
+                    TriggerServerEvent('gf_attack:radio', true)
+                    rappel = now + 2000
+                end
+                if acteur and (acteur ~= PlayerPedId() or IsPedRagdoll(acteur)) then enlever() end
+            end
+            Wait(0)
+        end
+        if ticket == generation then arreter() end
+    end)
+end, false)
+RegisterCommand('-gf_teamradio', arreter, false)
+RegisterKeyMapping('+gf_teamradio', 'SOL PVP : radio d’équipe (maintenir)', 'keyboard', 'LMENU')
+
+RegisterNetEvent('gf_attack:clear', quitter)
+RegisterNetEvent('gf_core:modeChanged', function(mode)
+    if mode ~= 'attack' then quitter() end
+end)
+AddEventHandler('onClientResourceStop', function(res)
+    if res == GetCurrentResourceName() or res == 'gf_core' then quitter() end
+end)
