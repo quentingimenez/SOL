@@ -266,6 +266,17 @@ sb:emit('gf_screen:ack', { session = 16, revision = 1, seq = 0 })
 sb:advance(2200)
 T.equal(#sb.nuiMessages, 2, 'arrêt en double sans effet')
 
+local ecran = client()
+local commandes = {}
+ecran.env.ExecuteCommand = function(cmd) commandes[#commandes+1] = cmd end
+T.equal(ecran.provided.FermerVue(), false, 'sans vue laisser Échap au menu')
+ecran:emit('gf_screen:viewStart', { session = 8, name = 'Test', preset = 'haute' })
+T.equal(ecran.provided.FermerVue(), true, 'la vue consomme Échap')
+T.equal(ecran.nuiMessages[2].type, 'viewStop', 'fermeture locale immédiate')
+T.equal(ecran.provided.FermerVue(), false, 'pas de double fermeture')
+T.deepEqual(commandes, {'screen'}, 'arrêt de la capture demandé une seule fois')
+ecran:emit('gf_screen:viewStop', 8)
+T.equal(#ecran.nuiMessages, 2, 'confirmation tardive ignorée')
 local vue = client()
 for _, invalide in ipairs({
     false, { session = 0, preset = 'haute', name = 'Cible' }, { session = 9, preset = 'nulle', name = 'Cible' },

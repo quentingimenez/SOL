@@ -279,10 +279,21 @@ RegisterNetEvent('gf_screen:viewStart', function(d)
     SendNUIMessage(vue.init)
 end)
 
-RegisterNetEvent('gf_screen:viewStop', function(session)
-    if not vue or vue.init.session ~= session then return end
+local function fermerVue()
+    if not vue then return false end
     vue = nil
     SendNUIMessage({ type = 'viewStop' })
+    return true
+end
+
+exports('FermerVue', function()
+    if not fermerVue() then return false end
+    ExecuteCommand('screen')
+    return true
+end)
+
+RegisterNetEvent('gf_screen:viewStop', function(session)
+    if vue and vue.init.session == session then fermerVue() end
 end)
 
 RegisterNetEvent('gf_screen:frame', function(d)
@@ -305,8 +316,5 @@ AddEventHandler('onResourceStop', function(resourceName)
         arreterCapture()
         SendNUIMessage({ type = 'captureStop' })
     end
-    if vue then
-        vue = nil
-        SendNUIMessage({ type = 'viewStop' })
-    end
+    fermerVue()
 end)

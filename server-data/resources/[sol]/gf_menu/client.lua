@@ -204,6 +204,13 @@ end
 
 -- -------------------------------------------------------------- Boucle d'entrée
 
+local function fermerEcranStaff()
+    local ok, ferme = pcall(function()
+        return GetResourceState('gf_screen') == 'started' and exports.gf_screen:FermerVue()
+    end)
+    return ok and ferme == true
+end
+
 CreateThread(function()
     while true do
         -- Le menu pause natif se bloque à chaque frame : c'est le seul
@@ -222,6 +229,7 @@ CreateThread(function()
         if not carteNative and not menuOuvert and not lobbyUiOpen then
             DisableControlAction(0, Config.ToggleControl, true)
             if IsDisabledControlJustPressed(0, Config.ToggleControl)
+                and not fermerEcranStaff()
                 and GetGameTimer() - derniereFermeture >= Config.ReopenDelayMs then
                 ouvrirMenu()
             end

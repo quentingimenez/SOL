@@ -474,7 +474,7 @@ test('le bandeau compte les images présentées, se vide à la fermeture et suit
   p.message('viewStart', { session: 11, name: 'Camille', preset: 'moyenne' });
   assert.equal(vue.hidden, false);
   assert.equal(p.nodes['viewer-title'].textContent, 'ÉCRAN DE Camille');
-  assert.match(p.nodes['viewer-hint'].textContent, /F10/);
+  assert.match(p.nodes['viewer-hint'].textContent, /ÉCHAP/);
   const ligne = p.nodes['info-stream'];
   assert.match(ligne.textContent, /Flux : 0\.0 i\/s .*— × — .*Préréglage : moyenne .*Poids : — Ko .*Débit : 0\.0 Ko\/s .*Écart : —/);
   const meta = { hp: 82, armour: 41, weapon: 'Carabine', ammo: 84, clip: 10, vehicle: true, speed: 73.8,

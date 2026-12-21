@@ -1,6 +1,8 @@
 {
   "ressource": "gf_screen",
-  "exports": [],
+  "exports": [
+    "FermerVue"
+  ],
   "consomme": [
     "gf_admin:LogAction",
     "gf_core:GetWeaponThumbList"

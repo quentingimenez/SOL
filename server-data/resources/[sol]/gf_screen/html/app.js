@@ -159,7 +159,7 @@
     if (lecteur) lecteur.fermer();
     lecteur = GFScreenLecteur.creer(viewerImage, data.session, onDisplay);
     if (viewerTitle) viewerTitle.textContent = 'ÉCRAN DE ' + (typeof data.name === 'string' ? data.name : DASH);
-    if (viewerHint) viewerHint.textContent = "screen (F8) ou F10 > Arrêter l'écran";
+    if (viewerHint) viewerHint.textContent = "ÉCHAP · Fermer la vue";
     resetStats();
     streamPreset = typeof data.preset === 'string' ? truncate(data.preset, 32) : '';
     lastMeta = null;
