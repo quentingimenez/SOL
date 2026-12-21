@@ -11,7 +11,13 @@ action. Le détail du contrat réseau est dans
 
 ## Ouverture
 
-Le panneau s'ouvre de deux façons :
+Depuis l’accueil, **F10** propose la prise de service aux helpers et aux
+grades supérieurs. Refuser laisse le joueur à l’accueil. Accepter hors file
+le place dans l’instance staff. Sur la terrasse, **F10** ouvre le panneau.
+**Sortir de service** demande confirmation et ramène le staff et ses invités
+à l’accueil. Voir [le fonctionnement de la terrasse](zone-staff.md).
+
+Les deux entrées passent par la même vérification serveur :
 
 - par la touche **F10** ;
 - par le menu Échap (voir [le menu pause](menu-pause.md)), groupe **ADMIN** >
@@ -49,7 +55,7 @@ et **ping**. Les actions disponibles sur un joueur sont :
   « aucune raison » par défaut ; impossible de s'expulser soi-même ;
 - **téléporter l'admin près du joueur** (`goto <id>`) ou **amener le joueur près
   de l'admin** (`bring <id>`) : +1,5 m sur l'axe x. Ces deux commandes sont
-  **en jeu seulement**, exigent d'être dans le **même mode** (routing bucket)
+  **en jeu seulement**. Hors convocation depuis l’accueil par un staff en service, elles exigent le **même monde** (routing bucket)
   que la cible — sinon le serveur répond « … est dans un autre mode : utilise
   d'abord setmode. » — et refusent de cibler l'admin lui-même. Dans le cas de
   `bring`, la cible est notifiée ;

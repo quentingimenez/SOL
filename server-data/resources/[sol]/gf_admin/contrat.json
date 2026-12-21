@@ -7,6 +7,7 @@
     "gf_db:Pret",
     "gf_inventory:GiveVehicleToLocker",
     "gf_inventory:GiveWeaponToLocker",
+    "gf_lobby:EnRecherche",
     "gf_stats:OffrirTrefles",
     "gf_thumbs:Get",
     "gf_ui:PopLayer",
@@ -21,6 +22,7 @@
     "gf_ui:notify"
   ],
   "ecoute": [
+    "gf:modeLeft",
     "gf_core:modeChanged",
     "gf_core:spawned",
     "gf_testbridge:fermer"
@@ -32,6 +34,7 @@
   "dependances": {
     "dures": [
       "gf_core",
+      "gf_lobby",
       "gf_ui",
       "oxmysql"
     ],
@@ -46,6 +49,7 @@
   "dette": [
     "cycle:gf_core",
     "cycle:gf_inventory",
+    "cycle:gf_lobby",
     "cycle:gf_stats",
     "cycle:gf_thumbs",
     "cycle:gf_vehicles"

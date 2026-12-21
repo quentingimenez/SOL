@@ -97,3 +97,4 @@ mots.
 | [0022](0022-espace-coder.md) | espace Coder construit depuis l'image de vérification, sans modèle propre ni Docker ; T0 à T3 dans l'espace | accepté |
 | [0023](0023-debit-reseau.md) | plafonner les rafales réseau par joueur sans expulsion automatique | accepté |
 | [0024](0024-ecran-admin-direct.md) | encoder le direct admin en VP8 et borner les transferts simultanés avec la killcam | proposé |
+| [0025](0025-zone-staff.md) | réserver le panneau à la prise de service dans une instance dédiée | accepté |

@@ -33,11 +33,9 @@
   }
 
   function modeLabel(value) {
+    var labels = { service: 'En service', staff: 'Invité', lobby: 'Lobby', attack: 'Attaque', redzone: 'Redzone' };
     var mode = safeString(value).toLowerCase();
-    if (mode === 'lobby') { return 'Lobby'; }
-    if (mode === 'attack') { return 'Attaque'; }
-    if (mode === 'redzone') { return 'Redzone'; }
-    return '\u2014';
+    return Object.prototype.hasOwnProperty.call(labels, mode) ? labels[mode] : '—';
   }
 
   function teamLabel(value) {
@@ -250,6 +248,7 @@
   }
 
   function closePanel() {
+    refs.service.fermer();
     if (!refs.confirmOverlay.classList.contains('hidden')) { hideConfirm(); }
     refs.app.classList.add('hidden');
   }
@@ -542,11 +541,7 @@
     }
     for (i = 0; i < panels.length; i += 1) {
       var activePanel = panels[i].id === 'panel-' + name;
-      if (activePanel) {
-        panels[i].classList.remove('hidden');
-      } else {
-        panels[i].classList.add('hidden');
-      }
+      panels[i].classList.toggle('hidden', !activePanel);
     }
   }
 
@@ -560,7 +555,9 @@
       }
     }
     if (!payload || typeof payload !== 'object') { return; }
-    if (payload.type === 'open') {
+    if (payload.type === 'proposerService') {
+      refs.service.proposer(true);
+    } else if (payload.type === 'open') {
       openPanel();
     } else if (payload.type === 'close') {
       closePanel();
@@ -572,7 +569,8 @@
   function onKeyDown(event) {
     if (!event) { return; }
     var key = event.key || (event.keyCode === 27 ? 'Escape' : '');
-    if (key === 'Escape' || key === 'Esc') {
+    if (key === 'Escape' || key === 'Esc' || key === 'F10') {
+      if (refs.service.annuler(event)) return;
       if (!refs.confirmOverlay.classList.contains('hidden')) {
         event.preventDefault();
         cancelConfirm();
@@ -762,6 +760,7 @@
       if (event.target === refs.confirmOverlay) { cancelConfirm(); }
     });
 
+    refs.service = window.GfService(byId, post, closePanel);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('message', onMessage);
   }

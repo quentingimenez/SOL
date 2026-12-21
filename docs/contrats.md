@@ -10,6 +10,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_db:Pret
   - gf_inventory:GiveVehicleToLocker
   - gf_inventory:GiveWeaponToLocker
+  - gf_lobby:EnRecherche
   - gf_stats:OffrirTrefles
   - gf_thumbs:Get
   - gf_ui:PopLayer
@@ -22,6 +23,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui:announce
   - gf_ui:notify
 - Événements écoutés
+  - gf:modeLeft
   - gf_core:modeChanged
   - gf_core:spawned
   - gf_testbridge:fermer
@@ -31,6 +33,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - Aucun.
 - Dépendances dures
   - gf_core
+  - gf_lobby
   - gf_ui
   - oxmysql
 - Dépendances optionnelles
@@ -42,6 +45,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Dette
   - cycle:gf_core
   - cycle:gf_inventory
+  - cycle:gf_lobby
   - cycle:gf_stats
   - cycle:gf_thumbs
   - cycle:gf_vehicles
@@ -389,6 +393,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 ## gf_lobby
 
 - Exports fournis
+  - EnRecherche
   - ForceLaunchQueue
   - GetCfxProfile
   - GetLobbyAppearance
@@ -411,6 +416,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui:GetPrefs
   - gf_ui:SetPref
 - Événements émis
+  - gf_admin:open
   - gf_inventory:customVehicle
   - gf_inventory:equip
   - gf_inventory:equipVehicle
@@ -457,6 +463,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_thumbs
   - gf_ui
 - Dette
+  - cycle:gf_admin
   - cycle:gf_attack
 
 ## gf_maps
@@ -791,7 +798,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 | gf:matchStarted | gf_attack, gf_redzone | gf_journal |
 | gf:modeJoined | gf_core | gf_attack, gf_audit, gf_inventory, gf_journal, gf_lobby, gf_redzone |
 | gf:modeKill | gf_attack, gf_redzone | gf_journal, gf_pass, gf_stats |
-| gf:modeLeft | gf_core | gf_attack, gf_audit, gf_inventory, gf_journal, gf_lobby, gf_redzone |
+| gf:modeLeft | gf_core | gf_admin, gf_attack, gf_audit, gf_inventory, gf_journal, gf_lobby, gf_redzone |
 | gf:phase | gf_attack, gf_redzone | gf_journal |
 | gf:playerKilled | gf_core | gf_attack, gf_audit, gf_journal, gf_killcam, gf_redzone |
 | gf:roundEnded | gf_attack | gf_journal |

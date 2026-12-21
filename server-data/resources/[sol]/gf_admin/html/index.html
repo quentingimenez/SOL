@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>gf_admin — Administration</title>
   <link rel="stylesheet" href="style.css">
+  <script src="service.js" defer></script>
   <script src="app.js" defer></script>
   <script src="don.js" defer></script>
   <script src="trefles.js" defer></script>
@@ -145,7 +146,7 @@
                     </span>
                     <button id="btn-kick" class="btn btn-danger" type="button">KICK</button>
                   </div>
-                  <p class="action-desc">Téléportation possible seulement si les deux joueurs sont dans le même mode.</p>
+                  <p class="action-desc">Ramener convoque un joueur depuis l’accueil hors file. Pour le renvoyer, choisis Lobby.</p>
                   <p class="action-desc">La caméra suit le joueur ; il n'est pas prévenu.</p>
                   <p class="action-desc">Affiche l'écran du joueur en direct ; la cible n'est pas prévenue et la capture consomme sa bande passante.</p>
                 </div>
@@ -352,9 +353,23 @@
           </div>
         </section>
       </main>
+      <footer class="staff-footer">
+        <span>● &nbsp; EN SERVICE</span>
+        <button id="quitter-service" class="btn btn-danger" type="button">SORTIR DE SERVICE</button>
+      </footer>
     </section>
   </div>
 
+  <div id="staff-overlay" class="modal-overlay hidden">
+    <section class="staff-dialog" role="dialog" aria-modal="true" aria-labelledby="staff-question">
+      <strong>✦ &nbsp; SOL PVP &nbsp; / &nbsp; STAFF</strong>
+      <h2 id="staff-question"></h2>
+      <div class="modal-actions">
+        <button class="btn" id="staff-non" type="button">NON</button>
+        <button class="btn" id="staff-oui" type="button">OUI</button>
+      </div>
+    </section>
+  </div>
   <div id="confirm-overlay" class="modal-overlay hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
       <h2 id="confirm-title" class="modal-title">CONFIRMATION</h2>

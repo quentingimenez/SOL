@@ -429,3 +429,12 @@ par `gf_thumbs` et dans le code public de FiveM (`citizenfx/fivem`, commit
 - **Le réglage 600 n'est pas encore mesuré en jeu.** Son effet vient du code de
   FXServer et d'un modèle pur testé (`tests/lua/killcam_debit_test.lua`). Un essai
   à deux joueurs reste à faire : voir [`killcam.md`](killcam.md), « Débit d'envoi ».
+
+## Remplacer la terrasse pendant une connexion
+
+Lors des essais locaux, le remontage de la ressource a laissé l’ancienne
+terrasse visible sur un client connecté. Pour un remplacement à chaud,
+versionner ensemble le nom du drawable, sa texture, son archétype et les
+références Lua. Après une modification du manifeste, lancer `refresh`, puis
+`restart gf_admin` et `ensure gf_screen`. Contrôler le nom chargé dans le
+journal client et vérifier le rendu en entrant de nouveau sur la terrasse.

@@ -28,7 +28,7 @@ local function panneau()
         resource = 'gf_admin',
         exports = { gf_ui = { PushLayer = rien, PopLayer = rien } },
         globals = {
-            SetNuiFocusKeepInput = rien, RegisterCommand = rien, RegisterKeyMapping = rien,
+            TerrassePrete = true, SetNuiFocusKeepInput = rien, RegisterCommand = rien, RegisterKeyMapping = rien,
             GetResourceState = function() return 'stopped' end,
         },
     })

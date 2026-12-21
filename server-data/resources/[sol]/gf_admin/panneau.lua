@@ -143,6 +143,7 @@ RegisterNetEvent('gf_admin:panelRole', function(cible, role)
     local nom = GetPlayerName(id) or tostring(id)
     local ok, message = core:DefinirRole(src, id, role)
     if ok then
+        if role == 'aucun' then TriggerEvent('gf_admin:roleRetire', id) end
         GfAudit.enregistrer(src, 'role', id, ('%s role=%s'):format(nom, role))
         if GetPlayerName(id) then
             core:Notify(id, ('Ton rôle d’administration a changé : %s.'):format(role))

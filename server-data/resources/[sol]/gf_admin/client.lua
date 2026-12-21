@@ -6,6 +6,7 @@
 -- =============================================================================
 
 local ouvert = false
+local spectateEnCours = false
 
 -- FiveM transmet le callback NUI comme référence de fonction : une table avec
 -- un métaméthode __call, pas une fonction Lua. Tester seulement type(cb)
@@ -25,13 +26,13 @@ end
 
 -- ------------------------------------------------------------------- Ouverture
 
-local function ouvrir()
+local function ouvrir(message)
     if ouvert then return end
     ouvert = true
     exports.gf_ui:PushLayer(GetCurrentResourceName())
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(false)
-    SendNUIMessage({ type = 'open' })
+    SendNUIMessage({ type = message or 'open' })
 end
 
 local function fermer()
@@ -43,6 +44,18 @@ local function fermer()
     -- En dernier : le lobby reprend le focus après nous.
     exports.gf_ui:PopLayer(GetCurrentResourceName())
 end
+
+RegisterNetEvent('gf_admin:proposerService', function()
+    ouvrir('proposerService')
+end)
+
+RegisterNUICallback('service', function(data, cb)
+    if ouvert and type(data) == 'table' and type(data.entrer) == 'boolean' then
+        fermer()
+        TriggerServerEvent('gf_admin:service', data.entrer)
+    end
+    repondre(cb, { ok = true })
+end)
 
 -- Passerelle de test NUI : fermeture demandée par la console serveur.
 RegisterNetEvent('gf_testbridge:fermer', function(page)
@@ -59,7 +72,9 @@ end)
 -- ------------------------------------------------------------------- Commande
 
 RegisterCommand('admin', function()
-    if ouvert then
+    if spectateEnCours then
+        ExecuteCommand('spectate')
+    elseif ouvert then
         fermer()
     else
         TriggerServerEvent('gf_admin:requestData')
@@ -113,6 +128,7 @@ end)
 
 RegisterNetEvent('gf_admin:data', function(data)
     if type(data) ~= 'table' then return end
+    if not TerrassePrete then return end
     if not ouvert then ouvrir() end
 
     local players = type(data.players) == 'table' and data.players or {}
@@ -242,7 +258,7 @@ end)
 -- spectateEnCours couvre aussi l'attente de 5 s : un arrêt pendant celle-ci
 -- doit restaurer le ped, sinon il resterait invisible et gelé.
 local spectateActif = false
-local spectateEnCours = false
+-- spectateEnCours est déclaré avec l’état du panneau pour le raccourci F10.
 local session = 0
 local spectateCible = nil -- id serveur de la cible
 local spectateNom = ''
@@ -338,7 +354,7 @@ local function threadSpectate(maSession)
             SetTextOutline()
             BeginTextCommandDisplayText('STRING')
             AddTextComponentSubstringPlayerName(
-                ('VUE DE %s — spectate (F8) ou F10 > Arrêter la vue'):format(spectateNom))
+                ('VUE DE %s — spectate (F8) ou F10 pour arrêter'):format(spectateNom))
             EndTextCommandDisplayText(0.5, 0.95)
 
             local maintenant = GetGameTimer()

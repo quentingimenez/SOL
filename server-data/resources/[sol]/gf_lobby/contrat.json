@@ -1,6 +1,7 @@
 {
   "ressource": "gf_lobby",
   "exports": [
+    "EnRecherche",
     "ForceLaunchQueue",
     "GetCfxProfile",
     "GetLobbyAppearance",
@@ -25,6 +26,7 @@
     "gf_ui:SetPref"
   ],
   "emet": [
+    "gf_admin:open",
     "gf_inventory:customVehicle",
     "gf_inventory:equip",
     "gf_inventory:equipVehicle",
@@ -79,6 +81,7 @@
     ]
   },
   "dette": [
+    "cycle:gf_admin",
     "cycle:gf_attack"
   ]
 }

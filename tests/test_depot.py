@@ -543,6 +543,7 @@ class GardeReseau(unittest.TestCase):
 
     # Entités créées par un script client, et pourquoi le garde les laisse passer.
     CREATIONS_CLIENT: ClassVar[dict[tuple[str, str], str]] = {
+        ("gf_admin/terrasse.lua", "CreateObjectNoOffset"): "terrasse et végétation locales hors réseau",
         ("gf_attack/radio_client.lua", "CreateObjectNoOffset"): "radio locale, isNetwork vérifié ci-dessous",
         ("gf_core/client.lua", "CreateVehicle"): "réseau, modèle du catalogue gf_vehicles",
         ("gf_menu/client.lua", "ClonePed"): "réseau (angle passé en isNetwork), modèle freemode",
@@ -622,6 +623,10 @@ class GardeReseau(unittest.TestCase):
         self.assertGreater(len(scripts), 20, "scripts client introuvables")
         for script in scripts:
             texte = self.sans_commentaires(script)
+            if script.parent.name == "gf_admin" and script.name == "terrasse.lua":
+                objet_local = "CreateObjectNoOffset(hash, x, y, z, false, false, false)"
+                self.assertEqual(texte.count(objet_local), 1)
+                texte = texte.replace(objet_local, "0", 1)
             if script.parent.name == "gf_attack" and script.name == "radio_client.lua":
                 # Seul le talkie local échappe à entityCreating. Un autre appel ou
                 # un argument réseau variable doit toujours faire échouer le test.
