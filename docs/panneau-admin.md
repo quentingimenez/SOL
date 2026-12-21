@@ -126,6 +126,10 @@ réel du joueur, utilisez la commande `screen` décrite ci-dessous.
 
 ### Écran en direct
 
+**Échap** ferme la vue et arrête le partage de l’écran du joueur. Un deuxième
+appui ouvre le menu de pause. La fermeture est immédiate, même si le serveur
+n’a pas encore confirmé l’arrêt du flux.
+
 La commande `screen <id> [basse|moyenne|haute|ultra]` permet à un administrateur
 de voir l'écran du joueur désigné, avec le préréglage de qualité choisi. Taper
 `screen` seule arrête l'écran en cours. Elle est réservée aux administrateurs

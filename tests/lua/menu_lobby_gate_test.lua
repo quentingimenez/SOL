@@ -12,17 +12,23 @@ package.path = (os.getenv('GF_ROOT') or '.') .. '/tests/lua/lib/?.lua;' .. packa
 local T = require('assert')
 local F = require('fivem')
 
-local pausePressed = false
+local pausePressed, enVue = false, false
 
 local sb = F.sandbox({
     resource = 'gf_menu',
     exports = {
+        gf_screen = { FermerVue = function()
+            local active = enVue
+            enVue = false
+            return active
+        end },
         gf_ui = {
             PushLayer = function() return true end,
             PopLayer = function() return true end,
         },
     },
     globals = {
+        GetResourceState = function(nom) return nom == 'gf_screen' and 'started' or 'missing' end,
         DisableFrontendThisFrame = function() end,
         DisableControlAction = function() end,
         SetNuiFocusKeepInput = function() end,
@@ -74,6 +80,11 @@ T.equal(hasOpenMessage(), false, 'aucun message open')
 T.equal(serverEventCount(), 0, 'aucune demande d état')
 
 sb:emit('gf_core:modeChanged', 'redzone')
+enVue = true
+pressEchap()
+T.equal(enVue, false, 'premier appui : ferme la vue')
+T.equal(#sb.focusCalls, 0, 'aucun focus du menu pendant la fermeture')
+T.equal(hasOpenMessage(), false, 'le menu reste fermé')
 pressEchap()
 T.equal(#sb.focusCalls, 1, 'un SetNuiFocus')
 T.equal(sb.focusCalls[1] and sb.focusCalls[1][1], true, 'SetNuiFocus(true')

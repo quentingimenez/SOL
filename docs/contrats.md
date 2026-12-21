@@ -500,6 +500,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:Peut
   - gf_lobby:GetCfxProfile
   - gf_redzone:CasierAutorise
+  - gf_screen:FermerVue
   - gf_stats:GetPlayerStats
   - gf_thumbs:Get
   - gf_ui:PopLayer
@@ -529,6 +530,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Dépendances optionnelles
   - gf_lobby
   - gf_redzone
+  - gf_screen
   - gf_stats
   - gf_thumbs
 - Dette
@@ -614,7 +616,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 ## gf_screen
 
 - Exports fournis
-  - Aucun.
+  - FermerVue
 - Exports consommés
   - gf_admin:LogAction
   - gf_core:GetWeaponThumbList
