@@ -87,9 +87,6 @@ AddEventHandler('gf_admin:open', function()
     TriggerServerEvent('gf_admin:requestData')
 end)
 
--- Refus serveur : la page reste fermée, le serveur a déjà prévenu le joueur.
-RegisterNetEvent('gf_admin:denied', function() end)
-
 -- Trèfles offerts depuis le panneau (html/trefles.js) : un joueur ou 'tous'.
 RegisterNUICallback('trefles', function(data, cb)
     if type(data) == 'table' and ouvert then

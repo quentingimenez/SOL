@@ -231,7 +231,7 @@ est expulsé tout de suite. Un joueur absent se banit par son nom exact.
 - La réponse `gf_admin:data` contient la liste des joueurs (id, nom, mode,
   équipe, ping) et le catalogue d'armes. **Aucune donnée d'identification** —
   licence, IP, Steam, Discord — n'est affichée ni transmise.
-- Un refus notifie le joueur puis émet `gf_admin:denied`.
+- Sans rôle staff, F10 reste silencieux et le serveur ne transmet aucune donnée.
 - L'événement d'ouverture `gf_admin:open` est un événement **client local** : il
   ne traverse pas le réseau et ne modifie aucun droit.
 
@@ -289,9 +289,9 @@ l'écran exact du joueur.
    directement avec **F10**.
 2. Comme non-admin, vérifier que l'entrée **ADMIN** n'apparaît pas et qu'un faux
    `isAdmin` côté client n'ouvre rien.
-3. Vérifier dans les logs du serveur les refus côté serveur (`gf_admin:denied`,
-   notification au joueur) et confirmer qu'une commande lancée depuis le panneau
-   est bien revérifiée par la source admin.
+3. Vérifier que F10 reste sans effet pour un joueur sans rôle et propose
+   la prise de service au staff à l’accueil. Vérifier que le serveur contrôle
+   encore le rôle à la confirmation et les droits de chaque commande.
 4. Contrôler la surface réseau avec `python -m unittest discover -s tests -v`
    (contrat d'événements) et le dépôt avec `bash scripts/verifier-docker.sh`.
 5. Les commandes de test existantes sont décrites dans

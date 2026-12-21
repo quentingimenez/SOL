@@ -19,11 +19,16 @@ function GetCurrentResourceName() return 'gf_admin' end
 function TriggerEvent() end
 dofile('server-data/resources/[sol]/gf_admin/service.lua')
 for id=1,3 do
-    source=id
+    source=tostring(id)
     events['gf_admin:service'](true)
 end
 assert(modes[1]=='staff' and modes[2]=='lobby' and modes[3]=='attack')
 assert(Service.actif(1) and not Service.actif(2))
+-- Une confirmation directe sans rôle reste sans effet.
+source = 2
+demandesTest = 6500
+events['gf_admin:service'](true)
+assert(modes[2]=='lobby' and not Service.actif(2))
 assert(Service.convoquer(1,2))
 assert(modes[2]=='staff' and not Service.actif(2))
 source=1
