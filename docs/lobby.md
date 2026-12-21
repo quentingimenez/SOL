@@ -832,7 +832,10 @@ date d'inscription et titre.
   (`gf_lobby:GetCfxProfile`, lu par `gf_menu`). La fiche affiche le pseudo et les statistiques publiques.
 - Seules les photos du forum Cfx.re, de Steam (`avatars.*steamstatic.com`) et
   de Discord (`cdn.discordapp.com`) sont affichées ; une photo qui ne charge
-  pas, ou aucun profil trouvé, laissent l'initiale.
+  pas ou un profil absent affichent le logo SOL dans le lobby.
+- Le serveur réutilise la photo globale du compte validé par le contrôle Discord
+  pendant cinq minutes. Il vérifie la session à chaque réponse différée. Un
+  échec temporaire de Discord déclenche un deuxième essai pour ce joueur.
 
 ### Fond de scène
 

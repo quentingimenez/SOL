@@ -245,7 +245,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 ## gf_discord
 
 - Exports fournis
-  - Aucun.
+  - ProfilMembre
 - Exports consommés
   - Aucun.
 - Événements émis
@@ -411,6 +411,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:Peut
   - gf_core:SetMode
   - gf_db:Pret
+  - gf_discord:ProfilMembre
   - gf_stats:GetPlayerStats
   - gf_thumbs:Get
   - gf_ui:GetPrefs
@@ -458,6 +459,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_admin
   - gf_attack
   - gf_db
+  - gf_discord
   - gf_menu
   - gf_stats
   - gf_thumbs

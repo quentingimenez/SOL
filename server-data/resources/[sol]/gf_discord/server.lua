@@ -19,6 +19,13 @@ local DELAI_MS = 8000      -- pas de réponse de Discord : accès laissé ouvert
 local CACHE_S = 300        -- un membre accepté n'est pas redemandé pendant 5 min
 local membres = {}         -- [idDiscord] = os.time() de la dernière réponse 200
 
+-- Réutiliser uniquement les champs publics du compte validé à la connexion.
+local profils = {}
+exports('ProfilMembre', function(id)
+    local entree = profils[id]
+    if entree and os.time() - entree.date < CACHE_S then return entree.user end
+end)
+
 local function journal(texte)
     print(('[gf_discord] %s'):format(texte))
 end
@@ -37,6 +44,15 @@ local function demanderMembre(r, id, suite)
     local function terminer(code, corps)
         if fini then return end
         fini = true
+        if code == 200 and type(corps) == 'string' then
+            local ok, membre = pcall(json.decode, corps)
+            local user = ok and type(membre) == 'table' and membre.user
+            if type(user) == 'table' and user.id == id then
+                profils[id] = { date = os.time(), user = {
+                    id = id, avatar = user.avatar, username = user.username, global_name = user.global_name,
+                } }
+            end
+        end
         suite(code, A.codeErreur(corps))
     end
     SetTimeout(DELAI_MS, function() terminer(-1) end)

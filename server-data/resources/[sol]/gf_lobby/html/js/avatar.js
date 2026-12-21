@@ -1,8 +1,4 @@
-/* Avatar des joueurs (profil, escouade, invitations) : photo Cfx.re, Steam ou
-   Discord quand le serveur la fournit (gf_lobby/cfx.lua), sinon l'initiale sur
-   fond coloré comme avant. Seules les photos de ces trois sites passent ; une
-   photo qui ne charge pas rend l'initiale. Module UMD testé sous Node
-   (tests/js/lobby_avatar.test.js) et exposé au navigateur (window.GFAvatar). */
+/* Photo de profil validée, sinon emblème SOL local dans le lobby. */
 (function (root, factory) {
   'use strict';
   var api = factory();
@@ -25,7 +21,7 @@
     return MOTIFS.some(function (motif) { return motif.test(url); }) ? url : null;
   }
 
-  /* Bloc d'avatar : classe CSS, texte de repli (initiale), teinte et photo. */
+  var secours = 'img/sol-logo.png';
   function creer(classe, texte, teinte, url) {
     var bloc = document.createElement('div');
     bloc.className = classe;
@@ -33,19 +29,27 @@
     bloc.setAttribute('aria-hidden', 'true');
     bloc.style.setProperty('--avatar-hue', String(teinte));
     var photo = urlSure(url);
-    if (photo) {
-      var image = document.createElement('img');
-      image.className = 'avatar-photo';
-      image.alt = '';
-      image.referrerPolicy = 'no-referrer';
-      image.addEventListener('error', function () {
+    var image = document.createElement('img');
+    image.className = 'avatar-photo';
+    image.alt = '';
+    image.referrerPolicy = 'no-referrer';
+    function logo() {
+      image.style.objectFit = 'contain';
+      image.src = secours;
+    }
+    image.addEventListener('error', function () {
+      if (photo) {
+        photo = null;
+        logo();
+      } else {
         image.remove();
         bloc.classList.remove('has-photo');
-      });
-      image.src = photo;
-      bloc.classList.add('has-photo');
-      bloc.appendChild(image);
-    }
+      }
+    });
+    bloc.classList.add('has-photo');
+    bloc.appendChild(image);
+    if (photo) image.src = photo;
+    else logo();
     return bloc;
   }
 

@@ -31,3 +31,22 @@ test('accepte aussi les photos Steam et Discord', () => {
   assert.equal(avatar.urlSure(discord), discord);
   assert.equal(avatar.urlSure('https://cdn.discordapp.com.evil.com/avatars/1/a.png'), null);
 });
+
+test('photo absente ou inaccessible : le logo local est utilisé une seule fois', () => {
+  const avant = global.document;
+  global.document = { createElement: () => ({
+    style: { setProperty() {} }, classList: { add() {}, remove() {} },
+    setAttribute() {}, appendChild(node) { this.image = node; },
+    addEventListener(type, cb) { this[type] = cb; }, remove() { this.removed = true; },
+  }) };
+  try {
+    assert.equal(avatar.creer('test', 'A', 0, null).image.src, 'img/sol-logo.png');
+    const url = 'https://cdn.discordapp.com/avatars/42/a1b2c3.png?size=128';
+    const img = avatar.creer('test', 'A', 0, url).image;
+    assert.equal(img.src, url);
+    img.error();
+    assert.equal(img.src, 'img/sol-logo.png');
+    img.error();
+    assert.equal(img.removed, true);
+  } finally { global.document = avant; }
+});
