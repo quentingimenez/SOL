@@ -66,7 +66,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C38 | Killcam : la vidéo ignore les préférences d'affichage du tueur | basse | ⬜ | — | — |
 | C39 | Table des codes de touches `b_<n>` non documentée par Cfx.re | basse | ⬜ | — | — |
 | C40 | Éditeur de personnage : le panneau couvre le ped sous 1732 px de large | basse | ⬜ | — | — |
-| C41 | Sécurité opérationnelle : secrets, image et conteneur | moyenne | ⬜ | — | E1, E2 |
+| C41 | Sécurité opérationnelle : secrets, image et conteneur | moyenne | 🟡 | — | E1, E2 |
 
 Les chantiers C17 à C24 viennent de la [méthode de développement](methode/README.md)
 (ADR [0003](adr/0003-methode-de-developpement.md) et
@@ -1014,3 +1014,10 @@ la fermeture du direct pendant le transfert.
 - **Preuve** : la pile démarre avec chaque réglage ; un mot de passe contenant
   `/` arrête l'entrypoint avec un message clair ; `deployer.sh` refuse une image
   non signée.
+- **Avancement** : mot de passe de la base fait. L'entrypoint s'arrête avant
+  d'écrire `secrets.cfg` quand le mot de passe contient `:`, `/`, `?` ou `#`
+  (relevé sur le `parseUri` d'oxmysql, qui ne décode pas les `%XX` ; `@` passe),
+  sans afficher la valeur ; le runbook génère le mot de passe par
+  `openssl rand -hex 32`. Test : `MotDePasseBase` de `tests/test_runtime.py`,
+  qui lance l'entrypoint avec `sh`. Restent le `chmod`, `.dockerignore`,
+  `read_only`, la signature d'image et `.env.example`.

@@ -184,16 +184,16 @@ En place :
 - secrets exclus de l'image (`.env`, `secrets/`, `server-data/secrets.cfg`
   dans `.dockerignore`) ;
 - déploiement par digest seulement : `verifier_reference` de
-  `scripts/deployer.sh` refuse une image sans `@sha256:`.
+  `scripts/deployer.sh` refuse une image sans `@sha256:` ;
+- mot de passe de la base lisible par oxmysql : `docker/entrypoint.sh` refuse
+  de démarrer s'il contient `:`, `/`, `?` ou `#`, et le runbook
+  [`rotation-secrets.md`](runbooks/rotation-secrets.md) le génère en
+  hexadécimal.
 
 Points ouverts, regroupés au chantier C41 :
 
 - le `chmod 600` de `secrets.cfg` n'est que tenté (`|| true` dans
   `docker/entrypoint.sh`) ;
-- le runbook [`rotation-secrets.md`](runbooks/rotation-secrets.md) génère le
-  mot de passe par `openssl rand -base64 32`, qui peut contenir `/`. Or
-  `docker/entrypoint.sh` ne fait qu'avertir quand le mot de passe casse la
-  chaîne `mysql://`, et oxmysql ne se connecte plus ;
 - `.dockerignore` n'exclut ni `restauration/` ni `*.age`, que `.gitignore`
   exclut pourtant ;
 - le service FXServer n'est pas en `read_only`, contrairement au bot

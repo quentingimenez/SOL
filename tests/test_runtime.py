@@ -11,7 +11,10 @@ En CI          :  python3 -m unittest discover -s tests -v
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -277,6 +280,76 @@ class SecretsHorsEnvironnement(unittest.TestCase):
         self.assertIn("change_moi", texte)
         self.assertIn("exit 1", texte)
         self.assertIn("/run/secrets/license_key", texte)
+
+
+class MotDePasseBase(unittest.TestCase):
+    """L'entrypoint refuse un mot de passe de base que oxmysql ne sait pas lire.
+
+    oxmysql découpe `mysql://utilisateur:mot_de_passe@hôte/base` sans décoder les
+    `%XX` (`parseUri` de oxmysql/dist/build.js) : `:` tronque le mot de passe,
+    `/`, `?` et `#` cassent l'hôte ou la structure ; `@` passe, car c'est le
+    dernier `@` qui sépare l'hôte. Ces tests lancent vraiment
+    docker/entrypoint.sh avec `sh`, sans Docker : le contrôle a lieu avant toute
+    lecture de server-data, donc rien n'est écrit ni démarré.
+    """
+
+    ERREUR = "ERREUR : le mot de passe de la base contient"
+    SUITE = "server.cfg est introuvable"
+    RUNBOOK = RACINE / "docs" / "runbooks" / "rotation-secrets.md"
+
+    def setUp(self) -> None:
+        if shutil.which("sh") is None:
+            self.skipTest("sh absent")
+        # Sur une machine qui porte un vrai serveur, l'entrypoint lirait le secret
+        # monté et irait jusqu'à FXServer : le test ne doit jamais l'y lancer.
+        for chemin in ("/run/secrets/db_password", "/opt/fivem/server-data/server.cfg"):
+            if Path(chemin).exists():
+                self.skipTest(f"{chemin} présent : environnement de serveur réel")
+
+    def lancer(self, mot_de_passe: str) -> tuple[int, str]:
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "LICENSE_KEY": "cle-de-test",
+            "MARIADB_PASSWORD": mot_de_passe,
+        }
+        resultat = subprocess.run(
+            ["sh", str(ENTRYPOINT)],
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        return resultat.returncode, resultat.stdout + resultat.stderr
+
+    def test_refuse_les_caracteres_qui_cassent_la_connexion(self) -> None:
+        for caractere in (":", "/", "?", "#"):
+            mot_de_passe = f"motdepasse{caractere}secret"
+            with self.subTest(caractere=caractere):
+                code, sortie = self.lancer(mot_de_passe)
+                self.assertEqual(code, 1, sortie)
+                self.assertIn(self.ERREUR, sortie)
+                # Arrêt avant la lecture de server-data, donc avant secrets.cfg.
+                self.assertNotIn(self.SUITE, sortie)
+                self.assertNotIn(mot_de_passe, sortie, "le mot de passe ne doit jamais s'afficher")
+
+    def test_laisse_passer_les_mots_de_passe_lisibles_par_oxmysql(self) -> None:
+        for mot_de_passe in ("abc123", "Ab+cd=", "p@ss@word", "0123456789abcdef" * 4):
+            with self.subTest(mot_de_passe=mot_de_passe):
+                code, sortie = self.lancer(mot_de_passe)
+                self.assertNotIn(self.ERREUR, sortie)
+                # Le contrôle laisse continuer jusqu'à server-data (absent ici).
+                self.assertIn(self.SUITE, sortie)
+                self.assertEqual(code, 1, sortie)
+                self.assertNotIn(mot_de_passe, sortie, "le mot de passe ne doit jamais s'afficher")
+
+    def test_runbook_genere_un_mot_de_passe_hexadecimal(self) -> None:
+        # Un mot de passe en base64 contient « / » une fois sur deux environ.
+        texte = lire(self.RUNBOOK)
+        self.assertIn("openssl rand -hex 32", texte)
+        self.assertNotIn("openssl rand -base64", texte)
 
 
 class GardeFousConteneurs(unittest.TestCase):
