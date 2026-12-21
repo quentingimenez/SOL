@@ -115,6 +115,7 @@ local function nouveau(ressources, reglages)
         return nil
     end
 
+    local instances = {}
     local function nouvelEnv(ressource)
         local env = setmetatable({}, { __index = _G })
         env._G = env
@@ -191,7 +192,8 @@ local function nouveau(ressources, reglages)
         end
         env.GetPlayerIdentifiers = function() return {} end
         env.IsPlayerAceAllowed = function(src) return monde.admins[src] == true end
-        env.SetPlayerRoutingBucket = function() end
+        env.SetPlayerRoutingBucket = function(src, id) instances[src] = id end
+        env.GetPlayerRoutingBucket = function(src) return instances[src] or 0 end
         env.SetRoutingBucketPopulationEnabled = function() end
         env.DropPlayer = function(src) monde:deconnecter(src) end
         env.GetPlayerPed = function(src)

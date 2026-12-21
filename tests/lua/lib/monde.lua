@@ -95,6 +95,7 @@ function M.nouveau(ressources, options)
         error('Tried to access invalid entity: ' .. tostring(ped), 2)
     end
 
+    local instances = {}
     local function nouvelEnv(ressource)
         local env = setmetatable({}, { __index = _G })
         env._G = env
@@ -174,7 +175,8 @@ function M.nouveau(ressources, options)
         -- Base vide : les rôles et les bans ne sont pas testés ici.
         env.MySQL = { single = { await = function() end }, query = { await = function() return {} end } }
         env.IsPlayerAceAllowed = function() return false end
-        env.SetPlayerRoutingBucket = function() end
+        env.SetPlayerRoutingBucket = function(src, id) instances[src] = id end
+        env.GetPlayerRoutingBucket = function(src) return instances[src] or 0 end
         env.SetRoutingBucketPopulationEnabled = function() end
         env.GetPlayerPed = function(src)
             if src == nil then error('Argument at index 0 was null.', 2) end
