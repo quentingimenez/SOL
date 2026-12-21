@@ -66,6 +66,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C38 | Killcam : la vidéo ignore les préférences d'affichage du tueur | basse | ⬜ | — | — |
 | C39 | Table des codes de touches `b_<n>` non documentée par Cfx.re | basse | ⬜ | — | — |
 | C40 | Éditeur de personnage : le panneau couvre le ped sous 1732 px de large | basse | ⬜ | — | — |
+| C41 | Sécurité opérationnelle : secrets, image et conteneur | moyenne | ⬜ | — | E1, E2 |
 
 Les chantiers C17 à C24 viennent de la [méthode de développement](methode/README.md)
 (ADR [0003](adr/0003-methode-de-developpement.md) et
@@ -978,3 +979,30 @@ la fermeture du direct pendant le transfert.
   `gf_lobby/client.lua` (`creatorCameraTargets`), `gf_lobby/backdrop.lua`.
 - **Preuve** : une capture de l'éditeur à 1600 × 900 et à 1366 × 768, le ped
   entier visible et le badge sous lui.
+
+## C41 — Sécurité opérationnelle : secrets, image et conteneur
+
+- **Constat** : relevé pour [`anti-triche.md`](anti-triche.md), le 21 décembre
+  2026. Le `chmod 600` de `secrets.cfg` n'est que tenté (`|| true` dans
+  `docker/entrypoint.sh`). Le runbook
+  [`rotation-secrets.md`](runbooks/rotation-secrets.md) génère le mot de passe
+  de la base par `openssl rand -base64 32`, qui peut contenir `/`, alors que
+  l'entrypoint ne fait qu'avertir quand ce caractère casse la chaîne
+  `mysql://`. `.dockerignore` n'exclut ni `restauration/` ni `*.age`. Le
+  service FXServer n'est pas en `read_only`. La CI ne signe pas l'image et
+  `scripts/deployer.sh` ne fait qu'avertir sans cosign ; `.env.example` donne
+  une image par tag, que `deployer.sh` refuse (digest exigé).
+- **Faire** : un mot de passe sans caractère spécial dans le runbook (hex) et
+  un arrêt de l'entrypoint sur un mot de passe invalide ; un `chmod` effectif ou
+  un échec signalé ; `restauration/` et `*.age` dans `.dockerignore` ; essayer
+  `read_only` sur FXServer avec les dossiers écrits en `tmpfs` ou en volume ;
+  signer l'image en CI et rendre la vérification bloquante dans `deployer.sh` ;
+  un exemple par digest dans `.env.example`. Une PR par sujet.
+- **Matière brute** : `docker/entrypoint.sh`, `docker-compose.yml`,
+  `.dockerignore`, `.env.example`, `scripts/deployer.sh`,
+  `.github/workflows/docker.yml`, `docs/runbooks/rotation-secrets.md`.
+- **Outils** : `tests/test_runtime.py` et `tests/test_ops.py` ; démarrage réel
+  de la pile (AGENTS.md § 4.2).
+- **Preuve** : la pile démarre avec chaque réglage ; un mot de passe contenant
+  `/` arrête l'entrypoint avec un message clair ; `deployer.sh` refuse une image
+  non signée.

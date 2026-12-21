@@ -218,9 +218,10 @@ un autre ou fausser l'anti-teamkill.
 
 Désormais :
 
-1. `weaponDamageEvent` est un événement déclenché par le serveur pour chaque
-   dégât. gf_core annule les dégâts interdits (coéquipier, joueur protégé,
-   modes différents, lobby, règle `AllowDamage` du mode). **Après tous les
+1. `weaponDamageEvent` est émis par FXServer pour chaque dégât qu'un client
+   annonce : ses champs viennent du client (S4). gf_core annule les dégâts
+   interdits (coéquipier, joueur protégé, modes différents, lobby, règle
+   `AllowDamage` du mode). **Après tous les
    `CancelEvent()`**, donc uniquement pour un dégât autorisé, il enregistre
    `lastDamager[victime] = { src = tireur, at = GetGameTimer(), weapon = ... }`
    si le tireur n'est pas la victime.
@@ -368,7 +369,7 @@ surface client → serveur, mais ils sont documentés pour la cohérence.
 | `gf:playerKilled` | `gf_core/server.lua` (`handleDeath` pour une annonce, `traiterMort` pour la surveillance `Config.DeathWatch`, `quitterCombat` pour un départ voulu) | `victim, killer, weapon, mode, depart` : tueur déjà validé ou `nil` ; `depart` = `true` seulement pour un départ volontaire compté comme une mort (ADR 0019), absent sinon | aucun | non | Consommé par les modes pour les scores ; l'arme peut être `nil`. |
 | `gf:teleported` | `gf_admin/server.lua` (`goto`, `bring`) | `gf_audit` exige un numéro de joueur | aucun | non | Le serveur vient de déplacer ce joueur : son prochain grand déplacement n'est pas une anomalie. |
 | `gf:spectating` | `gf_attack/server.lua` (mort en manche), `gf_admin/server.lua` (`spectate`) | `gf_audit` exige un numéro de joueur et un booléen | aucun | non | Début (`true`) ou fin (`false`) du mode spectateur : aucun contrôle de déplacement pendant ce temps. Une apparition y met fin aussi. Tout autre drapeau est ignoré. |
-| `weaponDamageEvent` | FiveM (serveur) | event serveur natif, non déclenché par un client | aucun | non | Sert de source de vérité pour `lastDamager` après les annulations de dégâts. Explosions et chocs de véhicule (`Config.ShotValidation.forbidden`) sont toujours refusés entre joueurs (`arme-interdite`). Tous les motifs : « Contrôle de chaque tir ». |
+| `weaponDamageEvent` | FiveM (serveur), à chaque dégât annoncé par un client | arme, dégât, `willKill` et horodatage viennent du client du tireur : chaque touche est validée (S4) | aucun | non | Sert de source de vérité pour `lastDamager` après les annulations de dégâts. Explosions et chocs de véhicule (`Config.ShotValidation.forbidden`) sont toujours refusés entre joueurs (`arme-interdite`). Tous les motifs : « Contrôle de chaque tir ». |
 | `gf_core:degat` | `gf_core/server.lua` (`weaponDamageEvent`, tir mêlé) : serveur vers le joueur visé seulement | entier positif (montant fixé par le serveur) | aucun | non | Le client applique `ApplyDamageToPed(ped, degat, true)` seulement si le joueur est vivant, ni protégé ni spectateur. Aucun événement n'est envoyé du client au serveur. |
 | `explosionEvent` | FiveM (serveur), à chaque explosion créée par un client | toujours annulé (`CancelEvent`) : aucune arme explosive ni véhicule destructible dans le jeu | refus journalisé au plus 1/min/joueur | non | Empêche un tricheur de tuer avec une arme explosive donnée ; les véhicules de mode sont indestructibles (`gf_core/client.lua`). |
 | `giveWeaponEvent`, `removeWeaponEvent`, `removeAllWeaponsEvent`, `clearPedTasksEvent`, `ptFxEvent`, `fireEvent` | FiveM, action réseau d'un client | refus en cas de dépassement du débit ou de cible appartenant à un autre joueur | au plus 1 ligne/min/joueur/événement | non | Les effets sans cible et les actions sur soi comptent aussi. |

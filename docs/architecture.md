@@ -349,4 +349,5 @@ pour garder les changements de version manuels.
   Les autres vérifications restent bloquantes.
 - Le serveur tourne avec `sv_scriptHookAllowed 0` : aucune ressource cliente
   non signée n'est chargée.
-- Un anti-triche dédié reste conseillé avant une ouverture au grand public.
+- Ce que le serveur décide, ce que le client applique encore et ce qui reste
+  ouvert avant une ouverture au grand public : [`anti-triche.md`](anti-triche.md).
