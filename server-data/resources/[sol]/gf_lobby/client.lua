@@ -867,8 +867,11 @@ local function relay(cb, data, eventName, validator)
     TriggerServerEvent(eventName, data)
     respond(cb, { ok = true })
 end
-
 local CALLBACKS = {
+    staffF10 = function(cb)
+        if inLobby and not editing then TriggerEvent('gf_admin:open') end
+        cb({ ok = true })
+    end,
     ready = function(cb)
         nuiReady = true
         touchNui()

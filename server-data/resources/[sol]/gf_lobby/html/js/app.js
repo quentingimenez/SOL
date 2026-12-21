@@ -89,6 +89,13 @@
     return span;
   }
 
+  // Le lobby possède le clavier NUI, la commande FiveM ne reçoit pas F10.
+  window.addEventListener('keydown', function (event) {
+    if (event.key !== 'F10' || event.repeat) return;
+    event.preventDefault();
+    send('staffF10', {});
+  });
+
   function send(name, data) {
     if (!window.NUI) return Promise.resolve({ ok: false, error: 'nui_missing' });
     return window.NUI.post(name, data);

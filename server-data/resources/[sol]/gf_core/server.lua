@@ -244,7 +244,7 @@ end
 local quitterCombat -- définie plus bas (départ voulu compté comme une mort, SEC-21)
 --- Change le mode d'un joueur. Retourne true si le changement a eu lieu. raison = 'volontaire' : départ voulu.
 local function setMode(src, mode, raison)
-    local def = GfModeRegistre.def(mode)
+    local def = GfModeRegistre.def(mode, mode == 'staff' and GetInvokingResource() == 'gf_admin')
     if not def then return false end
     if def.resource and GetResourceState(def.resource) ~= 'started' then
         notify(src, ('Le mode %s est indisponible pour le moment.'):format(def.label))

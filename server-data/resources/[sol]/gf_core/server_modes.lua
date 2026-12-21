@@ -12,7 +12,8 @@ local erreursRegle = {} -- [mode] = signalement limité d'une règle en erreur
 
 local M = {}
 
-function M.def(mode)
+function M.def(mode, accesStaff)
+    if mode == 'staff' and accesStaff then return { bucket = 900001 } end
     if mode == 'lobby' then return Config.Modes.lobby end
     return GfModes.get(registre, mode)
 end

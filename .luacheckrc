@@ -124,6 +124,8 @@ globals = {
   "TexteAdmin",
   "GfSanctions",
   "GfDroitsAdmin",
+  "Service",
+  "TerrassePrete",
   -- Victimes d'un weaponDamageEvent (gf_core/victimes.lua).
   "Victimes",
 }

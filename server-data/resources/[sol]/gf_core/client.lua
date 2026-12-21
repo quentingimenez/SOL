@@ -338,7 +338,7 @@ RegisterNetEvent('gf_core:spawn', function(o)
             SetEntityHealth(ped, GetEntityMaxHealth(ped))
             SetCanAttackFriendly(ped, true, false)
 
-            if o.spectator then
+            if o.spectator or o.plateformeStaff then
                 SetEntityCoordsNoOffset(ped, x, y, z, false, false, false)
             else
                 placeOnGround(ped, x, y, z)

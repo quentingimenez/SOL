@@ -93,36 +93,20 @@ RegisterNetEvent('gf_admin:requestData', function()
         return
     end
 
-    -- Rôles de toute la liste en une seule lecture (gf_core : Roles), jamais un appel par joueur.
-    local ids = {}
-    for _, valeur in ipairs(GetPlayers()) do
-        local id = tonumber(valeur)
-        if id then ids[#ids + 1] = id end
-    end
-    local okRoles, roles = pcall(function() return core:Roles(ids) end)
-    if not okRoles or type(roles) ~= 'table' then roles = {} end
-    local players = {}
-    for _, id in ipairs(ids) do
-        do
-            local okMode, mode = pcall(function() return core:GetMode(id) end)
-            if not okMode then mode = nil end
-            local okTeam, team = pcall(function() return core:GetTeam(id) end)
-            if not okTeam then team = nil end
-            players[#players + 1] = {
-                id = id,
-                name = GetPlayerName(id),
-                mode = mode,
-                team = team,
-                ping = GetPlayerPing(id),
-                role = roles[id] or 'joueur',
-            }
+    if not Service.actif(src) then
+        if core:GetMode(src) == 'lobby' then
+            TriggerClientEvent('gf_admin:proposerService', src)
+        else
+            core:Notify(src, 'Prends ton service depuis l’accueil avec F10.')
         end
+        return
     end
-    table.sort(players, function(a, b) return a.id < b.id end)
 
+    local players = GfDroitsAdmin.joueurs()
     local okCatalogue, catalogue = pcall(function() return core:GetWeaponCatalog() end)
     local weapons = okCatalogue and type(catalogue) == 'table' and catalogue or {}
 
+    if not Service.actif(src) then return end
     TriggerClientEvent('gf_admin:data', src, {
         players = players, weapons = weapons, vehicles = voituresDeclarees(), droits = GfDroitsAdmin.droitsDe(src),
     })
@@ -360,6 +344,16 @@ RegisterCommand('bring', function(src, args)
         reply(src, 'Tu ne peux pas te ramener toi-même.')
         return
     end
+    if Service.actif(src) and core:GetMode(cible) ~= 'staff' then
+        if Service.convoquer(src, cible) then
+            reply(src, nom .. ' rejoint la zone staff.')
+            core:Notify(cible, 'Tu as été convoqué dans la zone staff. /lobby pour revenir.')
+            pcall(function() exports.gf_admin:LogAction(src, 'bring', cible, nil) end)
+        else
+            reply(src, 'Le joueur doit être à l’accueil, hors file. Utilise LOBBY si nécessaire.')
+        end
+        return
+    end
     if GetPlayerRoutingBucket(src) ~= GetPlayerRoutingBucket(cible) then
         reply(src, ('%s est dans un autre mode : utilise d’abord setmode.'):format(nom))
         return
@@ -486,6 +480,11 @@ local function stop(admin, message, silencieux)
         reply(admin, message or 'Vue arrêtée.')
     end
 end
+
+-- L'ancien monde ne doit plus être restauré après le changement de mode.
+AddEventHandler('gf:modeLeft', function(id)
+    if Spectating[id] then stop(id, nil, true) end
+end)
 
 RegisterCommand('spectate', function(src, args)
     if not estAdmin(src, 'spectate') then

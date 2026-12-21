@@ -20,15 +20,20 @@ server_scripts {
     'sanctions.lua',
     'panneau.lua',
     'droits.lua',
+    'service.lua',
     'server.lua',
 }
-client_script 'client.lua'
+client_scripts { 'client.lua', 'terrasse.lua' }
 
-dependencies { 'oxmysql', 'gf_core', 'gf_ui' }
+data_file 'DLC_ITYP_REQUEST' 'stream/sol_staff_types_v2.ytyp'
+
+dependencies { 'oxmysql', 'gf_core', 'gf_ui', 'gf_lobby' }
 
 files {
+    'stream/sol_staff_types_v2.ytyp',
     'html/index.html',
     'html/style.css',
+    'html/service.js',
     'html/app.js',
     'html/don.js',
     'html/trefles.js',

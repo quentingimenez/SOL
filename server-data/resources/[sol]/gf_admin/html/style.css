@@ -171,7 +171,7 @@ button { color: inherit; cursor: pointer; }
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   row-gap: var(--gf-gutter);
   padding: calc(var(--gf-margin) * 0.5) var(--gf-margin) var(--gf-margin);
   pointer-events: auto;
@@ -692,3 +692,13 @@ button { color: inherit; cursor: pointer; }
 .sanction-text { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .give-status.is-ok { color: #7fd97f; }
 .give-status.is-error { color: #ff7a7a; }
+
+.staff-footer { display:flex; align-items:center; justify-content:space-between; color:#65ff98; letter-spacing:.12em; font-weight:800; }
+.staff-dialog {
+  width:min(440px,90vw); padding:28px; color:white; border-top:3px solid #65ff98;
+  background:radial-gradient(ellipse at top left,#164135,#091211 80%);
+  box-shadow:0 12px 64px #0009; pointer-events:auto;
+}
+.staff-dialog strong { color:#65ff98; letter-spacing:.14em; }
+.staff-dialog h2 { font-size:clamp(22px,2vw,32px); margin:18px 0 24px; }
+#staff-oui { background:#65ff98; color:#081310; min-width:105px; }

@@ -73,6 +73,7 @@ local core = {
 }
 
 local env = setmetatable({
+    Service = { actif = function(id) return false end },
     source = 1,
     exports = {
         gf_core = core,
@@ -922,6 +923,16 @@ check(#entries('client', 'gf_admin:spectateStop') == 0
     '7ter e : arrêt final sans stop, notification, audit ni événement')
 
 -- Remise à zéro des données pilotées pour ne pas perturber le scan final.
+reinitialiser()
+buckets[1] = 900001
+appeler('spectate', 1, { '3' })
+assert(eventHandlers['gf:modeLeft'])(1, 'staff')
+check(buckets[1] == 900001, 'Le départ termine la vue avant le changement de monde')
+buckets[1] = 1001
+now = now + 3000
+finDeVue(1)
+check(buckets[1] == 1001, 'Une fin de vue tardive ne renvoie pas le staff au ciel')
+
 names[1], names[2], names[3] = 'Alpha', 'Bravo', 'Charlie'
 buckets[1], buckets[2], buckets[3] = 0, 5, 0
 env.source = 1

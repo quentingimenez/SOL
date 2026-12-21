@@ -13,6 +13,11 @@ local Players = Etat.Players
 local Invites = Etat.Invites
 local Votes = Etat.Votes
 local Queue = Etat.Queue
+
+exports('EnRecherche', function(src)
+    local party = Etat.findParty(src)
+    return party ~= nil and LobbyQueue.has(Queue, party.id)
+end)
 local notify = Etat.notify
 local ensurePlayer = Etat.ensurePlayer
 local findParty = Etat.findParty

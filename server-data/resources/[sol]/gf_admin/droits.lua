@@ -33,3 +33,33 @@ function GfDroitsAdmin.droitsDe(src)
     for cle, action in pairs(ACTIONS_DROITS) do droits[cle] = ouvert(action) end
     return droits
 end
+
+function GfDroitsAdmin.joueurs()
+    -- Rôles de toute la liste en une seule lecture (gf_core : Roles), jamais un appel par joueur.
+    local ids = {}
+    for _, valeur in ipairs(GetPlayers()) do
+        local id = tonumber(valeur)
+        if id then ids[#ids + 1] = id end
+    end
+    local okRoles, roles = pcall(function() return core:Roles(ids) end)
+    if not okRoles or type(roles) ~= 'table' then roles = {} end
+    local players = {}
+    for _, id in ipairs(ids) do
+        do
+            local okMode, mode = pcall(function() return core:GetMode(id) end)
+            if not okMode then mode = nil end
+            local okTeam, team = pcall(function() return core:GetTeam(id) end)
+            if not okTeam then team = nil end
+            players[#players + 1] = {
+                id = id,
+                name = GetPlayerName(id),
+                mode = Service.actif(id) and 'service' or mode,
+                team = team,
+                ping = GetPlayerPing(id),
+                role = roles[id] or 'joueur',
+            }
+        end
+    end
+    table.sort(players, function(a, b) return a.id < b.id end)
+    return players
+end

@@ -22,7 +22,7 @@ end
 -- Données de fonctionnement et enregistrements du harnais.
 -- ---------------------------------------------------------------------------
 local admins = { [1] = true, [2] = false }
-local modes = { [1] = 'attack', [2] = 'lobby', [3] = 'redzone' }
+local modes = { [1] = 'staff', [2] = 'lobby', [3] = 'redzone' }
 local teams = { [1] = 'A', [2] = 'B', [3] = 'A' }
 local names = { [1] = 'Alpha', [2] = 'Bravo', [3] = 'Charlie' }
 local pings = { [1] = 11, [2] = 22, [3] = 33 }
@@ -91,6 +91,7 @@ local stats = {
 }
 
 local env = setmetatable({
+    Service = { actif = function(id) return id == 1 end },
     source = 1,
     exports = { gf_core = core, gf_inventory = inventaire, gf_stats = stats, gf_vehicles = vehicules },
     GetResourceState = function() return 'started' end,
@@ -416,7 +417,7 @@ check(type(data.vehicles) == 'table' and #data.vehicles == 2 and data.vehicles[2
     'admin : voitures déclarées envoyées au panneau (modèle, nom, marque)')
 
 local attendus = {
-    { id = 1, name = 'Alpha', mode = 'attack', team = 'A', ping = 11 },
+    { id = 1, name = 'Alpha', mode = 'service', team = 'A', ping = 11 },
     { id = 2, name = 'Bravo', mode = 'lobby', team = 'B', ping = 22 },
     { id = 3, name = 'Charlie', mode = 'redzone', team = 'A', ping = 33 },
 }
