@@ -11,7 +11,7 @@ sur le poste de développement avec Docker.
 | Fonctionnels | En place dans la suite, handlers Lua avec le harnais FiveM et visionneuse avec `node --test tests/js/screen_direct.test.js` et lecture par `node --test tests/js/killcam_app.test.js` |
 | Propriétés | En place dans la suite, suites à graine fixe dans `tests/lua/apparition_test.lua` et budgets pour les limites de 10 à 5 000 fragments/s dans `lua5.4 tests/lua/killcam_debit_test.lua` |
 | Fuzz | En place dans la suite, `lua5.4 tests/lua/screen_flux_test.lua` génère des octets arbitraires et altère les entrées avec une graine fixe. `lua5.4 tests/lua/killcam_parts_test.lua` vérifie la restitution de morceaux binaires et les doublons |
-| Mutation | Manuelle, retirer une directive `server_only` ou inverser le contrôle de session dans une copie et relancer la suite. Pour les transferts, inverser dans une copie le contrôle de ticket, de délai ou de session puis lancer `lua5.4 tests/lua/killcam_video_test.lua` et `node --test tests/js/killcam_app.test.js` |
+| Mutation | Manuelle, retirer une directive `server_only` ou inverser le contrôle de session dans une copie et relancer la suite. Pour les transferts, inverser dans une copie le contrôle de ticket, de délai ou de session puis lancer `lua5.4 tests/lua/killcam_video_test.lua` et `node --test tests/js/killcam_app.test.js`. Dans le direct, enlever le contrôle de session de Quitter ou celui de révision de la clé, puis lancer `lua5.4 tests/lua/screen_server_test.lua` |
 | Couverture | En place pour le périmètre de distribution, parcours des ressources SOL par `DistributionClient` dans la suite. Pour les pages du direct, `node --test --experimental-test-coverage tests/js/screen_direct.test.js` mesure les lignes, fonctions et branches. Même mesure avec `node --test --experimental-test-coverage tests/js/killcam*.test.js` pour la killcam |
 | Contrat | En place dans la suite, `tests/test_contrats.py` et `tests/test_evenements.py` |
 | Lint | En place dans la suite, Luacheck, Ruff et ShellCheck |
@@ -20,8 +20,8 @@ sur le poste de développement avec Docker.
 | Smoke | En place, `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate fxserver` avec TXADMIN=false et MAX_PLAYERS=48, puis lecture des journaux |
 | Configuration | En place dans la suite, contrôles de server.cfg et des manifestes par `tests/test_depot.py` |
 | Sécurité et modèle de menaces | En place dans la suite, Gitleaks et `DistributionClient`. Tout fichier fourni au joueur est considéré comme copiable. `lua5.4 tests/lua/screen_server_test.lua` vérifie les droits, la cible et les paquets tardifs ou mal formés. Pour les clips, `lua5.4 tests/lua/killcam_server_test.lua` couvre les droits et les changements de connexion, `node --test tests/js/killcam_lecteur.test.js` vérifie les limites vidéo avant décodage |
-| Performance et charge | `lua5.4 tests/lua/net_guard_test.lua` simule 20 000 demandes de création réparties entre huit joueurs et contrôle les plafonds et la reprise. `lua5.4 tests/lua/screen_flux_test.lua` vérifie le budget du direct avec le débit de la killcam sur 1 991 limites de réception. La suite exécute aussi `node --test tests/js/killcam_performance.test.js` sur un WebM de 2 Mo et `lua5.4 tests/lua/killcam_server_test.lua` avec 300 identifiants, 150 tickets et un fichier partagé. La capacité du serveur réel reste à mesurer |
-| Intégration | En place dans la suite, `lua5.4 tests/lua/screen_client_test.lua` relie deux clients Lua et le serveur pendant 60 secondes simulées. Sur le serveur du smoke, `docker compose logs fxserver` doit confirmer que gf_db a mis le schéma à jour |
+| Performance et charge | `lua5.4 tests/lua/net_guard_test.lua` simule 20 000 demandes de création réparties entre huit joueurs et contrôle les plafonds et la reprise. `lua5.4 tests/lua/screen_flux_test.lua` vérifie le budget du direct avec le débit de la killcam sur 1 991 limites de réception et le coût inchangé en fragments des 130 496 tailles de lots possibles. Le test `node --test tests/js/screen_direct.test.js` rejoue les arrivées de lots en désordre et mesure les pauses. La suite exécute aussi `node --test tests/js/killcam_performance.test.js` sur un WebM de 2 Mo et `lua5.4 tests/lua/killcam_server_test.lua` avec 300 identifiants, 150 tickets et un fichier partagé. La capacité du serveur réel reste à mesurer |
+| Intégration | En place dans la suite, `lua5.4 tests/lua/screen_client_test.lua` relie deux clients Lua et le serveur pendant 60 secondes simulées. La pile d'interfaces est couverte par `lua5.4 tests/lua/screen_calque_test.lua` et les transitions du lobby par `lua5.4 tests/lua/lobby_scene_test.lua`. Sur le serveur du smoke, `docker compose logs fxserver` doit confirmer que gf_db a mis le schéma à jour |
 | Régression visuelle | Sur Windows avec FiveM, `python scripts/verifier_nui.py` |
 
 Les migrations restent sur le disque du serveur. Le registre de gf_db les
@@ -69,11 +69,19 @@ cadence du direct.
    court et tourne la caméra pendant trente secondes. Relever dans le bandeau
    la résolution, la cadence stabilisée (objectif 1 280 × 720 et 30 i/s en
    16/9 sur une liaison suffisante), les pauses éventuelles et la lisibilité
-   en mouvement. Vérifier la correspondance de la vie, de l'arme et du chargeur.
-2. Passer par Basse, Moyenne, Ultra puis Haute sur la même cible. Vérifier
-   le changement dans le bandeau et l'absence de retour à un ancien réglage.
-   Arrêter puis reprendre cinq fois, dont une fermeture dès l'ouverture.
-   L'image doit disparaître à chaque arrêt et le joueur doit rester en jeu.
+   en mouvement. Compter les pauses de 200 ms ou plus et relever la plus
+   longue. Vérifier la correspondance de la vie, de l'arme et du chargeur.
+2. Rouvrir F10 depuis la vue, passer par Basse, Moyenne, Ultra puis Haute
+   sur la même cible. Observer trente secondes en Ultra. Vérifier dans le
+   bandeau la prise en compte de chaque réglage sans retour à l’ancien.
+   Cliquer sur **Quitter** en haut à droite et reprendre cinq fois, dont une
+   fermeture avant la première image et une juste après un réglage.
+   En partie, fermer aussi par Échap et vérifier que seul le deuxième
+   appui ouvre le menu de pause.
+   À chaque arrêt, vérifier la disparition du direct, la reprise des commandes
+   et la présence de la cible. La cible doit rester maître de son clavier et
+   de sa souris. Si le mode change pendant la vue, vérifier au retour que le
+   lobby réapparaît quand le dernier calque se ferme.
 3. L'admin ferme le direct, quitte le service et rejoint la cible en Redzone.
    Dans F8, il relance le direct avec `screen <id de la cible> haute`.
    La cible élimine l'admin pendant le direct. L'admin arrête

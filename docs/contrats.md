@@ -416,6 +416,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_discord:ProfilMembre
   - gf_stats:GetPlayerStats
   - gf_thumbs:Get
+  - gf_ui:GetLayers
   - gf_ui:GetPrefs
   - gf_ui:SetPref
 - Événements émis
@@ -624,6 +625,8 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports consommés
   - gf_admin:LogAction
   - gf_core:GetWeaponThumbList
+  - gf_ui:PopLayer
+  - gf_ui:PushLayer
 - Événements émis
   - Aucun.
 - Événements écoutés
@@ -635,6 +638,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Dépendances dures
   - gf_admin
   - gf_core
+  - gf_ui
 - Dépendances optionnelles
   - gf_admin
 - Dette

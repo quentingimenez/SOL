@@ -6,7 +6,15 @@ local T = require('assert')
 local base = 'server-data/resources/[sol]/gf_screen/'
 local function client()
     local paquets = {}
-    local sb = F.sandbox({ resource = 'gf_screen', source = 65535, globals = {
+    local couches, commandes = {}, {}
+    local sb = F.sandbox({ resource = 'gf_screen', source = 65535, exports = {
+        gf_ui = {
+            PushLayer = function(_, nom) couches[#couches + 1] = '+' .. nom end,
+            PopLayer = function(_, nom) couches[#couches + 1] = '-' .. nom end,
+        },
+    }, globals = {
+        ExecuteCommand = function(commande) commandes[#commandes + 1] = commande end,
+        SetNuiFocusKeepInput = function(garder) assert(not garder, 'un clic ne doit pas faire tirer') end,
         LocalPlayer = { state = { gf_mode = 'redzone' } },
         PlayerPedId = function() return 1 end,
         IsEntityDead = function() return true end,
@@ -22,6 +30,7 @@ local function client()
             paquets[#paquets + 1] = { bps = bps, p = p }
         end,
     } })
+    sb.couches, sb.commandesF10 = couches, commandes
     sb:load(base .. 'config.lua')
     sb:load(base .. 'flux.lua')
     sb:load(base .. 'base64.lua')
@@ -114,7 +123,42 @@ T.deepEqual(termine, { { ok = false } }, 'déchargement annule le dernier dépar
 T.equal(#envoyes, 3, 'pas de paquet après arrêt de la ressource')
 T.equal(#sb.focusCalls, 0, 'aucun focus modifié')
 
--- Le retour du callback NUI seul ne signifie pas que le transfert latent est terminé.
+-- Reprise sur demande après une grosse clé, bornée à la révision active.
+do
+    local cible, emis = client()
+    start(cible, 80, 1)
+    local cle = image(80, 1, 68000) -- 51 000 octets, observés en mouvement autour du joueur
+    local reponses = reponse(cible, cle)
+    cible:advance(320)
+    T.deepEqual(reponses, { { ok = true } }, 'un seul retour à la page pour toute la clé')
+    T.equal(#emis, 1, 'aucune retransmission applicative d’une clé de 51 ko')
+    T.equal(#emis[1].p.frames[1].data, 51000, 'clé complète au format binaire')
+    T.equal(emis[1].p.seq, 1, 'la numérotation des lots reste indépendante de leur taille')
+    local admin = client()
+    local demande = { session = 80, revision = 1 }
+    T.check(not admin:nuiCall('cle', demande).ok, 'aucune demande sans vue')
+    admin:emit('gf_screen:viewStart', { session = 80, name = 'Test', preset = 'haute' })
+    T.check(not admin:nuiCall('cle', demande).ok, 'attendre la première révision')
+    emis[1].p.preset = 'haute'
+    admin:emit('gf_screen:frame', emis[1].p)
+    for _, invalide in ipairs({ false, {}, { session = 80, revision = 0 }, { session = 80, revision = 2 },
+        { session = 79, revision = 1 } }) do
+        T.check(not admin:nuiCall('cle', invalide).ok, 'mauvaise demande refusée')
+        cible:emit('gf_screen:cle', invalide)
+    end
+    T.equal(#cible.nuiMessages, 1, 'la capture ignore une demande obsolète')
+    T.check(admin:nuiCall('cle', demande).ok, 'demande de resynchronisation')
+    T.equal(#admin.sent, 1, 'seule la demande valable a quitté la page')
+    T.equal(admin.sent[1].nom, 'gf_screen:cle', 'événement de reprise')
+    T.deepEqual(admin.sent[1].args, { 80, 1 }, 'la page ne choisit aucun destinataire')
+    cible:emit('gf_screen:cle', demande)
+    T.deepEqual(cible.nuiMessages[2], { type = 'cle', session = 80, revision = 1 }, 'reprise sur la capture active')
+    cible:emit('gf_screen:captureStop', 80)
+    cible:emit('gf_screen:cle', demande)
+    T.equal(#cible.nuiMessages + #cible.focusCalls, 3, 'capture arrêtée, ni demande ni focus')
+end
+
+-- Le rappel NUI peut précéder l’accusé du dernier lot.
 sb, envoyes = client()
 start(sb, 7, 1, 'ultra', 102350)
 T.check(sb.nuiMessages[1].bitrate <= 102350 * 5, 'VP8 adapté au budget de repli')
@@ -274,7 +318,12 @@ ecran:emit('gf_screen:viewStart', { session = 8, name = 'Test', preset = 'haute'
 T.equal(ecran.provided.FermerVue(), true, 'la vue consomme Échap')
 T.equal(ecran.nuiMessages[2].type, 'viewStop', 'fermeture locale immédiate')
 T.equal(ecran.provided.FermerVue(), false, 'pas de double fermeture')
-T.deepEqual(commandes, {'screen'}, 'arrêt de la capture demandé une seule fois')
+T.deepEqual(commandes, {}, 'Échap ne peut pas arrêter une vue ultérieure par une commande sans numéro')
+T.equal(#ecran.sent, 1, 'arrêt de la capture demandé une seule fois')
+T.equal(ecran.sent[1] and ecran.sent[1].nom, 'gf_screen:quitter', 'même arrêt que le bouton')
+T.equal(ecran.sent[1] and ecran.sent[1].args[1], 8, 'Échap cible uniquement la vue fermée')
+T.check(not ecran.focus[1] and not ecran.focus[2], 'Échap libère le clavier et la souris')
+T.deepEqual(ecran.couches, { '+gf_screen', '-gf_screen' }, 'Échap restitue le calque')
 ecran:emit('gf_screen:viewStop', 8)
 T.equal(#ecran.nuiMessages, 2, 'confirmation tardive ignorée')
 local vue = client()
@@ -316,6 +365,41 @@ recevoir(10, 1)
 T.equal(#vue.nuiMessages, 6, 'un paquet ou arrêt tardif ne touche pas la vue suivante')
 vue:emit('onResourceStop', 'gf_screen')
 T.equal(vue.nuiMessages[7].type, 'viewStop', 'fermeture de la visionneuse au déchargement')
+T.equal(#vue.focusCalls, 4, 'chaque vue prend puis rend le curseur une fois')
+T.equal(table.concat(vue.couches, ','), '+gf_screen,-gf_screen,+gf_screen,-gf_screen', 'calques équilibrés')
+T.check(vue.focus and not vue.focus[1] and not vue.focus[2], 'aucun curseur résiduel au déchargement')
+
+do
+    local v = client()
+    local function ouvrir(id)
+        v:emit('gf_screen:viewStart', { session = id, name = 'Test', preset = 'ultra' })
+    end
+    T.check(not v:nuiCall('quitter', { session = 6 }).ok, 'aucune fermeture hors visionnage')
+    ouvrir(7)
+    T.check(v.focus[1] and v.focus[2], 'clavier et souris disponibles avant la première image')
+    T.check(not v:nuiCall('panneau', { session = 6 }).ok, 'F10 obsolète ignoré')
+    T.check(v:nuiCall('panneau', { session = 7 }).ok, 'F10 reste disponible')
+    T.equal(table.concat(v.commandesF10), 'admin', 'ouverture du panneau par sa commande habituelle')
+    for _, valeur in ipairs({ false, {}, { session = '7' }, { session = 8 } }) do
+        T.check(not v:nuiCall('quitter', valeur).ok, 'demande sans la session courante rejetée')
+    end
+    T.equal(#v.sent, 0, 'aucune fermeture prématurée')
+    T.check(v:nuiCall('quitter', { session = 7 }).ok, 'fermeture au clic')
+    T.equal(v.nuiMessages[2].type, 'viewStop', 'arrêt immédiat sans attendre le réseau')
+    T.equal(v.nuiMessages[2].session, 7, 'fermeture identifiée')
+    T.check(not v.focus[1] and not v.focus[2], 'rendre le focus local après le clic')
+    T.check(not v:nuiCall('quitter', { session = 7 }).ok, 'double clic sans effet')
+    T.equal(#v.sent, 1, 'une seule demande au serveur')
+    T.equal(v.sent[1].nom, 'gf_screen:quitter', 'demande de fin dédiée')
+    T.equal(v.sent[1].args[1], 7, 'seul le numéro de vue quitte le client')
+    ouvrir(8)
+    v:emit('gf_screen:viewStop', 7)
+    T.check(not v:nuiCall('quitter', { session = 7 }).ok, 'ancien clic ignoré')
+    T.equal(#v.couches, 3, 'la vue suivante reste au premier plan')
+    v:emit('onResourceStop', 'gf_screen')
+    T.equal(#v.couches, 4, 'aucun calque orphelin')
+    T.equal(#v.sent, 1, 'arrêt de ressource sans nouvel ordre du bouton')
+end
 
 -- Deux clients isolés et le serveur échangent les vrais messages pendant
 -- une minute. Les numéros reviennent à un après chaque relance ou réglage.
@@ -395,5 +479,26 @@ serveur:emit('gf_screen:frame', monte[#monte].p)
 T.equal(#serveur.sent, lu, 'fin sans relance du dernier lot')
 T.equal(accuses, 600, 'un accusé par lot sans fuite de crédit sur une minute')
 T.equal(images, 1800, '30 images/s pendant 20 ouvertures et 20 changements de qualité')
-T.equal(#admin.focusCalls + #cible.focusCalls, 0, 'pas de vol de focus pendant une vue')
+T.equal(#cible.focusCalls + #cible.couches, 0, 'aucun vol de focus ni calque chez le joueur observé')
+T.equal(#admin.focusCalls, 40, 'vingt ouvertures et fermetures chez le seul administrateur')
+T.equal(#admin.couches, 40, 'aucun changement de calque au changement de qualité')
+for n, focus in ipairs(admin.focusCalls) do
+    T.check(focus[1] == (n % 2 == 1) and focus[2] == focus[1], 'clavier et souris équilibrés à chaque cycle')
+end
+do
+    local cible, emis = client()
+    start(cible, 80, 1)
+    local test = image(80, 1, 22668) -- 17 001 octets, fin de fragment courte
+    assert(cible:nuiCall('frame', test).ok)
+    local brut = emis[1].p.frames[1].data
+    local rempli = emis[1].p.complement or ''
+    local cout = cible.env.GFScreenFlux.fragments(#brut)
+    local fin = (#brut + #rempli) % cfg.FragmentBytes
+    T.check(fin >= 1280 and fin <= cfg.FragmentBytes - cfg.EnvelopeBytes, 'dernier fragment assez rempli')
+    T.equal(#rempli, 655, 'seul le complément nécessaire est envoyé')
+    T.equal(#brut, 17001, 'aucune modification des octets VP8')
+    T.equal(cible.env.GFScreenFlux.fragments(#brut + #rempli), cout, 'aucun fragment supplémentaire')
+    T.equal(cout, 9, 'décompte des fragments réservé avant émission')
+end
+
 T.finish('screen client')

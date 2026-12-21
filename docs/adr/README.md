@@ -99,3 +99,4 @@ mots.
 | [0024](0024-ecran-admin-direct.md) | encoder le direct admin en VP8 et borner les transferts simultanés avec la killcam | proposé |
 | [0025](0025-zone-staff.md) | réserver le panneau à la prise de service dans une instance dédiée | accepté |
 | [0026](0026-killcam-binaire.md) | transférer la killcam en WebM binaire et isoler les lectures successives | proposé |
+| [0027](0027-fluidite-ecran-admin.md) | récupérer les images du direct après une perte et fermer la vue avec Quitter | proposé |

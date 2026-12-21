@@ -2,7 +2,7 @@
 --  gf_screen - CLIENT
 --  Simple relais entre la page NUI et le réseau : capture côté joueur regardé,
 --  visionneuse côté administrateur. Le serveur seul décide des deux directions.
---  Aucune native de focus : la page reste invisible et ne prend jamais le focus.
+--  Seule la visionneuse prend le focus. La capture reste invisible.
 -- =============================================================================
 
 local flux = GFScreenFlux
@@ -148,9 +148,11 @@ local function expedier(c, lot)
     c.seq = c.seq + 1
     c.couts[c.seq] = { cout = lot.cout, finPrevue = prochainEnvoi }
     enVol = enVol + lot.cout
+    local complement = flux.complement(lot.octets)
     TriggerLatentServerEvent('gf_screen:frame', c.bps, {
         session = c.init.session, revision = c.init.revision, seq = c.seq,
         frames = lot.frames, meta = lot.meta,
+        complement = complement > 0 and string.rep('\0', complement) or nil,
     })
     terminerAttente(c, true)
 end
@@ -236,7 +238,8 @@ RegisterNUICallback('frame', function(data, cb)
     if not frames then return repondre(cb, { ok = false }) end
     c.attente = {
         frames = frames, meta = construireMeta(PlayerPedId(), data.w, data.h),
-        cout = flux.fragments(octets), cb = cb, echeance = GetGameTimer() + Config.MaxWaitMs,
+        cout = flux.fragments(octets), octets = octets, cb = cb,
+        echeance = GetGameTimer() + Config.MaxWaitMs,
     }
     expedier(c, c.attente)
 end)
@@ -269,9 +272,30 @@ RegisterNetEvent('gf_screen:captureStop', function(session)
     SendNUIMessage({ type = 'captureStop' })
 end)
 
+RegisterNetEvent('gf_screen:cle', function(d)
+    if not correspond(capture, d) then return end
+    SendNUIMessage({ type = 'cle', session = d.session, revision = d.revision })
+end)
+
+local function fermerVue(session)
+    if not vue or vue.init.session ~= session then return end
+    vue = nil
+    SetNuiFocus(false, false)
+    SetNuiFocusKeepInput(false)
+    SendNUIMessage({ type = 'viewStop', session = session })
+    -- Le lobby peut reprendre le focus quand le dernier calque disparaît.
+    exports.gf_ui:PopLayer(GetCurrentResourceName())
+end
+
 RegisterNetEvent('gf_screen:viewStart', function(d)
     if type(d) ~= 'table' or not flux.identifiant(d.session) or not Config.Presets[d.preset] then return end
     if type(d.name) ~= 'string' or #d.name > 64 then return end
+    if vue and vue.init.session == d.session then return end
+    if not vue then
+        exports.gf_ui:PushLayer(GetCurrentResourceName())
+        SetNuiFocus(true, true)
+        SetNuiFocusKeepInput(false)
+    end
     vue = {
         revision = 0,
         init = { type = 'viewStart', name = d.name, preset = d.preset, session = d.session },
@@ -279,21 +303,41 @@ RegisterNetEvent('gf_screen:viewStart', function(d)
     SendNUIMessage(vue.init)
 end)
 
-local function fermerVue()
-    if not vue then return false end
-    vue = nil
-    SendNUIMessage({ type = 'viewStop' })
+RegisterNetEvent('gf_screen:viewStop', fermerVue)
+
+-- Le menu et la NUI peuvent recevoir le même appui sur Échap.
+-- La seconde fermeture ne doit rien expédier, même après une réouverture.
+local function quitterVue(session)
+    if not vue or vue.init.session ~= session then return false end
+    fermerVue(session)
+    TriggerServerEvent('gf_screen:quitter', session)
     return true
 end
 
 exports('FermerVue', function()
-    if not fermerVue() then return false end
-    ExecuteCommand('screen')
-    return true
+    return quitterVue(vue and vue.init.session)
 end)
 
-RegisterNetEvent('gf_screen:viewStop', function(session)
-    if vue and vue.init.session == session then fermerVue() end
+local function vueCourante(d)
+    return vue ~= nil and type(d) == 'table' and d.session == vue.init.session
+end
+
+RegisterNUICallback('quitter', function(d, cb)
+    repondre(cb, { ok = type(d) == 'table' and quitterVue(d.session) })
+end)
+
+RegisterNUICallback('panneau', function(d, cb)
+    if not vueCourante(d) then return repondre(cb, { ok = false }) end
+    ExecuteCommand('admin')
+    repondre(cb, { ok = true })
+end)
+
+RegisterNUICallback('cle', function(d, cb)
+    if not vueCourante(d) or d.revision ~= vue.revision or vue.revision == 0 then
+        return repondre(cb, { ok = false })
+    end
+    TriggerServerEvent('gf_screen:cle', d.session, d.revision)
+    repondre(cb, { ok = true })
 end)
 
 RegisterNetEvent('gf_screen:frame', function(d)
@@ -316,5 +360,5 @@ AddEventHandler('onResourceStop', function(resourceName)
         arreterCapture()
         SendNUIMessage({ type = 'captureStop' })
     end
-    fermerVue()
+    if vue then fermerVue(vue.init.session) end
 end)

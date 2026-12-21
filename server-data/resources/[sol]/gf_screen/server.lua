@@ -18,6 +18,7 @@ local META_COUNT = 10
 
 local Watching = {} -- [admin] = vue, durée et budget du relais
 local Viewer = {}   -- [cible] = admin
+local Demandes = {} -- dernière commande par joueur, même pendant la vérification des droits
 
 local function reply(src, msg)
     if src == 0 then
@@ -100,6 +101,24 @@ local function stop(admin, message, silencieux)
     end
 end
 
+-- Un clic tardif ne peut arrêter ni une autre vue ni celle d'un autre admin.
+RegisterNetEvent('gf_screen:quitter', function(session)
+    local src = source
+    local etat = Watching[src]
+    if etat and etat.session == session then stop(src) end
+end)
+
+-- Après une perte, le lecteur peut demander une nouvelle référence VP8.
+-- Ne jamais retransmettre de données de l'admin ni relancer la capture.
+RegisterNetEvent('gf_screen:cle', function(session, revision)
+    local vue = Watching[source]
+    if not vue or vue.session ~= session or vue.revision ~= revision then return end
+    local now = GetGameTimer()
+    if now - vue.startedAt >= Config.MaxSeconds * 1000 or now < (vue.prochaineCle or 0) then return end
+    vue.prochaineCle = now + 1000
+    TriggerClientEvent('gf_screen:cle', vue.target, { session = vue.session, revision = vue.revision })
+end)
+
 -- Une révision identifie l'encodeur actif. La session et son échéance ne
 -- changent pas lorsque l'administrateur règle la qualité de la même vue.
 local function configurer(etat, preset)
@@ -129,10 +148,18 @@ end
 
 -- screen <id> [basse|moyenne|haute|ultra] : ouvre une vue ; screen seul : arrête la vue.
 RegisterCommand('screen', function(src, args)
+    -- Chaque lecture du rôle peut attendre la base. Un clic sur Quitter
+    -- ou un changement de vue intervenu entre-temps doit rester prioritaire.
+    local initiale, demande = Watching[src], {}
+    Demandes[src] = demande
+    local function depassee()
+        return Demandes[src] ~= demande or Watching[src] ~= initiale
+    end
     if not estAdmin(src) then
         core:Notify(src, 'Réservé aux administrateurs.')
         return
     end
+    if depassee() then return end
     if src == 0 then
         reply(src, 'Commande à utiliser en jeu.')
         return
@@ -168,6 +195,7 @@ RegisterCommand('screen', function(src, args)
         reply(src, 'Tu ne peux pas agir sur ce joueur.')
         return
     end
+    if depassee() then return end
 
     -- Deux administrateurs ne peuvent pas regarder la même cible : refus
     -- explicite, sans toucher à la vue déjà en cours.
@@ -206,6 +234,10 @@ RegisterNetEvent('gf_screen:frame', function(payload)
     if now - vue.startedAt >= Config.MaxSeconds * 1000 then return end
     local frames, octets = flux.valider(payload.frames)
     if not frames then return end
+    -- Champ facultatif du trajet montant, jamais relayé au spectateur.
+    local complement = payload.complement
+    if complement ~= nil and (type(complement) ~= 'string'
+        or #complement ~= flux.complement(octets)) then return end
     local relayer, accuser = flux.accepter(vue.reserve, now, #frames, flux.fragments(octets))
     if not accuser then return end
     TriggerClientEvent('gf_screen:ack', src, {
@@ -242,6 +274,7 @@ end)
 AddEventHandler('playerDropped', function()
     local src = source
 
+    Demandes[src] = nil
     -- Admin parti : captureStop vers sa cible, aucun message, aucun viewStop
     -- inutile vers un joueur déjà déconnecté.
     if Watching[src] then

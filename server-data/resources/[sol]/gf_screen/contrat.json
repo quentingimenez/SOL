@@ -5,7 +5,9 @@
   ],
   "consomme": [
     "gf_admin:LogAction",
-    "gf_core:GetWeaponThumbList"
+    "gf_core:GetWeaponThumbList",
+    "gf_ui:PopLayer",
+    "gf_ui:PushLayer"
   ],
   "emet": [],
   "ecoute": [],
@@ -18,7 +20,8 @@
   "dependances": {
     "dures": [
       "gf_admin",
-      "gf_core"
+      "gf_core",
+      "gf_ui"
     ],
     "optionnelles": [
       "gf_admin"

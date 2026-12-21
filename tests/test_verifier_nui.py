@@ -34,7 +34,7 @@ def charger_script(nom: str):
 
 verifier = charger_script("verifier_nui")
 
-PAGES_DEFAUT = ["gf_admin", "gf_maps", "gf_menu"]
+PAGES_DEFAUT = ["gf_admin", "gf_maps", "gf_menu", "gf_screen"]
 LIGNE_PRET = "[gf_testbridge] prêt (développement)"
 LIGNE_CLIENT = "[gf_testbridge] client prêt id=1"
 
@@ -161,7 +161,8 @@ class ExecutionNui(unittest.TestCase):
             )
         return code, sortie.getvalue()
 
-    def test_succes_trois_pages(self) -> None:
+    def test_succes_quatre_pages(self) -> None:
+        self.assertEqual(list(verifier.PAGES_DEFAUT), PAGES_DEFAUT)
         avec = tempfile.TemporaryDirectory()
         self.addCleanup(avec.cleanup)
         contexte = ContexteFaux()

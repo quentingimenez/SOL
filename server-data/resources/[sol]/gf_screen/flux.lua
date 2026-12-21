@@ -31,6 +31,16 @@ function F.fragments(octets)
     return math.ceil((octets + Config.EnvelopeBytes) / FRAGMENT)
 end
 
+-- Sur les envois montants fragmentés, les fins de lot très courtes coïncident
+-- avec des retards de plusieurs centaines de ms (mesures de l'ADR 0027).
+-- Remplir seulement la place déjà réservée, hors enveloppe et hors VP8.
+function F.complement(octets)
+    local fragments = F.fragments(octets)
+    if fragments == 1 then return 0 end
+    local cible = (fragments - 1) * FRAGMENT + 1280
+    return math.max(0, cible - octets)
+end
+
 -- Compter aussi les en-têtes et le dernier fragment, même partiellement rempli.
 function F.dureeMs(fragments, bps)
     return math.ceil(fragments * FRAGMENT * 1000 / bps)

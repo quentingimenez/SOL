@@ -447,9 +447,12 @@ python scripts/verifier_nui.py
 - Il lance le client FiveM s'il ne tourne pas déjà
   (`FiveM.exe +connect 127.0.0.1:30120`), attend
   `[gf_testbridge] client prêt id=…`, puis, pour chaque page (`gf_admin`,
-  `gf_maps`, `gf_vehicles`, `gf_menu`) : `gf_bridge open <page>`, attente de la
-  ligne `etat=ouvert`, capture, `gf_bridge close <page>`, attente de
-  `etat=ferme calques=0`, capture.
+  `gf_maps`, `gf_menu`, `gf_screen`), il exécute `gf_bridge open <page>`,
+  attend `etat=ouvert`, capture le rendu, exécute `gf_bridge close <page>`,
+  attend `etat=ferme calques=0` puis reprend une capture. Pour `gf_screen`,
+  il ouvre la visionneuse locale avec **Quitter** et sans flux vidéo.
+  La [vérification du flux à deux](tests.md#direct-admin-à-deux-joueurs)
+  complète ce contrôle de calque et de rendu.
 - La similarité entre la capture ouverte et la capture fermée doit être
   **inférieure** au seuil (0,98 par défaut) : une page qui ne change pas le
   rendu est un échec. Les captures vont dans
@@ -463,7 +466,7 @@ python scripts/verifier_nui.py
   manquant (passerelle désactivée, client absent, timeout, sortie dans le
   dépôt).
 
-Au poste de développement, les quatre pages sont réservées aux admins. Avec le
+Au poste de développement, prévoir un admin pour les commandes protégées. Avec le
 client connecté, `gf_bridge whoami` imprime dans la console
 `[gf_testbridge] identifiants : license:…` ; pose le principal par rcon avec
 `add_principal identifier.license:… group.admin`, ou renseigne

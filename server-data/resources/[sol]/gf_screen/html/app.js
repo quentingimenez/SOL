@@ -46,11 +46,14 @@
   var viewerImage = document.getElementById('viewer-image');
   var viewerHint = document.getElementById('viewer-hint');
   var viewerFps = document.getElementById('viewer-fps');
+  const quitter = document.getElementById('viewer-quit');
   var infoStream = document.getElementById('info-stream');
   var infoPlayer = document.getElementById('info-player');
 
   let lecteur = null;
-  let arreterCapture = null;
+  let sessionVue = null;
+  let echap = null;
+  let capture = null;
   var frameTimes = [];      /* images effectivement dessinées sur les deux dernières secondes */
   var totalBytes = 0;       /* somme des poids estimés en Ko */
   var totalCount = 0;
@@ -155,11 +158,42 @@
       ' | ' + state;
   }
 
+  quitter.addEventListener('click', async () => {
+    if (sessionVue === null || quitter.disabled) return;
+    const session = sessionVue;
+    quitter.disabled = true;
+    const retour = await post('quitter', { session });
+    if (sessionVue === session && !retour?.ok) quitter.disabled = false;
+  });
+
+  window.addEventListener('keydown', event => {
+    if (sessionVue === null || event.repeat) return;
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      echap = sessionVue;
+    } else if (event.code === 'F10') {
+      event.preventDefault();
+      post('panneau', { session: sessionVue });
+    }
+  });
+
+  // Le menu du jeu vérifie l'appui. Garder le focus jusqu'au relâchement
+  // pour que la même touche ne puisse pas aussitôt ouvrir la pause.
+  window.addEventListener('keyup', event => {
+    if (event.code !== 'Escape') return;
+    if (sessionVue !== null && echap === sessionVue) quitter.click();
+    echap = null;
+  });
+
   function onViewStart(data) {
     if (lecteur) lecteur.fermer();
-    lecteur = GFScreenLecteur.creer(viewerImage, data.session, onDisplay);
+    sessionVue = data.session;
+    echap = null;
+    quitter.disabled = false;
+    lecteur = GFScreenLecteur.creer(viewerImage, data.session, onDisplay,
+      revision => post('cle', { session: data.session, revision }));
     if (viewerTitle) viewerTitle.textContent = 'ÉCRAN DE ' + (typeof data.name === 'string' ? data.name : DASH);
-    if (viewerHint) viewerHint.textContent = "ÉCHAP · Fermer la vue";
+    if (viewerHint) viewerHint.textContent = 'ÉCHAP · Fermer la vue  |  F10 · Régler la qualité';
     resetStats();
     streamPreset = typeof data.preset === 'string' ? truncate(data.preset, 32) : '';
     lastMeta = null;
@@ -181,7 +215,10 @@
     }
   }
 
-  function onViewStop() {
+  function onViewStop(session) {
+    if (session !== undefined && session !== sessionVue) return;
+    sessionVue = null;
+    echap = null;
     setViewerVisible(false);
     if (lecteur) lecteur.fermer();
     lecteur = null;
@@ -193,8 +230,8 @@
   }
 
   function stopCapture() {
-    if (arreterCapture) arreterCapture();
-    arreterCapture = null;
+    if (capture) capture.arreter();
+    capture = null;
   }
 
   /* --- Messages NUI ----------------------------------------------------- */
@@ -205,12 +242,13 @@
       switch (data.type) {
         case 'captureStart':
           stopCapture();
-          arreterCapture = GFScreenCapture.demarrer(data, lot => post('frame', lot));
+          capture = GFScreenCapture.demarrer(data, lot => post('frame', lot));
           break;
+        case 'cle': if (capture) capture.demanderCle(data); break;
         case 'captureStop': stopCapture(); break;
         case 'viewStart': onViewStart(data); break;
         case 'frame': if (lecteur) lecteur.recevoir(data); break;
-        case 'viewStop': onViewStop(); break;
+        case 'viewStop': onViewStop(data.session); break;
         default: break;
       }
     } catch (e) {

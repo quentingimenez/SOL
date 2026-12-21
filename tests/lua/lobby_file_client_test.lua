@@ -39,6 +39,7 @@ vecteur.__len = function() return 0 end
 
 local sb = F.sandbox({
     resource = 'gf_lobby',
+    exports = { gf_ui = { GetLayers = function() return { count = 0 } end } },
     globals = {
         print = function() end,
         RegisterCommand = function() end,

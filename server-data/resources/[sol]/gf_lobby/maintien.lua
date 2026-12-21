@@ -45,13 +45,24 @@ local function tenir()
     end
 end
 
--- Masque la NUI du lobby tant que gf_ui signale une page ouverte.
-AddEventHandler('gf_ui:layersChanged', function(count)
-    if not GFLobbyClient.etat() or type(count) ~= 'number' then return end
+-- Un direct peut s'ouvrir ou se fermer en partie. Relire la pile au retour
+-- au lobby et à la réouverture de la page, même sans nouvel événement.
+function GFLobbyClient.synchroniserCalques(count)
+    if count == nil then
+        -- gf_ui est optionnel pour le lobby et peut redémarrer à part.
+        local ok, nombre = pcall(function() return exports.gf_ui:GetLayers().count end)
+        count = ok and type(nombre) == 'number' and nombre or 0
+    end
     SendNUIMessage({ type = 'menuOverlay', data = { open = count > 0 } })
     if count > 0 then return end
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(false)
+end
+
+AddEventHandler('gf_ui:layersChanged', function(count)
+    if not GFLobbyClient.etat() or type(count) ~= 'number' then return end
+    GFLobbyClient.synchroniserCalques(count)
+    if count > 0 then return end
     -- La page fermée a pu laisser le personnage dégelé, masqué ou ailleurs : la
     -- scène se vérifie tout de suite, sans attendre le prochain état. Sans
     -- scène à refaire (éditeur de personnage, interface suspendue), le

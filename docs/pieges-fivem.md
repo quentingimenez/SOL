@@ -413,6 +413,20 @@ par `gf_thumbs` et dans le code public de FiveM (`citizenfx/fivem`, commit
 
 ## 12. Réseau
 
+- **Une moyenne élevée peut masquer des gels.** Avec FiveM à 60 i/s sur
+  le serveur de développement Windows, un direct en Haute affichait 29,5 i/s
+  et sept pauses de 200 ms ou plus en 31 s. Un lot avec une image clé a mis
+  859 ms de la capture à la réception. Des lots suivants l'ont dépassé.
+  Le [réassemblage de FiveM](https://github.com/citizenfx/fivem/blob/master/code/components/citizen-resources-core/src/EventReassemblyComponent.cpp)
+  prévoit des attentes de 250 ms avant de réessayer des fragments.
+  Sur un premier échantillon de 9 466 lots en local, les 91 retards de montée
+  de plus de 300 ms se situaient tous hors de la plage de 1 280 à 1 535
+  octets de données utiles modulo 2 047. Un essai limité aux grands lots
+  a encore donné 903 ms sur une clé de 13 310 octets. Ces observations
+  ont guidé le réglage de la fin de chaque envoi fragmenté.
+  Mesurer séparément la capture, la réception serveur, la réception NUI
+  et les instants de dessin. Ne consigner que les tailles, les séquences
+  et les temps. Voir [le direct admin](adr/0027-fluidite-ecran-admin.md).
 - **Un client envoie au plus 150 fragments par seconde, rafale 175.** Un
   événement latent client vers serveur est découpé en fragments de 2047 octets ;
   chacun consomme un jeton du limiteur `latentEventFlood` du joueur. Les

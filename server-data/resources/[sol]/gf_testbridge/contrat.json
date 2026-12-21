@@ -5,6 +5,8 @@
     "gf_ui:GetLayers"
   ],
   "emet": [
+    "gf_screen:viewStart",
+    "gf_screen:viewStop",
     "gf_testbridge:clientPret",
     "gf_testbridge:demande",
     "gf_testbridge:fermer",

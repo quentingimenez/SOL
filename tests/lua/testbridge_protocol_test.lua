@@ -27,7 +27,9 @@ do
     G = sb.env.GfTestbridge
     T.equal(type(G), 'table', 'GfTestbridge est une table')
 
-    T.equal(#G.PAGES, 3, 'trois pages')
+    T.equal(#G.PAGES, 4, 'quatre pages')
+    T.check(G.estPage('gf_screen'), 'visionneuse de direct')
+    T.equal(G.commande('gf_screen'), nil, 'le test de la visionneuse ne doit pas viser un joueur')
     T.equal(G.estPage('gf_admin'), true, 'estPage gf_admin')
     T.equal(G.estPage('gf_maps'), true, 'estPage gf_maps')
     T.equal(G.estPage('gf_vehicles'), false, 'gf_vehicles : plus de commande /customveh pour ouvrir sa page')

@@ -277,6 +277,9 @@ local function newGame(initial)
 
     local sb = F.sandbox({ resource = 'gf_lobby', globals = globals })
     world.sb = sb
+    sb.env.exports.gf_ui = {
+        GetLayers = function() return { count = world.layers or 0 } end,
+    }
     sb.now = 1000 -- 0 means "the page was never seen" for the watchdog
 
     -- The scripts and their order come from the manifest, as in the game.
@@ -792,6 +795,55 @@ do
     world.sb:emit('gf_ui:layersChanged', 0)
     T.equal(#world.sb.focusCalls, focusBefore, message .. ': focus not taken')
     T.equal(#world.sb.nuiMessages, nuiBefore, message .. ': page not told')
+end
+
+-- gf_ui reste optionnel pour le lobby, y compris pendant une relance.
+for _, lire in ipairs({
+    function() error('gf_ui arrêté') end,
+    function() return {} end,
+    function() return { count = 'inconnu' } end,
+}) do
+    local world = inLobby()
+    local sb = world.sb
+    sb.env.exports.gf_ui.GetLayers = lire
+    sb:emit('gf_ui:layersChanged', 1, 'gf_screen')
+    local avant = #sb.focusCalls
+    world.commands.lobbyui()
+    local dernier = sb.nuiMessages[#sb.nuiMessages]
+    T.check(dernier.type == 'menuOverlay' and not dernier.data.open, 'sans pile disponible, le lobby reste visible')
+    T.check(#sb.focusCalls > avant and sb.focus[1] and sb.focus[2], 'retour du clavier et de la souris sans gf_ui')
+end
+
+-- Le direct peut survivre au changement de mode, ou se fermer en partie.
+for _, conserve in ipairs({ true, false }) do
+    local world = inLobby()
+    local sb = world.sb
+    world.layers = 1
+    sb:emit('gf_ui:layersChanged', 1, 'gf_screen')
+    world.mode = 'redzone'
+    sb:emit('gf_core:modeChanged', 'redzone')
+    if not conserve then
+        world.layers = 0
+        sb:emit('gf_ui:layersChanged', 0)
+    end
+    world.mode = 'lobby'
+    sb:emit('gf_core:modeChanged', 'lobby')
+    local avant = #sb.nuiMessages
+    world:receive(newState())
+    local masque
+    for i = avant + 1, #sb.nuiMessages do
+        local m = sb.nuiMessages[i]
+        if m.type == 'menuOverlay' then masque = m.data.open end
+    end
+    T.equal(masque, conserve, 'le masque du lobby reflète la vue encore ouverte au retour')
+    T.equal(sb.focus[1], not conserve, 'le lobby ne recouvre pas le direct')
+    world.commands.lobbyui()
+    T.equal(sb.focus[1], not conserve, 'lobbyui respecte le calque de la visionneuse')
+    if conserve then
+        world.layers = 0
+        sb:emit('gf_ui:layersChanged', 0)
+        T.check(sb.focus[1] and sb.focus[2], 'Quitter rend bien les commandes au lobby')
+    end
 end
 
 -- First character not created yet: closing a page keeps the creator scene.

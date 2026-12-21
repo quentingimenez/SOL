@@ -904,6 +904,14 @@ configuration du serveur. Le test Windows à un client a permis de fermer
 et rouvrir le direct pendant le transfert de 21 morceaux d'un clip factice
 de 2,7 Mo sans déconnexion.
 
+Le [lecteur du direct](adr/0027-fluidite-ecran-admin.md) peut demander une
+nouvelle image clé en cas de perte. Le serveur limite cette demande à une
+par seconde pour la vue active. La réponse vidéo utilise les mêmes crédits
+que les autres lots. La cible complète les fins courtes des envois
+fragmentés sans changer le nombre de fragments réservés. Pour chaque
+qualité, relever les écarts entre images
+successives et le nombre de pauses de 200 ms ou plus sur 30 secondes.
+
 **À confirmer** avec le [scénario à deux joueurs](tests.md#direct-admin-à-deux-joueurs)
 en conditions réseau réelles, avec une élimination, le clip du tireur et
 la fermeture du direct pendant le transfert.
