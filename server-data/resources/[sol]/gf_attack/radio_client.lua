@@ -5,42 +5,20 @@ local GESTE_RADIO = 1 | 16 | 32 -- boucle secondaire limitée au haut du corps
 local canal, membres, volumes = nil, {}, {}
 local appui, autorise, generation = false, false, 0
 local objet, acteur
-local sortieEnCours, apresRoulade = false, false
-local clips = {}
-for direction, angles in pairs({ fwd = { '00', '45', '-45', '90', '135' },
-                                  bwd = { '135', '-135', '180', '-45', '-90' } }) do
-    for phase = 1, 2 do
-        for _, angle in ipairs(angles) do
-            clips[#clips + 1] = ('combatroll_%s_p%d_%s'):format(direction, phase, angle)
-        end
-    end
-end
+local apresRoulade = false
 
--- Le raccourci reste efficace sur un appui bref, indépendamment du réseau.
-local function finirRoulade(ped)
-    if sortieEnCours then return end
-    sortieEnCours = true
-    local debut = GetGameTimer()
-    CreateThread(function()
-        while ped == PlayerPedId() and not IsEntityDead(ped) and not IsPedRagdoll(ped)
-            and LocalPlayer.state.gf_mode == 'attack' and GetIsTaskActive(ped, COMBAT_ROLL) do
-            -- Certains packs ne publient pas le clip natif. Demander alors
-            -- une sortie normale à GTA, sans réinitialiser la position.
-            if GetGameTimer() - debut >= 130 then
-                ClearPedTasks(ped)
-                break
-            end
-            for _, banque in ipairs({ 'move_strafe@roll', 'move_strafe@roll_fps' }) do
-                for _, clip in ipairs(clips) do
-                    if IsEntityPlayingAnim(ped, banque, clip, 3) then
-                        SetEntityAnimSpeed(ped, banque, clip, 8.0)
-                    end
-                end
-            end
-            Wait(0)
-        end
-        sortieEnCours = false
-    end)
+-- Une seule interruption dans la frame d'appui. Ne jamais replacer le joueur
+-- à la frame suivante : il peut déjà avoir repris sa course ou son tir.
+local function annulerRoulade(ped)
+    local avant = GetEntityCoords(ped)
+    ClearPedTasksImmediately(ped)
+    local apres = GetEntityCoords(ped)
+    local dx, dy = apres.x - avant.x, apres.y - avant.y
+    if dx * dx + dy * dy > 0.0001 then
+        -- Corriger seulement un décalage horizontal créé par l'interruption.
+        -- Laisser au moteur la hauteur debout, notamment en pente.
+        SetEntityCoordsNoOffset(ped, avant.x, avant.y, apres.z, true, true, false)
+    end
 end
 
 local function armePrioritaire(ped)
@@ -155,7 +133,7 @@ RegisterCommand('+gf_teamradio', function()
     if appui or not disponible() then return end
     local ped = PlayerPedId()
     apresRoulade = GetIsTaskActive(ped, COMBAT_ROLL)
-    if apresRoulade then finirRoulade(ped) end
+    if apresRoulade then annulerRoulade(ped) end
     appui = true
     generation = generation + 1
     local ticket = generation
