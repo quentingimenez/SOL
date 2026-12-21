@@ -95,7 +95,10 @@
       const img = new Image();
       img.onload = () => host.replaceChildren(img);
       img.alt = map.name;
-      img.src = 'img/zones/' + map.id + '.png';
+      // Les deux plans vectoriels suivent les routes des captures GTA.
+      // Les prochaines zones conservent le chargement automatique de leur photo.
+      const plan = map.id === 'attack_1795564397_1746' || map.id === 'attack_1796088672_7584';
+      img.src = 'img/zones/' + map.id + (plan ? '.svg' : '.png');
     }
   }
 

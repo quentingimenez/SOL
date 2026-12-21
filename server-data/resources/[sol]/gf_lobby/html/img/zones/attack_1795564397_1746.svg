@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="69 318 520 128" role="img" aria-label="Parking">
+  <rect x="69" y="318" width="520" height="128" fill="#101010"/>
+  <g fill="#202020">
+    <path d="M94 311L163 224L287 277L251 311L135 296Z M123 327L198 338L230 323L276 345L209 431L100 390Z"/>
+    <path d="M250 442L345 319L373 285L466 294L438 378L369 454L286 458Z"/>
+    <path d="M422 446L497 348L531 362L467 444Z M476 331L515 286L548 304L504 349Z"/>
+    <path d="M77 420L99 395L175 426L149 464Z"/>
+  </g>
+  <g fill="none" stroke="#808080" stroke-width="6" stroke-linejoin="round">
+    <path d="M5 420L107 285L195 295Q199 295 204 286Q209 275 222 281L282 308Q294 314 302 305L324 285Q328 281 351 291"/>
+    <path d="M88 311L131 330L145 351L224 387Q238 394 244 385Q250 377 235 372L215 363Q197 354 216 333M188 370L164 400"/>
+    <path d="M104 408L82 412L68 433Q64 442 74 447L171 486M113 467L146 426"/>
+    <path d="M198 520L253 436Q261 423 280 422M292 436L228 489M395 451L334 532"/>
+    <path d="M410 282Q510 312 453 378L406 435Q370 477 301 438Q260 416 283 385L376 260" stroke-width="9"/>
+    <path d="M337 445L392 370M405 308L421 294M423 442L554 274M497 342Q538 354 527 367"/>
+    <ellipse cx="401" cy="339" rx="40" ry="30"/>
+    <path d="M402 368L436 302" stroke="#414141" stroke-width="8"/>
+    <path d="M368 287Q390 281 448 305Q493 323 457 365L400 429Q379 456 328 441L302 429Q278 415 293 387L381 269"/>
+  </g>
+  <path d="M320 432L287 405L303 371L344 331L359 339L369 360L374 363Z" fill="#db1721" stroke="#ff4147" stroke-width="1.5" stroke-linejoin="round"/>
+  <g transform="translate(329 382) scale(.78)" fill="#fff" stroke="#141414" stroke-width="2" stroke-linejoin="round">
+    <path d="M-7 4C-14 3-13-10 0-10S14 3 7 4L6 8H-6Z"/>
+    <path fill="#141414" stroke="none" d="M-9-3L-2-1Q-3 4-7 2Q-10 1-9-3M9-3L2-1Q3 4 7 2Q10 1 9-3M0 1L2 4H-2Z"/>
+    <path d="M-3 5V8M0 5V8M3 5V8"/>
+  </g>
+</svg>
