@@ -303,8 +303,8 @@ do
         T.equal(#s.envois('gf_lobby:state', src), 1, 'fin de match : un seul état pour ' .. src)
     end
     T.check(s.diffusions(300) >= 1 and s.diffusions(300) <= 2, 'fin de match : retours groupés')
-    T.equal(s.dernier('gf_lobby:queue', 300).queue.size, 300, 'fin de match : file à jour')
-    T.equal(s.dernier('gf_lobby:state', 1).queue.size, 300, 'fin de match : l état complet porte la file à jour')
+    T.equal(s.dernier('gf_lobby:queue', 300).queue.size, 270, 'fin de match : file à jour')
+    T.equal(s.dernier('gf_lobby:state', 1).queue.size, 270, 'fin de match : l état complet porte la file à jour')
     T.check((s.appels.parcours or 99) <= 3, 'fin de match : file parcourue au plus trois fois')
 end
 

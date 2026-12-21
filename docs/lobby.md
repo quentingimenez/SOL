@@ -96,10 +96,8 @@ Aucune grille ni ligne de balayage ne recouvre la scène.
   inscrit **son escouade** dans la file (tous les membres doivent être dans le
   lobby et avoir un personnage) ; le bouton devient **QUITTER LA FILE** pour le
   chef inscrit et **EN FILE** désactivé avec l'indice « Le chef gère la file »
-  pour les autres membres. Le compteur « En file · N/20 joueurs » est visible
-  par **tous** les joueurs du lobby ; pour un joueur non inscrit, l'indice est
-  « File : N/20 joueurs ». L'inscription survit au lancement d'une partie :
-  au retour au lobby, l'escouade est recomptée et peut relancer. Pour Redzone,
+  pour les autres membres. La carte indique les joueurs actifs et en file.
+  Chaque partie nécessite une nouvelle inscription. Pour Redzone,
   il lance l'escouade, qui quitte la file en entrant. Le bouton
   est désactivé si le mode est indisponible ou pendant un lancement ;
 - la carte Redzone affiche les places (« 100/100 joueurs ») et le badge
@@ -193,76 +191,24 @@ Le personnage existe : le lobby s'affiche directement, sans écran de création.
 ### 3.4 Lancement
 
 1. Le chef choisit un mode (`selectMode`), diffusé à l'escouade.
-2. **Attaque de zone** : `play {mode='attack'}` inscrit l'escouade du chef dans
-   la file. Seul le chef peut inscrire son escouade ; les mêmes contrôles de mode
-   et de cooldown s'appliquent. Si l'escouade est déjà inscrite, le serveur ne
-   fait que notifier « Ton escouade est déjà dans la file (N/MIN joueurs). »
-   sans la retirer. Sinon, tous les membres doivent être dans le lobby et avoir
-   un personnage ; l'inscription est alors enregistrée avec la notification
-   « Escouade inscrite dans la file : N/MIN joueurs. ». Le serveur envoie
-   `queue = { mode = 'attack', size = N, min = 20, max = 30,
-   joined = true|false, parties = <nombre d'escouades prêtes> }` : tout de suite
-   à l'escouade, puis à tout le lobby (§6.4). `size` est le total des joueurs des escouades prêtes ; une escouade est
-   prête si elle existe, a au moins un membre, n'est pas en cours de lancement
-   et que tous ses membres sont éligibles (dans le lobby + personnage). La file
-   est **par escouade**, persistante et visible par tous : il n'y a plus
-   d'inscription automatique des joueurs du lobby ni de propriétaire.
-   - Le chef retire son escouade avec
-     `selectMode {mode='attack', cancel=true}` : ce callback transmet la table
-     telle quelle au serveur, contrairement à `play` qui ne garde que `mode`.
-     Messages : « Seul le chef peut retirer l'escouade de la file. », « Ton
-     escouade n'est pas dans la file. » ou « Escouade retirée de la file. ».
-     L'escouade voit le retrait tout de suite, la NUI n'est jamais fermée
-     pendant l'attente.
-   - L'inscription ne disparaît **que** par annulation du chef, lancement d'un
-     autre mode (l'escouade quitte la file en entrant en Redzone ; refusée faute
-     de place, elle y reste) ou disparition de
-     l'escouade. Elle survit au lancement d'une partie : au retour au lobby,
-     l'escouade est recomptée automatiquement et peut relancer.
-   - Un thread serveur vérifie le seuil toutes les 500 ms. Le drapeau
-     `launchPending` garantit un seul lancement à la fois. Si un match d'Attaque
-     est déjà démarré et que `exports.gf_attack:CanJoin()` est faux, la file
-     attend sa fin. Sinon, `ready` + `pick` retiennent des escouades **entières**
-     dans l'ordre FIFO : `pick` saute une escouade qui dépasserait `max` et
-     continue, sans jamais en couper une, et renvoie `nil` si le total est
-     inférieur à `min` (20, configurable). Chaque escouade retenue est marquée
-     `launching = true`, reçoit `gf_lobby:launching`, puis un `SetTimeout(700)`
-     appelle `exports.gf_core:SetMode` pour chaque membre encore éligible, en
-     sautant ceux déjà dans le mode. `launching = false` est remis sur toutes
-     les escouades retenues, `launchPending = false`, et la file est diffusée.
-     Un membre resté au lobby (lancement raté) reçoit l'état de son escouade.
-     En cas d'échec partiel ou total, le chef concerné reçoit « Impossible de
-     lancer la partie. » ou « Partie lancée pour X/Y joueurs. ». Le nombre de
-     joueurs et d'escouades lancés est journalisé. `PlayersToStart = attackMin`
-     et `MaxPlayers = attackMax` restent alignés.
-     Au lancement de la file, `gf_lobby` transmet les escouades à `gf_attack`
-     via l'export `RegisterSquads`. `gf_attack` place une escouade entière dans
-     le même camp : l'équilibrage ne déplace que des escouades entières et
-     accepte un écart d'effectif plutôt que de couper une escouade.
-   - L'export `gf_lobby:ForceLaunchQueue(maxPlayers)` permet un lancement forcé
-     sans seuil : il retient les escouades prêtes **entières** dans l'ordre FIFO,
-     dans la limite des places, puis les lance par le même chemin que le thread
-     (`launching`, `RegisterSquads`, `SetMode` après 700 ms) ; l'inscription à la
-     file survit au lancement. Il renvoie le nombre de joueurs lancés, `0` si
-     aucune escouade n'est prête ou si la limite est absente ou inférieure à 1,
-     et `-1` si un lancement est déjà en cours ou si le mode attack est
-     indisponible. `/startround` (admin, `gf_attack`) appelle d'abord
-     l'export avec les places restantes : un admin inscrit avec son escouade
-     part avec elle. Au coup d'envoi (`SetTimeout(2500)`, après l'arrivée des
-     joueurs), l'admin entre seul s'il n'est pas déjà dans le mode, puis la
-     manche démarre.
-   - `/attack` ramène le joueur au lobby : l'inscription à la file se fait
-     depuis la NUI.
-   - **Vote de la carte** : tout joueur éligible dont l'escouade est inscrite
-     dans la file peut voter pour la carte du prochain match. Cliquer sa carte
-     enregistre le vote ; re-cliquer la même carte ou envoyer `id=false` retire
-     le vote (toggle). Le décompte tient **un vote par joueur** et ne considère
-     que les votes des joueurs présents dans la file : un vote d'un joueur
-     sorti de la file n'est pas compté. En cas d'égalité, la carte gagnante est
-     tirée au hasard ; s'il n'y a aucun vote, la rotation actuelle s'applique.
-     Au lancement, `gf_lobby` transmet la carte retenue à `gf_attack` par
-     l'export `SetNextMap`, puis remet tous les votes à zéro pour le match
-     suivant.
+2. **Attaque de zone**. Le chef inscrit son escouade en cliquant sur **Jouer**.
+   Tous ses membres doivent être au lobby avec un personnage. Le chef peut
+   quitter la file sans affecter l'escouade. La recherche laisse les onglets
+   accessibles et les compteurs se mettent à jour sur la carte du mode.
+   - À 20 joueurs, `gf_lobby:matchPrompt` ouvre la confirmation. Espace valide
+     la participation. Les retardataires peuvent rejoindre jusqu'à 30 joueurs.
+     Un arrivant dispose d'au moins quatre secondes pour accepter.
+   - En cas d'expiration, seuls les absents sont retirés. Les joueurs prêts
+     gardent leur priorité. Un membre absent est séparé du reste de son groupe.
+   - Une fois tous les joueurs prêts, le vote dure dix secondes. Les neuf
+     emplacements privilégient les cartes les moins récemment proposées.
+     Une égalité ou une absence de vote donne lieu à un tirage au sort.
+   - Depuis le lobby, `/startround` inclut l'admin et son groupe et ignore le
+     minimum de joueurs. La confirmation dure dix secondes même en solo,
+     puis le vote dure dix secondes.
+   - `gf_attack:PrepareMatch` réserve une instance pour la carte retenue.
+     Le départ retire l'escouade de la file. Si aucun membre ne peut entrer,
+     elle garde sa place.
 3. **Redzone** : `minPlayers = 1`, lancement pour l'escouade via `play`.
    100 joueurs au plus (`gf_redzone`, `Config.MaxPlayers`,
    [ADR 0016](adr/0016-redzone-100-places.md)). Après les 700 ms de
@@ -284,9 +230,8 @@ Le personnage existe : le lobby s'affiche directement, sans écran de création.
 `/lobby`, `/attack`, `/redzone`, fin de partie ou redémarrage de ressource :
 `gf_core` resynchronise le joueur. `gf_lobby` réutilise l'escouade existante
 (elle est conservée pendant le match, `partyId` inclus), réattribue le bucket,
-renvoie l'état et rouvre la NUI. L'inscription à la file Attaque est
-automatiquement recomptée : l'escouade est de nouveau prête et peut relancer
-sans que le chef ait à s'inscrire à nouveau. Une escouade solo n'est recréée que
+renvoie l'état et rouvre la NUI. Le chef doit appuyer sur **Jouer** pour
+lancer une nouvelle recherche. Une escouade solo n'est recréée que
 si le joueur n'appartenait à aucune escouade.
 
 ## 4. Architecture technique
@@ -379,7 +324,8 @@ Transport : `fetch('https://gf_lobby/<callback>', {method:'POST', body: JSON})`.
 | `selectMode` | `{mode}` | choisir le mode (chef) |
 | `selectMode` | `{mode, cancel=true}` | retirer l'escouade de la file Attaque (chef) |
 | `play` | `{mode}` | inscrire l'escouade à la file Attaque (chef) / lancer Redzone |
-| `voteMap` | `{id}` | voter pour la carte `id` ; `id=false` ou un clic sur la carte déjà votée retire le vote |
+| `acceptMatch` | `{token}` | confirmer la participation |
+| `voteMap` | `{token,id}` | choisir une carte ou retirer sa voix en cliquant de nouveau |
 | `settingsGet` | — | renvoie `{ok, prefs, touches, viseur}` : préférences d'affichage (`gf_ui`), touches réglées dans le jeu, et `viseur` (vrai si `gf_menu` est démarré) |
 | `settingsSet` | `{key, value}` | règle une préférence d'affichage : `key` vaut `hitmarker`, `killfeed` ou `killcam`, `value` un booléen. `gf_ui` revalide ; une valeur refusée ne change rien, et la réponse reste `{ok, prefs}` avec ce que le jeu a gardé |
 | `settingsCrosshair` | — | ouvre l'onglet CROSSHAIR de `gf_menu` au-dessus du lobby ; répond `{ok, ouvert}` |
@@ -556,7 +502,8 @@ serveur.
 | `gf_lobby:kickMember` | id cible | chef, cible du groupe |
 | `gf_lobby:selectMode` | mode, `cancel?` | chef ; si `cancel`, retire l'escouade du chef de la file |
 | `gf_lobby:play` | mode | chef, mode disponible ; Attaque : inscrit l'escouade (lobby + personnage pour tous les membres) ; Redzone : tous les membres dans le lobby, une place pour chacun |
-| `gf_lobby:voteMap` | id de carte (`false` pour retirer) | joueur en lobby dont l'escouade est inscrite dans la file ; id de carte connu ; anti-spam 500 ms |
+| `gf_lobby:acceptMatch` | numéro de session | membre de la recherche avant la fin de la confirmation |
+| `gf_lobby:voteMap` | `token` et `id` de carte | joueur prêt, session ouverte, carte proposée, délai de 500 ms |
 | `gf_lobby:requestState` | — | réinscription si le joueur est en lobby |
 
 ### 5.4 Serveur → client
@@ -611,15 +558,9 @@ Règles :
 - une invitation expirée est purgée ; accepter une invitation remplace
   l'escouade solo éventuelle ;
 - anti-spam : 2 s entre deux invitations, 1 s entre deux changements de mode ;
-- la file Attaque est **par escouade** et persistante : le chef inscrit son
-  escouade, le compteur est visible par tout le lobby, et l'inscription survit à
-  un match. Le seuil est vérifié par un thread serveur toutes les 500 ms, avec
-  un drapeau `launchPending` pour un seul lancement à la fois et
-  `exports.gf_attack:CanJoin()` comme garde. `pick` retient des escouades entières
-  dans l'ordre FIFO, sans jamais en couper une. Le vote de la carte est
-  enregistré serveur dans `Votes[src] = id` ; les choix de cartes sont mis en
-  cache 3 s côté serveur pour limiter les allers-retours avec `gf_maps`, et le
-  décompte ne retient que les votes des joueurs encore inscrits dans la file.
+- Le serveur vérifie la file toutes les 500 ms et retient les escouades
+  entières par ordre d'inscription. Chaque départ consomme une inscription.
+  Les votes sont propres aux participants confirmés et aux cartes proposées.
 
 ### 6.2 Routing buckets
 
@@ -632,7 +573,7 @@ Règles :
 
 Le bucket est appliqué par le serveur à l'entrée dans le lobby, à chaque
 changement d'escouade et lors d'une réinscription. Le client ne le définit
-jamais. Chaque escouade est donc isolée : la scène 3D ne montre que ses membres,
+| Attaque de zone | 101 à 999 par match, 1 pour le mode historique |
 et les invitations sont le seul moyen de la rejoindre.
 
 Le menu CUSTOM d'une voiture (`gf_inventory`) sort le joueur du monde de son
@@ -1129,7 +1070,7 @@ Statique (CI) :
   (new/join/leave/has/ready/count/pick, ordre FIFO, escouades jamais coupées) ;
   `LobbyQueue.tally` est testé pour le décompte des votes (un vote par joueur,
   votes comptés seulement pour les joueurs de la file, égalité départagée au
-  hasard, aucun vote → rotation actuelle) ;
+  hasard, aucun vote → tirage au sort) ;
 - `tests/lua/lobby_diffusion_test.lua` : nombre d'états et de petits messages au
   lancement, en fin de match et lors d'une déconnexion massive, regroupement,
   réponses immédiates, escouades ;
@@ -1162,18 +1103,15 @@ Manuel en jeu :
 4. invitation, acceptation, refus, expiration, escouade pleine ;
 5. changement de chef, exclusion, départ, retour au lobby ;
 6. sélection de mode (chef/membre), lancement, fermeture de la NUI ;
-7. file par escouade : inscription par un chef solo (notification
-   « Escouade inscrite dans la file : 1/20 joueurs. »), ajout d'un second membre
-   (compteur à 2/20), visibilité du compteur par un autre joueur du lobby,
-   bouton « EN FILE » pour le membre non chef, `QUITTER LA FILE` par le chef puis
-   nouvelle inscription, persistance après un match (retour au lobby :
-   l'escouade est recomptée et peut relancer), et seuil atteint avec deux
+7. vérifier l'inscription silencieuse du chef et le compteur sur la carte,
+   la navigation pendant la recherche, le retrait par le chef et le retour
+   hors file après une partie. Vérifier également le seuil avec deux
    escouades : aucune escouade n'est coupée au lancement, l'attente se poursuit
    avec la suivante ;
 8. vote de la carte : un joueur inscrit vote pour une carte (compteur +1),
    re-clique la même carte pour retirer son vote, envoie `id=false` pour
    retirer, vérifie qu'un joueur hors file ne peut pas voter, teste l'égalité
-   (tirage au hasard), l'absence de vote (rotation actuelle), la transmission
+   (tirage au hasard), l'absence de vote (tirage au sort), la transmission
    à `gf_attack` au lancement et la remise à zéro des votes après le match ;
 9. caméra/formation à 1, 2, 3 et 4 joueurs ;
 10. `/lobbyui`, redémarrage de `gf_lobby`, passage Attaque → lobby ;
@@ -1193,9 +1131,8 @@ Manuel en jeu :
 - Escouade **conservée pendant un match** : quitter le lobby ne la dissout pas
   et ne change pas `partyId` ; elle est retirée seulement à la déconnexion, au
   départ explicite (`leaveParty`, `kickMember`) ou si elle se vide. Attaque de
-  zone utilise une file **par escouade** persistante (20–30 joueurs) : le chef
-  inscrit son escouade, le compteur est visible par tous et l'inscription survit
-  au match. Côté `gf_attack`, les escouades sont réparties en deux camps :
+  zone utilise une file **par escouade** de 20 à 30 joueurs. Le chef relance
+  la recherche après chaque match. Les escouades sont réparties en deux camps.
   chaque escouade est placée entièrement dans le même camp et l'équilibrage ne
   déplace que des escouades entières, en acceptant un écart d'effectif plutôt
   que de couper une escouade.

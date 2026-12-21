@@ -157,8 +157,9 @@ local function launchQueuedSquads(picked, mode, carte, force)
                     end
                 end
 
-                -- L'escouade reste inscrite : elle est de nouveau comptée au
-                -- retour au lobby. On libère seulement son drapeau de lancement.
+                -- Un départ consomme la recherche, mais conserve l'escouade.
+                -- Si personne n'a pu entrer, le groupe garde sa priorité.
+                if launched > 0 then LobbyQueue.leave(Queue, squad.partyId) end
                 current.launching = false
                 broadcastParty(squad.partyId)
                 if launched < expected and GetPlayerName(current.leader) then
@@ -211,7 +212,7 @@ local function launchParty(src, modeId)
         return
     end
 
-    -- Attaque de zone : inscription de l'escouade dans la file persistante.
+    -- Attaque de zone : inscription de l'escouade dans la file d'attente.
     if mode.id == 'attack' then
         joinQueue(src, mode, party)
         return
@@ -486,8 +487,7 @@ local function actualiser(mode, force)
     if s.sale then envoyer(s) end
 end
 
--- Vérification périodique du seuil : les escouades inscrites restent dans la
--- file après le lancement et sont de nouveau prêtes au retour au lobby.
+-- Vérification du seuil pour les escouades encore en attente.
 CreateThread(function()
     while true do
         Wait(500)
