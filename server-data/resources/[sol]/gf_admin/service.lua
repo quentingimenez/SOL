@@ -41,7 +41,8 @@ function Service.convoquer(id, cible)
 end
 
 RegisterNetEvent('gf_admin:service', function(entrerEnService)
-    local id = source
+    local id = tonumber(source)
+    if not id or id < 1 or not GetPlayerName(id) then return end
     if entrerEnService == false then
         if core:GetMode(id) == 'staff' then
             liberer(id)

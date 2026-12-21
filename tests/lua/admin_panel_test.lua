@@ -343,56 +343,37 @@ check(opensUi('startround') == true, 'startround libère le focus pour la confir
 check(opensUi('inconnue') == false, 'opensUi(commande inconnue) faux')
 
 -- ---------------------------------------------------------------------------
--- E. Non admin : notification exacte, denied, aucune donnée, aucun identifiant.
--- ---------------------------------------------------------------------------
+-- E. F10 reste silencieux sans rôle, y compris si le joueur insiste.
 reinitialiser()
+local peut = core.Peut
+local controles = 0
+core.Peut = function(self, id, action)
+    controles = controles + 1
+    return peut(self, id, action)
+end
 now = 1000
 env.source = 2
 requestData()
-
-check(#notices == 1, 'non admin : une seule notification')
-check(notices[1] ~= nil and notices[1].src == 2
-    and notices[1].message == 'Réservé aux administrateurs.', 'non admin : notification exacte')
-check(#events == 1, 'non admin : un seul événement')
-check(evenement('gf_admin:denied', 2) ~= nil, 'non admin : gf_admin:denied vers 2')
-check(evenement('gf_admin:data', 2) == nil, 'non admin : aucun gf_admin:data')
-check(evenement('gf_admin:denied', 1) == nil, 'non admin : aucun événement vers un autre joueur')
-check(#prints == 1, 'non admin : un seul print')
-
-local logsPropres = true
-for _, line in ipairs(prints) do
-    if not sansIdentifiant(line) then logsPropres = false end
-end
-check(logsPropres, 'non admin : aucun identifiant dans les prints')
-
--- ---------------------------------------------------------------------------
--- E2. Non admin rate-limité : le second appel immédiat est ignoré en silence.
--- ---------------------------------------------------------------------------
-reinitialiser()
+requestData()
+check(controles == 1, 'F10 : une seule vérification en 500 ms')
 now = 1500
-env.source = 2
 requestData()
-requestData()
+check(controles == 2, 'F10 : droit revérifié après le délai')
+check(#notices == 0 and #events == 0 and #prints == 0, 'sans rôle : aucun message, aucune ouverture')
+core.Peut = peut
 
-check(#notices == 1, 'non admin rate-limité : une seule notification')
-check(notices[1] ~= nil and notices[1].src == 2
-    and notices[1].message == 'Réservé aux administrateurs.', 'non admin rate-limité : notification exacte')
-check(#events == 1 and events[1] ~= nil and events[1].name == 'gf_admin:denied' and events[1].target == 2,
-    'non admin rate-limité : un seul gf_admin:denied vers 2')
-check(evenement('gf_admin:data', 2) == nil, 'non admin rate-limité : aucun gf_admin:data')
-check(#prints == 1, 'non admin rate-limité : un seul print')
-
+-- Le même joueur devenu staff reçoit uniquement la confirmation à l’accueil.
+admins[2] = true
 now = 2000
+env.source = '2'
 requestData()
-
-check(#notices == 2, 'non admin rate-limité : deux notifications après 500 ms')
-check(notices[2] ~= nil and notices[2].src == 2
-    and notices[2].message == 'Réservé aux administrateurs.', 'non admin rate-limité : seconde notification exacte')
-check(#events == 2, 'non admin rate-limité : deux événements après 500 ms')
-check(events[2] ~= nil and events[2].name == 'gf_admin:denied' and events[2].target == 2,
-    'non admin rate-limité : second gf_admin:denied vers 2')
-check(evenement('gf_admin:data', 2) == nil, 'non admin rate-limité : toujours aucun gf_admin:data')
-check(#prints == 2, 'non admin rate-limité : deux prints après 500 ms')
+check(#events == 1 and evenement('gf_admin:proposerService', 2) ~= nil, 'staff : demande de prise de service')
+check(#notices == 0 and evenement('gf_admin:data', 2) == nil, 'pas de panneau avant la prise de service')
+admins[2] = false
+env.source = 2
+now = 2500
+requestData()
+check(#events == 1 and #notices == 0, 'retrait du rôle : F10 redevient silencieux')
 
 -- ---------------------------------------------------------------------------
 -- F. Admin : données triées, champs exacts, catalogue d'armes, aucun denied.

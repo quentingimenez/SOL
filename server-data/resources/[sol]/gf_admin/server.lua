@@ -6,7 +6,6 @@
 -- =============================================================================
 
 local core = exports.gf_core
-local RESOURCE = 'gf_admin'
 local DERNIERE_DEMANDE = {}  -- [src] = GetGameTimer() de la dernière demande admise
 local DERNIERE_FIN_SPECTATE = {} -- [src] = GetGameTimer() du dernier arrêt local signalé
 local DELAI_MS = 500
@@ -74,10 +73,10 @@ local function voituresDeclarees()
 end
 
 RegisterNetEvent('gf_admin:requestData', function()
-    local src = source
+    local src = tonumber(source)
+    if not src or src < 1 or not GetPlayerName(src) then return end
 
-    -- Rate-limit 1 requête / 500 ms, AVANT le contrôle admin et pour tout le monde.
-    -- Refus silencieux : un non-admin ne peut pas déclencher Notify/denied/print en boucle.
+    -- Filtrer les répétitions avant la lecture des permissions.
     local maintenant = GetGameTimer()
     if DERNIERE_DEMANDE[src] and maintenant - DERNIERE_DEMANDE[src] < DELAI_MS then
         return
@@ -86,12 +85,7 @@ RegisterNetEvent('gf_admin:requestData', function()
 
     -- Les droits sont vérifiés avant toute lecture de données.
     local okAdmin, admin = pcall(function() return core:Peut(src, 'panneau') end)
-    if not okAdmin or admin ~= true then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        TriggerClientEvent('gf_admin:denied', src)
-        print(('[%s] demande refusée : non-administrateur'):format(RESOURCE))
-        return
-    end
+    if not okAdmin or admin ~= true then return end
 
     if not Service.actif(src) then
         if core:GetMode(src) == 'lobby' then
