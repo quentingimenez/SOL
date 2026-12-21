@@ -1,7 +1,11 @@
 // Les quatre places sont visuelles uniquement : toutes les voix restent audibles.
 function renderRadio(data) {
     const panel = $('#team-radio');
-    const voices = Array.isArray(data?.speakers) ? data.speakers : [];
+    const enabled = data?.team === 'A' || data?.team === 'B';
+    const voices = enabled && Array.isArray(data.speakers) ? data.speakers : [];
+    const hint = $('#radio-hint');
+    hint.classList.toggle('hidden', !enabled);
+    hint.classList.toggle('transmitting', voices.some(v => v.id === data.self));
     panel.classList.toggle('hidden', !voices.length);
     const list = $('.radio-names', panel);
     list.replaceChildren();

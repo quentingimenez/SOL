@@ -1068,4 +1068,31 @@ body.sans-killfeed #killfeed { display: none; }
   font: 700 .73em/1.4 var(--gf-font-label);
 }
 .radio-more:empty { display: none; }
-body:has(#loadout:not(.hidden), #match-results:not(.hidden)) #team-radio { visibility: hidden; }
+body:has(#loadout:not(.hidden), #match-results:not(.hidden)) :is(#team-radio, #radio-hint) { visibility: hidden; }
+
+#radio-hint {
+  position: absolute;
+  left: calc(2.5vw + 27vh);
+  bottom: 4vh;
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  padding: .23em .65em .23em .32em;
+  background: rgba(42, 46, 51, .67);
+  border: 1px solid #ffffff20;
+  border-radius: 5px;
+  color: white;
+  font: 700 clamp(14px, 1.48vh, 18px)/1.2 var(--gf-font-text);
+  pointer-events: none;
+}
+#radio-hint kbd {
+  font: 700 .75em/1.35 var(--gf-font-label);
+  padding: .08em .4em;
+  border: 1px solid #ffffff52;
+  border-radius: 3px;
+  background: #ffffff19;
+}
+#radio-hint.transmitting kbd { color: #0c2215; background: #8dffae; }
+@media (max-aspect-ratio: 3/2), (max-width: 1000px) {
+  #radio-hint { left: 2.5vw; bottom: 23vh; }
+}
