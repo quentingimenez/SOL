@@ -136,9 +136,14 @@
 
   function render(s) {
     const previous = state;
-    if (s.phase === 'start') { sound([660,880,1320]); clear(); return; }
+    if (s.phase === 'start') {
+      sound([660,880,1320]);
+      clear();
+      return;
+    }
     deadline = performance.now() + s.ms;
     if (s.phase === 'vote' && previous && previous.phase === 'vote' && previous.token === s.token) {
+      s.maps = previous.maps;
       if (previous.mine !== s.mine) sound([740,988]);
     } else {
       clear();
@@ -150,6 +155,7 @@
         found(panel, s);
       } else if (s.phase === 'vote') {
         sound([660,990]);
+        if (!s.maps) { clear(); return; }
         ballot(panel, s);
       } else {
         const afk = s.phase === 'afk';
@@ -175,6 +181,7 @@
     if (e.code === 'Space' && !e.repeat) accept();
   }, true);
   window.addEventListener('message', e => {
+    if (!e.data) return;
     if (e.data.type === 'matchPrompt') render(e.data.data);
     if (e.data.type === 'close') clear();
   });

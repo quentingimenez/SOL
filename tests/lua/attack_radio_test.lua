@@ -37,6 +37,12 @@ assert(not next(messages))
 talk(true)
 assert(not messages[3] and not messages[4] and #messages[2].members == 2)
 assert(messages[2].voices[1].name == 'Sky' and messages[1].voices[1].avatar == 'photo')
+buckets[4] = 101
+assign(4, 'A', 101)
+env.source = 4
+talk(true)
+assert(#messages[4].members == 1 and #messages[4].voices == 1)
+assert(#messages[2].members == 2 and #messages[2].voices == 1)
 env.source = 2
 talk(true)
 assert(#messages[1].voices == 2)

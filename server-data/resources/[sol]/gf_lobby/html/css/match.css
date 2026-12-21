@@ -9,6 +9,7 @@
   color: #f3fcfa;
   font: 700 clamp(11px, 1.4vh, 23px)/1.3 var(--gf-font-label);
 }
+body:has(.mm-vote) #app { visibility: hidden; }
 body.menu-overlay #match { visibility: hidden; }
 #match h1, #match strong, #match button span, #match .mm-ring {
   font: italic 800 4.9vh/1.1 var(--gf-font-display);

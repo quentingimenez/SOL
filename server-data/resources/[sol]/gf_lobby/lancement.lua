@@ -370,9 +370,10 @@ local function envoyer(s)
         TriggerClientEvent('gf_lobby:matchPrompt', id, {
             token = s.token, phase = s.phase, ms = math.max(0, s.fin - GetGameTimer()),
             total = #s.ids, ready = prets, accepted = s.prets[id] == true,
-            maps = s.cartes, counts = compte, mine = Votes[id],
+            maps = not s.cartesEnvoyees and s.cartes or nil, counts = compte, mine = Votes[id],
         })
     end
+    s.cartesEnvoyees = s.cartes ~= nil
     s.sale = false
 end
 
@@ -456,14 +457,19 @@ local function actualiser(mode)
         if #s.cartes == 0 then return terminer(s, false) end
         s.phase, s.fin, s.sale = 'vote', now + Config.Matchmaking.voteSeconds * 1000, true
     elseif now >= s.fin then
+        for _, groupe in ipairs(s.groupes) do
+            if #Parties[groupe.partyId].members ~= #groupe.members then return terminer(s, false) end
+        end
         local gagnant = LobbyQueue.tally(Votes, s.ids, s.cartes, math.random)
         gagnant = gagnant or s.cartes[math.random(#s.cartes)].id
         session = nil
+        local nom
+        for _, m in ipairs(s.cartes) do if m.id == gagnant then nom = m.name end end
         for _, id in ipairs(s.ids) do
             Votes[id] = nil
             TriggerClientEvent('gf_lobby:matchPrompt', id, {phase = 'start', winner = gagnant})
         end
-        launchQueuedSquads(s.groupes, mode, gagnant)
+        launchQueuedSquads(s.groupes, { id = mode.id, label = mode.label .. ' · ' .. nom }, gagnant)
         return
     end
     if s.sale then envoyer(s) end

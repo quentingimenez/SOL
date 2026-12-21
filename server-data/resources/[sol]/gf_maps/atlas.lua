@@ -68,6 +68,7 @@ RegisterNetEvent('gf_maps:atlas', function(maps)
     ouverte = true
     exports.gf_ui:PushLayer(ressource)
     TriggerEvent('gf_menu:carteNative', true)
+    if type(maps.redzone) ~= 'table' or type(maps.attack) ~= 'table' then fermer() return end
     for _, m in ipairs(maps.redzone) do
         local c = m.center
         rouge(AddBlipForRadius(c.x, c.y, c.z, m.radius + 0.0))

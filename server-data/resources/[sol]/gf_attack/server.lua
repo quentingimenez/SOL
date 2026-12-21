@@ -328,7 +328,7 @@ local function sendMatchResults(winner, participants, partis, score)
             name = player.name, team = player.team, kills = player.kills, deaths = player.deaths,
         }
     end
-    TriggerEvent('gf:matchResults', { mode = 'attack', rows = journalRows })
+    TriggerEvent('gf:matchResults', { mode = 'attack', instance = bucket, rows = journalRows })
     local best = players[1] and players[1].kills or 0
     local scoreText = ('%s %d - %d %s'):format(
         Config.Teams.A.label, score.A, score.B, Config.Teams.B.label)
@@ -347,7 +347,7 @@ local function sendMatchResults(winner, participants, partis, score)
         })
     end)
 end
--- Une seule partie occupe le bucket enregistré par mode.lua. Une voiture
+-- Chaque partie a son propre bucket. Une voiture
 -- abandonnée peut ne plus être suivie par gf_core ou avoir changé de propriétaire.
 local function nettoyerVehicules()
     eachPlayer(function(src) core:DeleteVehicle(src, bucket) end)
@@ -370,10 +370,10 @@ executer = function(effets)
                     joueurs[#joueurs + 1] = { src = src, equipe = equipe }
                 end
                 TriggerEvent('gf:matchStarted', {
-                    mode = 'attack', map = zone().name, joueurs = joueurs,
+                    mode = 'attack', instance = bucket, map = zone().name, joueurs = joueurs,
                 })
             end
-            TriggerEvent('gf:phase', { mode = 'attack', phase = e.phase, manche = etat.manche })
+            TriggerEvent('gf:phase', { mode = 'attack', instance = bucket, phase = e.phase, manche = etat.manche })
             sendZoneAll()
         elseif e.type == 'equipe' then
             -- La radio lit l'équipe de gf_core après sa mise à jour côté serveur.
@@ -451,7 +451,7 @@ executer = function(effets)
             nettoyerVehicules()
             -- Journal local de la fin de manche (même en cas de fin de match).
             TriggerEvent('gf:roundEnded', {
-                mode = 'attack', manche = etat.manche, gagnant = e.gagnant, raison = e.raison,
+                mode = 'attack', instance = bucket, manche = etat.manche, gagnant = e.gagnant, raison = e.raison,
                 score = { A = e.score.A, B = e.score.B }, map = zone().name,
             })
             if not e.matchOver then
@@ -468,7 +468,7 @@ executer = function(effets)
                 participants[#participants + 1] = { src = p.src, won = p.equipe == e.gagnant }
             end
             TriggerEvent('gf:matchEnded', {
-                mode = 'attack',
+                mode = 'attack', instance = bucket,
                 map = zone().name,
                 participants = participants,
                 score = { A = e.score.A, B = e.score.B },
@@ -489,7 +489,7 @@ executer = function(effets)
             end
             if retour then core:SetMode(e.src, 'lobby') end
         elseif e.type == 'chargerCarte' then
-            if e.mode == 'recharger' then
+            if e.mode == 'recharger' and bucket == Config.Bucket then
                 loadMap(zoneIndex)
             elseif e.mode == 'suivante' then
                 loadMap(zoneIndex + 1)
@@ -503,7 +503,7 @@ executer = function(effets)
                 sendItems(e.src)
             end
         elseif e.type == 'statistiquesKill' then
-            TriggerEvent('gf:modeKill', { mode = 'attack', victim = e.victime, killer = e.tueur or false })
+            TriggerEvent('gf:modeKill', { mode = 'attack', instance = bucket, victim = e.victime, killer = e.tueur or false })
         elseif e.type == 'spectateurDiffere' then
             local src, delai = e.src, e.delaiMs
             SetTimeout(delai, function()
@@ -521,12 +521,18 @@ executer = function(effets)
         elseif e.type == 'matchArrete' then
             nettoyerVehicules()
             announceAll('Match arrêté', 'Par un administrateur', 4000)
-            TriggerEvent('gf:matchAborted', { mode = 'attack' }) -- journal local de l'arrêt
+            TriggerEvent('gf:matchAborted', { mode = 'attack', instance = bucket }) -- journal local de l'arrêt
         end
     end
 end
 function partie.tick()
         local t = GetGameTimer()
+        if bucket ~= Config.Bucket and etat.phase == 'waiting' and AttackRules.nombreJoueurs(etat) < Config.PlayersToStart then
+            local retour = {}
+            eachPlayer(function(id) retour[#retour+1] = id end)
+            for _, id in ipairs(retour) do core:SetMode(id, 'lobby') end
+            return
+        end
         local dansZone = etat.phase == 'live' and attackerInZone() or false
         executer(AttackRules.tic(etat, t, dansZone))
         sendHud()
@@ -543,7 +549,6 @@ end
 function partie.drop(src)
     Choix[src] = nil
     Items[src], Using[src] = nil, nil
-    -- Noms est volontairement conservé pour le classement final.
 end
 function partie.join(src, mode)
     if mode ~= 'attack' then return end
@@ -597,12 +602,6 @@ end
 local function reply(src, msg)
     if src == 0 then print('[gf_attack] ' .. msg) else core:Notify(src, msg) end
 end
--- /startround : force le lancement pour l'admin ET toute la file du lobby, sans seuil
--- La file du lobby part en premier : si l'admin y est avec son escouade, il
--- entre avec elle (même équipe) au lieu de partir seul avant elle. Les joueurs
--- de la file arrivent après le délai de lancement du lobby (700 ms) : l'admin
--- n'entre seul qu'ensuite, s'il n'est pas déjà dans le mode, puis la manche
--- démarre. Sans joueur dans la file : entrée de l'admin puis manche immédiate.
 local function entrerAdmin(src)
     if src and src > 0 and not etat.equipes[src]
         and AttackRules.nombreJoueurs(etat) < Config.MaxPlayers then
@@ -657,6 +656,7 @@ function partie.endmatch(src)
     end
     -- Les effets font les remises à zéro, l'annonce et les apparitions.
     executer(AttackRules.finMatch(etat))
+    if bucket ~= Config.Bucket then for id in pairs(etat.equipes) do core:SetMode(id, 'lobby') end end
     if GetResourceState('gf_admin') == 'started' then
         pcall(function() exports.gf_admin:LogAction(src, 'endmatch', nil, 'mode=attack') end)
     end

@@ -13,7 +13,7 @@ local TAILLE_LOT = 200
 local MAX_TENTATIVES = 3
 
 local tampon = Journal.nouveau()
-local idsMatch = {}        -- id de match courant par mode
+local idsMatch = {}        -- id de match courant par mode et instance
 local manches = {}         -- numéro de manche courant par mode
 local compteurMatch = 0
 local lotEnAttente = nil
@@ -85,13 +85,22 @@ local function logPlein()
 end
 
 --- Ajoute une ligne au tampon, en appliquant le plafond et en journalisant les pertes.
-local function ajouter(typeLigne, mode, donnees, manche)
+local function cleMatch(mode, instance)
+    if mode == 'attack' and instance and instance >= 101 then return mode .. ':' .. instance end
+    return mode
+end
+
+local function instanceDe(src)
+    if src and GetPlayerRoutingBucket then return GetPlayerRoutingBucket(src) end
+end
+
+local function ajouter(typeLigne, mode, donnees, manche, instance)
     if type(mode) ~= 'string' or mode == '' then return end
 
     local ligne = {
-        match_id = idsMatch[mode],
+        match_id = idsMatch[cleMatch(mode, instance)],
         mode = mode,
-        manche = manche ~= nil and manche or manches[mode],
+        manche = manche ~= nil and manche or manches[cleMatch(mode, instance)],
         t_ms = GetGameTimer(),
         type = typeLigne,
         donnees = donnees or {},
@@ -249,7 +258,7 @@ AddEventHandler('gf:hit', function(data)
         composant = data.component,
         accepte = data.accepted and true or false,
         raison = tostring(data.reason or '?'),
-    }, nil)
+    }, nil, instanceDe(data.sender))
 end)
 
 AddEventHandler('gf:matchStarted', function(data)
@@ -258,8 +267,8 @@ AddEventHandler('gf:matchStarted', function(data)
     if type(mode) ~= 'string' or mode == '' then return end
 
     compteurMatch = compteurMatch + 1
-    idsMatch[mode] = Journal.nouvelIdMatch(mode, os.time(), compteurMatch)
-    manches[mode] = 0
+    idsMatch[cleMatch(mode, data.instance)] = Journal.nouvelIdMatch(mode, os.time(), compteurMatch)
+    manches[cleMatch(mode, data.instance)] = 0
     -- Effectif au coup d'envoi : les joueurs restés à 0 kill / 0 mort sans ligne
     -- rattachée au match seraient sinon absents du recalcul.
     local listeJoueurs = {}
@@ -274,7 +283,7 @@ AddEventHandler('gf:matchStarted', function(data)
             end
         end
     end
-    ajouter('debut_match', mode, { map = data.map, joueurs = listeJoueurs }, 0)
+    ajouter('debut_match', mode, { map = data.map, joueurs = listeJoueurs }, 0, data.instance)
 end)
 
 AddEventHandler('gf:phase', function(data)
@@ -282,8 +291,8 @@ AddEventHandler('gf:phase', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
-    if data.manche ~= nil then manches[mode] = data.manche end
-    ajouter('phase', mode, { phase = data.phase, manche = data.manche }, nil)
+    if data.manche ~= nil then manches[cleMatch(mode, data.instance)] = data.manche end
+    ajouter('phase', mode, { phase = data.phase, manche = data.manche }, nil, data.instance)
 end)
 
 AddEventHandler('gf:roundEnded', function(data)
@@ -297,7 +306,7 @@ AddEventHandler('gf:roundEnded', function(data)
         raison = data.raison,
         score = data.score,
         map = data.map,
-    }, nil)
+    }, nil, data.instance)
 end)
 
 AddEventHandler('gf:matchResults', function(data)
@@ -305,9 +314,9 @@ AddEventHandler('gf:matchResults', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
-    ajouter('resultats', mode, { rows = data.rows or {} }, nil)
-    idsMatch[mode] = nil
-    manches[mode] = nil
+    ajouter('resultats', mode, { rows = data.rows or {} }, nil, data.instance)
+    idsMatch[cleMatch(mode, data.instance)] = nil
+    manches[cleMatch(mode, data.instance)] = nil
 end)
 
 AddEventHandler('gf:matchAborted', function(data)
@@ -315,9 +324,9 @@ AddEventHandler('gf:matchAborted', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
-    ajouter('abandon', mode, {}, nil)
-    idsMatch[mode] = nil
-    manches[mode] = nil
+    ajouter('abandon', mode, {}, nil, data.instance)
+    idsMatch[cleMatch(mode, data.instance)] = nil
+    manches[cleMatch(mode, data.instance)] = nil
 end)
 
 AddEventHandler('gf:matchEnded', function(data)
@@ -329,7 +338,7 @@ AddEventHandler('gf:matchEnded', function(data)
         map = data.map,
         score = data.score,
         participants = data.participants,
-    }, nil)
+    }, nil, data.instance)
 end)
 
 -- gf_journal démarre avant gf_attack : l'équipe n'est pas encore posée quand cet
@@ -342,13 +351,13 @@ AddEventHandler('gf:modeJoined', function(src, mode)
         pcall(ajouter, 'arrivee', mode, {
             joueur = joueurArrivee or false,
             equipe = equipeDe(src),
-        }, nil)
+        }, nil, instanceDe(src))
     end)
 end)
 
 AddEventHandler('gf:modeLeft', function(src, mode)
     if type(mode) ~= 'string' or mode == '' then return end
-    ajouter('depart', mode, { joueur = joueur(src) or false, equipe = equipeDe(src) }, nil)
+    ajouter('depart', mode, { joueur = joueur(src) or false, equipe = equipeDe(src) }, nil, instanceDe(src))
 end)
 
 AddEventHandler('gf:playerKilled', function(victim, killer, weapon, mode, depart)
@@ -358,7 +367,7 @@ AddEventHandler('gf:playerKilled', function(victim, killer, weapon, mode, depart
         tueur = killer and joueur(killer) or false,
         arme = weapon,
         depart = depart or nil, -- départ voulu compté comme une mort (SEC-21)
-    }, nil)
+    }, nil, instanceDe(victim))
 end)
 
 AddEventHandler('gf:modeKill', function(data)
@@ -371,7 +380,7 @@ AddEventHandler('gf:modeKill', function(data)
         tueur = data.killer and joueur(data.killer) or false,
         equipe_victime = equipeDe(data.victim),
         equipe_tueur = data.killer and equipeDe(data.killer) or nil,
-    }, nil)
+    }, nil, data.instance)
 end)
 
 -- Anomalies génériques : handler ouvert à tous les chantiers (C4 state bags,
@@ -393,5 +402,5 @@ AddEventHandler('gf:anomalie', function(data)
         joueur = joueur(data.src) or false,
         type = tostring(data.type),
         detail = detail,
-    }, nil)
+    }, nil, instanceDe(data.src))
 end)
