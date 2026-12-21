@@ -49,7 +49,7 @@
   function found(panel, s) {
     const header = el(panel, 'div', 'mm-row');
     const text = el(header, 'div', '');
-    el(text, 'span', 'mm-label', 'ATTAQUE DE ZONE');
+    el(text, 'span', 'mm-label', s.mode === 'domination' ? 'DOMINATION' : 'ATTAQUE DE ZONE');
     el(text, 'h1', '', 'PARTIE TROUVÉE');
     clock(header);
     const line = el(panel, 'div', 'mm-row mm-score');
@@ -105,7 +105,7 @@
   function ballot(panel, s) {
     const header = el(panel, 'div', 'mm-row');
     const text = el(header, 'div', '');
-    el(text, 'span', 'mm-label', 'ATTAQUE DE ZONE   /   ' + s.total + ' JOUEURS PRÊTS');
+    el(text, 'span', 'mm-label', (s.mode === 'domination' ? 'DOMINATION' : 'ATTAQUE DE ZONE') + '   /   ' + s.total + ' JOUEURS PRÊTS');
     el(text, 'h1', '', 'VOTE DE MAP');
     clock(header);
     const grid = el(panel, 'div', 'mm-grid');
@@ -162,7 +162,7 @@
         ballot(panel, s);
       } else {
         if (s.phase !== 'afk') { clear(); return; }
-        el(panel, 'span', 'mm-label', 'ATTAQUE DE ZONE');
+        el(panel, 'span', 'mm-label', s.mode === 'domination' ? 'DOMINATION' : 'ATTAQUE DE ZONE');
         el(panel, 'h1', '', 'DÉLAI DÉPASSÉ');
         el(panel, 'div', 'mm-hint', 'Tu as quitté la file. Clique sur Jouer pour revenir.');
         timer = setTimeout(clear, 2700);

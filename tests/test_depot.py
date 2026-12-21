@@ -924,6 +924,7 @@ class DistributionClient(unittest.TestCase):
         autorises = {
             "gf_admin": "commands client terrasse raccourcis",
             "gf_attack": "config radio_client client",
+            "gf_domination": "config client survey",
             "gf_core": "config daylight obstacle_client crash_marker ecrasement vehicule_mode chute client",
             "gf_killcam": "config parts debit enregistrement capture",
             "gf_lobby": "config appearance_schema appearance backdrop scene weather client maintien "
@@ -988,7 +989,10 @@ class DistributionClient(unittest.TestCase):
                         self.assertRegex(chemin, r"^(?:html/data/[^/]+|data/index|data/[^/]+/names)\.json$")
                 for fichier in (base / "stream").rglob("*"):
                     if fichier.is_file() and fichier.name != ".gitkeep":
-                        self.assertIn(fichier.suffix.lower(), escrow.MODELES | {".ytd", ".ytyp"}, fichier)
+                        formats = escrow.MODELES | {".ytd", ".ytyp"}
+                        if nom == "gf_nuketown":
+                            formats |= {".ybn", ".ymap"}
+                        self.assertIn(fichier.suffix.lower(), formats, fichier)
 
     def test_donnees_armes_limitees_aux_fichiers_du_jeu(self) -> None:
         base = BASE_SOL / "gf_weapons"

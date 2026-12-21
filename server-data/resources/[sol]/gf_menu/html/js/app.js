@@ -6,7 +6,7 @@
   var DASH = '—';
   var MODE_LABELS = {
     lobby: 'DANS LE LOBBY',
-    attack: 'ATTAQUE DE ZONE',
+    domination: 'DOMINATION', attack: 'ATTAQUE DE ZONE',
     redzone: 'REDZONE',
     autre: 'EN PARTIE',
   };

@@ -185,3 +185,17 @@
   #profile-panel {width:clamp(310px,39vh,490px)}
   #lobby-chrome .trefle-mult {width:clamp(245px,31vh,400px)}
 }
+
+#modes-bar .mode-card[data-mode-id=domination] {
+  --tone:#62ceff;--shade:#105196;
+  --light:linear-gradient(112deg,#061726 24%,#10355999 60%,#53bdff40);
+  background:linear-gradient(95deg,#071523 15%,#0a2648d9 60%,#1664a780),url('../img/zones/nuketown.png') center 48%/cover;
+}
+#modes-bar .mode-card[data-mode-id=domination] .mode-card-icon {
+  background:currentColor;clip-path:polygon(15% 96%,15% 5%,48% 5%,55% 14%,91% 14%,91% 58%,55% 58%,48% 49%,23% 49%,23% 96%);
+}
+#modes-bar .mode-card[data-mode-id=domination] .mode-card-icon svg {visibility:hidden}
+#modes-bar .modes-grid .mode-card {font-size:clamp(10px,1vw,18px);padding-inline:1.55em;gap:.7em}
+#modes-bar .modes-grid .mode-card-name {font-size:1.52em}
+
+#modes-bar .mode-card[data-mode-id=domination]:before{background:var(--light)}

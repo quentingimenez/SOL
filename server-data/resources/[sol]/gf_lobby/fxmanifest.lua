@@ -62,6 +62,7 @@ files {
   'html/css/match.css',
   'html/js/match.js',
   'html/img/zones/*',
+  'html/img/zones/nuketown.png',
   'html/img/sol-logo.png',
   'html/img/trefle.png',
   'html/img/modes.png',

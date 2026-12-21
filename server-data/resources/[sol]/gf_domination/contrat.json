@@ -1,0 +1,31 @@
+{
+  "ressource": "gf_domination",
+  "exports": [
+    "AllowDamage",
+    "PrepareMatch"
+  ],
+  "consomme": [],
+  "emet": [
+    "gf:matchEnded",
+    "gf:modeKill"
+  ],
+  "ecoute": [
+    "gf:modeJoined",
+    "gf:modeLeft",
+    "gf:playerKilled",
+    "gf_core:modeChanged",
+    "gf_inventory:selectionChanged"
+  ],
+  "state_bags": {
+    "ecrit": [],
+    "lit": []
+  },
+  "dependances": {
+    "dures": [
+      "gf_core",
+      "gf_nuketown"
+    ],
+    "optionnelles": []
+  },
+  "dette": []
+}

@@ -185,6 +185,8 @@ modifiées, démarrées avant nos ressources.
 | `gf_maps` | éditeur de maps en jeu (`/editor`), liste (`/maps`), stockage `data/maps.json` ; caméra orbitale (cap et inclinaison) dans le module pur `camera.lua`, réglages dans `config.lua` | `html/`, `config.lua`, `camera.lua`, `server.lua`, `client.lua` |
 | `gf_attack` | mode Attaque de zone : deux équipes, manches en 3 phases (choix des armes, placement, combat), voitures, spectateur sur les alliés | `config_serveur.lua` (serveur), `config.lua`, `chrono.lua`, `rules.lua`, `server.lua`, `client.lua` |
 | `gf_redzone` | mode Redzone : 100 joueurs au plus, zone libre, prise de véhicule, voiture et corps retirés à la mort, podium | `config_serveur.lua` (serveur), `config.lua`, `regles.lua` (règle de dégâts partagée serveur / client), `tableau.lua` (qui reçoit le tableau des scores et quand, module pur), `server.lua`, `client.lua` |
+| `gf_nuketown` | Carte de Domination, à recharger uniquement sans joueur connecté | `stream/` |
+| `gf_domination` | Domination sur Nuketown, instance par match, trois drapeaux et score côté serveur | `config.lua`, `rules.lua`, `server.lua`, `client.lua` |
 | `gf_audit` | audit sans sanction des soins, de la vie, de l'armure, des déplacements et des indices de visée | `config.lua`, `audit.lua`, `position.lua`, `server.lua` (+ `@gf_core/validation.lua`, `@gf_core/state_guard.lua`) ; dépend de `gf_core` |
 | `gf_stats` | statistiques persistantes (MariaDB via `oxmysql`), export `GetPlayerStats` ; classement par victoires en attaque de zone et liste d'amis du lobby ; trèfles (monnaie du jeu, multiplicateur selon le temps de jeu, caisses) | `server.lua`, `social.lua`, `economie.lua` (règles pures), `trefles.lua` (débit et crédit de trèfles exportés : `GagnerTrefles`, `DepenserTrefles`) |
 | `gf_pass` | pass de combat saisonnier (mois civil, ADR 0014) : XP d'éliminations et de parties (`gf:modeKill`, `gf:matchEnded`), 30 paliers, piste gratuite et piste premium (5 000 trèfles), récompenses trèfles, armes et véhicules remises par `gf_stats` et `gf_inventory` | `config.lua`, `regles.lua` (règles pures), `server.lua` ; dépend de `gf_db`, `gf_stats` et `oxmysql` |
@@ -203,7 +205,7 @@ Ordre de démarrage imposé par `server.cfg` (les dépendances vont dans ce sens
 
 ```text
 mapmanager · spawnmanager · baseevents
-oxmysql · gf_db · gf_journal · carspack · gf_thumbs · gf_weapons · gf_vehicles · gf_ui · gf_core · gf_killcam · gf_inventory · gf_lobby · gf_discord · gf_maps · gf_attack · gf_redzone · gf_audit · gf_stats · gf_pass · gf_menu · gf_admin · gf_screen · gf_loadscreen
+oxmysql · gf_db · gf_journal · carspack · gf_thumbs · gf_weapons · gf_vehicles · gf_ui · gf_core · gf_killcam · gf_inventory · gf_lobby · gf_discord · gf_maps · gf_attack · gf_nuketown · gf_domination · gf_redzone · gf_audit · gf_stats · gf_pass · gf_menu · gf_admin · gf_screen · gf_loadscreen
 ```
 
 La page NUI de `gf_screen` embarque `html/vendor/three.min.js`, une copie

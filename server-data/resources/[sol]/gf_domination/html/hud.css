@@ -1,0 +1,19 @@
+@font-face{font-family:Sol;src:url(sol.woff2)}
+@font-face{font-family:Mono;src:url(mono.woff2)}
+body{margin:0;color:white;font:clamp(10px,1.13vh,22px) Mono;letter-spacing:.085em}
+.ally{--c:#52bcff}.enemy{--c:#ff5366}.neutral{--c:#d2dbe1}
+header{position:absolute;top:3vh;left:50%;transform:translateX(-50%);text-align:center}
+#flags{display:flex;justify-content:center;gap:.45em;filter:drop-shadow(0 3px 4px #0006)}
+.flag{width:3.1em;height:1.75em;font:2.22em Sol;display:flex;align-items:center;justify-content:center;gap:.32em;position:relative;
+color:var(--c);background:linear-gradient(110deg,#081019f7 30%,#0d1626ba),var(--c);clip-path:polygon(10% 0,100% 0,90% 100%,0 100%);border-top:2px solid var(--c)}
+.flag:before{content:'';height:.82em;width:.8em;background:currentColor;clip-path:polygon(0 0,45% 0,55% 12%,96% 12%,96% 62%,55% 62%,45% 50%,10% 50%,10% 100%,0 100%)}
+.flag:after{content:'';position:absolute;bottom:0;left:0;height:3px;background:var(--capture);width:var(--progress);transition:width .24s linear}
+.flag.hot{border-color:#ffce55;color:#ffce55}
+#status:not(:empty){display:inline-block;background:#080f18df;padding:.55em 1.15em;margin-top:.7em;border-left:2px solid #78ffa4}
+aside{position:absolute;top:49%;right:2.2vw;transform:translateY(-50%);width:14.5em;filter:drop-shadow(0 4px 8px #0004)}
+.title{padding:.7em 1em;color:#d9edea;background:#061016dc;display:flex;justify-content:space-between;font-size:.92em}
+#goal{color:#86ffae}
+section{margin-top:3px;background:linear-gradient(100deg,#101d28bd,#05101af5 80%),var(--c);position:relative;padding:.48em 1em;display:flex;align-items:center;justify-content:space-between;color:var(--c);border-left:3px solid;clip-path:polygon(0 0,100% 0,100% 75%,93% 100%,0 100%)}
+b{font:2.6em/1 Sol;color:white}
+i{position:absolute;bottom:0;left:0;height:3px;background:var(--c);transition:width .3s}
+#result:not(:empty){position:absolute;top:37%;left:50%;transform:translateX(-50%);font:5em Sol;letter-spacing:.05em;padding:.35em 1.2em;background:linear-gradient(100deg,transparent,#08101bf0 25% 75%,transparent);color:var(--c);text-align:center}

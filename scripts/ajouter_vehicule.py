@@ -215,7 +215,15 @@ def extraire_rpf(fichier: Path, sortie: Path) -> None:
                     taille = h[7] | (h[14] << 8) | (h[5] << 16) | (h[2] << 24)
                     if taille > disponible:
                         raise ValueError(f"{prefixe} : ressource hors de l'archive")
+                    if taille < 16:
+                        raise ValueError(f"{prefixe} : taille de ressource invalide")
                     donnees = buf[pos:pos + taille]
+                    # RPF7 réutilise quatre octets de l'en-tête pour la taille.
+                    # Rétablir la signature et les pages RSC7 depuis l'entrée.
+                    if h[:2] == b"RS" and h[3] == ord("7"):
+                        flags = buf[16 + k * 16 + 8:16 + k * 16 + 16]
+                        version = (flags[3] & 0xF0) | (flags[7] >> 4)
+                        donnees = b"RSC7" + version.to_bytes(4, "little") + flags + donnees[16:]
                 elif taille > disponible:
                     raise ValueError(f"{prefixe} : ressource hors de l'archive")
                 else:
