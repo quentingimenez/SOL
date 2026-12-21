@@ -18,8 +18,8 @@ En bref :
   secondes et les envoie au serveur, par morceaux de 128 Kio, à un
   débit que le serveur calcule d'après la limite d'envoi de FXServer ;
 - le serveur annonce le clip à la victime dès le kill (écran d'attente), relaie
-  chaque morceau dès qu'il le reçoit, et garde le clip 10 minutes en mémoire
-  pour les administrateurs ;
+  chaque morceau dès qu'il le reçoit et garde le clip jusqu'à 10 minutes
+  en mémoire pour le fondateur.
 - la victime regarde le clip jusqu'à 30 secondes au plus ; sa réapparition
   attend la fin de ce visionnage, sauf réapparition forcée par `gf_redzone`
   (la lecture se ferme alors). Son corps est gelé par `gf_redzone` au moment où
@@ -176,9 +176,8 @@ Le ticket est **abandonné** si le tueur envoie `clipFailed`, si un morceau est
 refusé, si le clip n'est pas complet dans `WaitMs`, ou si le tueur se
 déconnecte pendant l'envoi. L'abandon supprime le ticket, efface l'attente de la
 victime (elle réapparaît normalement) et lui envoie `gf_killcam:videoAbort` si
-elle est connectée : son écran d'attente se ferme. Si c'est la victime qui se
-déconnecte, le ticket va jusqu'au bout : le clip reste gardé pour les admins,
-mais plus rien n'est relayé.
+elle est connectée. Son écran d'attente se ferme. Si la victime se déconnecte,
+le serveur termine l'archivage pour le fondateur et arrête le relais.
 
 Pourquoi des morceaux : un bloc de 1,4 Mo envoyé à 2 Mio/s par événement latent
 a donné `latent event packet overflow` et l'éjection du joueur, au kill. Chaque
@@ -268,7 +267,7 @@ le clip et fait attendre la réapparition :
 - pour une victime qui l'a coupée, la mort est traitée comme celle d'une victime
   absente : pas d'écran d'attente (`gf_killcam:pending`), pas de réserve de
   réapparition (`RemainingMs` reste à 0), pas de relais du clip ;
-- le clip reste demandé au tueur et gardé pour les administrateurs (section 4).
+- le clip reste demandé au tueur et gardé pour le fondateur (section 4).
 
 Tests : `tests/lua/killcam_preference_test.lua` (client) et
 `tests/lua/killcam_server_test.lua` (serveur).
@@ -403,13 +402,14 @@ killcam, même si son visionnage dure plus longtemps.
 
 ### Liste admin
 
-- Un administrateur tape `/killcams` ou, [en service](zone-staff.md), clique
-  sur **KILLCAMS** dans l'onglet OUTILS du panneau F10. Le panneau se ferme
-  alors pour laisser voir la liste.
-  Le client envoie `gf_killcam:adminList`.
+- Seul le rôle `fondateur` dispose du droit `killcams`, selon
+  [les permissions de gf_core](../server-data/resources/%5Bsol%5D/gf_core/droits.lua).
+  Le fondateur tape `/killcams` ou, [en service](zone-staff.md), clique sur
+  **KILLCAMS** dans l'onglet OUTILS du panneau F10. Le panneau se ferme alors
+  pour laisser voir la liste. Le client envoie `gf_killcam:adminList`.
 - Le serveur vérifie `exports.gf_core:Peut(src, 'killcams')` (sous `pcall`) et répond
-  au plus une fois par seconde et par joueur. Un non-administrateur ne reçoit
-  ni liste, ni message.
+  au plus une fois par seconde et par joueur. Sans ce droit, le demandeur
+  ne reçoit ni liste ni message.
 - La liste va du plus récent au plus ancien : heure du kill, noms et
   identifiants en jeu du tueur et de la victime, arme, mode, durée, taille. Elle
   ne contient aucun identifiant de compte (licence, IP, Discord).
@@ -459,7 +459,7 @@ Partagés client et serveur, dans `config.lua`.
 | `WaitMs` | `12000` | Délai maximal depuis le kill pour recevoir tous les morceaux du tireur |
 | `MaxWatchMs` | `30000` | Visionnage de la victime : fermeture au plus tard 30 s après le premier `viewing` |
 | `EndMarginMs` | `3000` | **Plus lu** depuis la v2 : la victime est libérée à la fin du visionnage, non plus à la fin du clip. Réglage à retirer par une PR dédiée |
-| `KeepMs` | `600000` | Conservation en mémoire, pour les admins (10 minutes) |
+| `KeepMs` | `600000` | Conservation maximale en mémoire pour le fondateur (10 minutes) |
 | `MaxClips` | `100` | Nombre de clips gardés ; au-delà, le plus ancien est effacé |
 | `MaxStoreBytes` | `160 * 1024 * 1024` | Poids total des vidéos archivées en octets |
 
@@ -584,8 +584,9 @@ garde plus de tampon de positions.
 - Victime sans killcam alors qu'elle la veut : vérifier la préférence `killcam`
   dans Paramètres > AFFICHAGE du lobby. Une killcam coupée ne reçoit ni clip ni
   attente : c'est voulu.
-- Liste admin vide : clip plus vieux que `KeepMs` (10 minutes), ou redémarrage
-  du serveur.
+- Si la liste ne s'ouvre pas, vérifier le droit `killcams` du fondateur.
+  Un clip absent peut avoir expiré ou avoir été évincé par les plafonds
+  de taille et de nombre. Un redémarrage de la ressource vide les archives.
 - Les événements sont documentés dans
   [`evenements-serveur.md`](evenements-serveur.md), la place de la ressource
   dans [`architecture.md`](architecture.md), la décision dans

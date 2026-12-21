@@ -31,22 +31,24 @@ cache des ressources ne mentionnent aucun fichier SQL.
 
 ## Killcam à deux joueurs
 
-Utiliser un serveur de développement, une victime admin et un tireur de
-rang inférieur. Contrôler le journal des deux clients et du serveur après
-chaque essai. Relever le délai entre la mort et la première image.
+Sur un serveur de développement, prévoir comme victime un joueur de rôle
+`fondateur`, seul habilité à lire les archives, et un tireur de rang inférieur.
+Contrôler le journal des deux clients et du serveur après chaque essai.
+Relever le délai entre la mort et la première image.
 
-1. En Redzone, après dix secondes de mouvement, faire éliminer l'admin
+1. En Redzone, après dix secondes de mouvement, faire éliminer le fondateur
    par le tireur. Vérifier l'attente, le HUD, l'heure et une séquence de
    mouvement fluide, puis la pause, le ralenti, le pas image par image
    et le retour au jeu par Échap. Refaire en attaque en échangeant les rôles.
-2. De retour en Redzone, l'admin ouvre le direct dans F8 avec
+2. De retour en Redzone, le fondateur ouvre le direct dans F8 avec
    `screen <id du tireur> haute`, puis refait l'essai avec `ultra`.
    Fermer le direct avec `screen` pendant l'envoi du clip. Vérifier que les
    deux joueurs restent connectés et qu'aucun `packet overflow` n'apparaît.
-3. Ouvrir les archives avec `killcams` dans F8 ou dans F10 [en service](zone-staff.md).
-   Lire deux fois le même clip, changer de clip
-   pendant le chargement, puis fermer avant le premier affichage. Vérifier que
-   le lecteur reste fermé et que le jeu récupère les commandes.
+3. Ouvrir les archives avec `killcams` dans F8 ou, depuis l'accueil, dans
+   F10 [en service](zone-staff.md). Lire deux fois le même clip, changer
+   de clip pendant le chargement, puis fermer avant le premier affichage.
+   Vérifier que le lecteur reste fermé et que le jeu récupère les commandes.
+   Si le fondateur a pris son service, le quitter et rejoindre la Redzone.
 4. Refaire après une réapparition et un nouveau décès rapproché. Le clip, le
    nom et l'attente doivent correspondre à la dernière mort. Une réapparition
    forcée ferme la vidéo. Un échange de tirs où les deux joueurs meurent doit
