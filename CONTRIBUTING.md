@@ -190,8 +190,9 @@ Au-delà de ~400 lignes modifiées, découpe.
 |---|---|---|
 | Contrôles statiques (Lua, JSON, JS, shell, compose), dans l'image de vérification | `.github/workflows/qualite.yml` | oui |
 | Tests du dépôt (manifestes, maps, config, docs, Compose, CI) | `.github/workflows/qualite.yml` | oui |
+| Sécurité de l'historique (gitleaks sur tout l'historique) | `.github/workflows/qualite.yml` | oui |
 | Construction de l'image Docker | `.github/workflows/docker.yml` | oui |
-| Démarrage réel du serveur (smoke test) | `.github/workflows/docker.yml` | oui, sur PR comme sur `main` ; sans secret `CFX_LICENSE_KEY`, le job est vert mais le démarrage est sauté |
+| Démarrage réel du serveur (smoke test) | `.github/workflows/docker.yml` | oui ; sur une PR de fork ou de Dependabot, sans accès au secret `CFX_LICENSE_KEY`, le job saute le démarrage complet et ne garde que le test statique ; ailleurs (PR interne, `main`, tag, planification), une clé absente fait échouer le job |
 
 Une CI rouge se corrige par un nouveau commit sur la branche, jamais par un
 contournement. Si tu penses qu'un test est faux, ouvre une pull request qui
