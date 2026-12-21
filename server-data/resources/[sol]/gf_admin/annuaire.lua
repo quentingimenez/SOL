@@ -26,6 +26,23 @@ local function enregistrer(id)
     return cache[id]
 end
 
+local requetes = {}
+RegisterNetEvent('gf_admin:demandeIdentites', function()
+    local id = tonumber(source)
+    if not Service.actif(id) then return end
+    local now = GetGameTimer()
+    if now < (requetes[id] or 0) then return end
+    requetes[id] = now + 1000
+    if not core:Peut(id,'panneau') then return end
+    local ids = {}
+    for cible, profil in pairs(cache) do
+        if GetPlayerRoutingBucket(cible) == GetPlayerRoutingBucket(id) then
+            ids[tostring(cible)] = profil.uid
+        end
+    end
+    TriggerClientEvent('gf_admin:identites',id,ids)
+end)
+
 local function indexer(id)
     CreateThread(function()
         for _ = 1, 25 do
@@ -40,7 +57,7 @@ end
 AddEventHandler('playerJoining', function() indexer(tonumber(source)) end)
 AddEventHandler('playerDropped', function()
     local id = tonumber(source)
-    cache[id], delais[id] = nil, nil
+    cache[id], delais[id], requetes[id] = nil, nil, nil
 end)
 CreateThread(function()
     for _, id in ipairs(GetPlayers()) do indexer(tonumber(id)) end
