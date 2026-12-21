@@ -109,8 +109,8 @@ local function afficher(msg)
     TriggerEvent('gf_ui:hudMessage', msg)
 end
 
--- Coin bas droit du radar standard (frontend.xml). Les coordonnées normalisées
--- suivent le ratio choisi dans GTA et la zone de sécurité, même en 4:3 étiré.
+-- Le repère frontend.xml peut sous-estimer la largeur du radar en 4:3
+-- étiré. Calculer aussi la largeur visible à partir du ratio choisi en jeu.
 local suiviRadio
 
 local function ancrerRadio()
@@ -118,6 +118,11 @@ local function ancrerRadio()
     SetScriptGfxAlign(string.byte('L'), string.byte('B'))
     local x, y = GetScriptGfxPosition(-0.0045 + 0.150, 0.002)
     ResetScriptGfxAlign()
+    local marge = (1.0 - GetSafeZoneSize()) * 0.5
+    local ratio = GetAspectRatio(false)
+    if ratio > 0 then x = math.max(x, marge + 0.25 / ratio) end
+    -- Le fond de la carte s'arrête au-dessus des jauges GTA masquées.
+    y = math.min(y, 1.0 - marge - 0.018)
     if x ~= suiviRadio.x or y ~= suiviRadio.y then
         suiviRadio.x, suiviRadio.y = x, y
         SendNUIMessage({ type = 'radio_anchor', x = x, y = y })

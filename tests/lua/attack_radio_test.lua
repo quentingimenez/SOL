@@ -74,18 +74,27 @@ env.MumbleAddVoiceTargetPlayerByServerId = function(_, id) recipients[id] = true
 env.MumbleSetVoiceTarget = function(id) target = id end
 env.SetControlNormal = function(_, control) assert(control == 249 and target > 0) end
 assert(loadfile(base .. 'radio_client.lua', 't', env))()
+local roule, interruptions = true, 0
+env.GetIsTaskActive = function(_, task) assert(task == 3) return roule end
+env.ClearPedTasksImmediately = function()
+    assert(not sent, 'interrompre avant le réseau')
+    interruptions = interruptions + 1
+end
 local state = handlers['gf_attack:radioState']
 handlers['+gf_teamradio']()
-assert(sent == nil)
+assert(sent == nil and interruptions == 0)
 state('A', { 1, 2 }, {})
 handlers['+gf_teamradio']()
-assert(sent and target == 0)
+assert(sent and target == 0 and interruptions == 1, 'roulade coupée dès Alt')
 state('A', { 1, 2 }, { { id = 1 }, { id = 2 } })
 step(2)
 assert(target > 0 and recipients[2] and not recipients[1] and overrides[2] == 0.85)
 assert(#hud.speakers == 2 and hud.self == 1)
 handlers['-gf_teamradio']()
 assert(target == 0 and not sent and not next(recipients))
+roule = false
+handlers['+gf_teamradio']()
+assert(interruptions == 1, 'ne pas interrompre une autre action')
 handlers['gf_attack:clear']()
 assert(overrides[2] == -1 and #hud.speakers == 0)
 print('Radio : équipes, instance, profils, expiration et cibles Mumble vérifiés')

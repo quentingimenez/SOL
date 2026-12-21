@@ -105,8 +105,12 @@ local function disponible()
         and not IsPauseMenuActive() and not IsNuiFocused() and not IsEntityDead(PlayerPedId())
 end
 
+local COMBAT_ROLL = 3 -- CTaskCombatRoll
 RegisterCommand('+gf_teamradio', function()
     if appui or not disponible() then return end
+    -- Interrompre la roulade localement avant l'aller-retour serveur.
+    local ped = PlayerPedId()
+    if GetIsTaskActive(ped, COMBAT_ROLL) then ClearPedTasksImmediately(ped) end
     appui = true
     generation = generation + 1
     local ticket = generation
