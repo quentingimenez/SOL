@@ -98,3 +98,4 @@ mots.
 | [0023](0023-debit-reseau.md) | plafonner les rafales réseau par joueur sans expulsion automatique | accepté |
 | [0024](0024-ecran-admin-direct.md) | encoder le direct admin en VP8 et borner les transferts simultanés avec la killcam | proposé |
 | [0025](0025-zone-staff.md) | réserver le panneau à la prise de service dans une instance dédiée | accepté |
+| [0026](0026-killcam-binaire.md) | transférer la killcam en WebM binaire et isoler les lectures successives | proposé |

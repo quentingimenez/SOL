@@ -205,22 +205,25 @@
     return clusters;
   }
 
-  function simpleBlock(bloc) {
-    var contenu = [0x81]; /* numero de track 1, en VINT */
-    var relatif = bloc.relatif & 0xFFFF;
-    contenu.push((relatif >> 8) & 0xFF);
-    contenu.push(relatif & 0xFF);
-    contenu.push(bloc.keyFrame ? 0x80 : 0x00);
-    pousser(contenu, bloc.data);
-    return element(ID.simpleBlock, contenu);
-  }
-
-  function clusterElement(cluster) {
-    var contenu = elementUInt(ID.timecode, cluster.ms);
+  /* Seuls les petits en-têtes sont construits en tableaux JavaScript.
+     Les données VP8 restent dans l'anneau jusqu'à la copie finale. */
+  function ajouterCluster(parties, cluster) {
+    var entete = [];
+    var code = elementUInt(ID.timecode, cluster.ms);
+    var taille = code.length;
+    parties.push(entete, code);
     for (var i = 0; i < cluster.blocks.length; i++) {
-      pousser(contenu, simpleBlock(cluster.blocks[i]));
+      var bloc = cluster.blocks[i];
+      var prefixe = [];
+      ecrireId(prefixe, ID.simpleBlock);
+      ecrireVint(prefixe, bloc.data.length + 4);
+      prefixe.push(0x81, (bloc.relatif >> 8) & 0xFF, bloc.relatif & 0xFF, bloc.keyFrame ? 0x80 : 0);
+      taille += prefixe.length + bloc.data.length;
+      parties.push(prefixe, bloc.data);
     }
-    return element(ID.cluster, contenu);
+    ecrireId(entete, ID.cluster);
+    ecrireVint(entete, taille);
+    return entete.length + taille;
   }
 
   function enteteEbml() {
@@ -263,7 +266,7 @@
     return element(ID.tracks, element(ID.trackEntry, entree));
   }
 
-  /* Construit le WebM complet. options : { width, height, fps }. */
+  /* Construit le WebM complet. options : { width, height, fps, maxClipBytes }. */
   function buildWebm(chunks, options) {
     var liste = normaliserChunks(chunks);
     var opts = options && typeof options === 'object' ? options : {};
@@ -275,20 +278,25 @@
     var clusters = regrouper(blocs);
     var dureeMs = blocs[blocs.length - 1].ms + Math.round(1000 / fps);
 
-    var sortie = [];
-    pousser(sortie, enteteEbml());
-
-    var segment = [];
+    var segment = enteteEbml();
     ecrireId(segment, ID.segment);
     ecrireTailleInconnue(segment);
     pousser(segment, infoElement(dureeMs));
     pousser(segment, tracksElement(largeur, hauteur, fps));
+    var parties = [segment];
+    var taille = segment.length;
     for (var i = 0; i < clusters.length; i++) {
-      pousser(segment, clusterElement(clusters[i]));
+      taille += ajouterCluster(parties, clusters[i]);
+      if (opts.maxClipBytes && taille > opts.maxClipBytes) throw new Error('clip trop volumineux');
     }
-    pousser(sortie, segment);
 
-    return new Uint8Array(sortie);
+    var sortie = new Uint8Array(taille);
+    var position = 0;
+    for (var j = 0; j < parties.length; j++) {
+      sortie.set(parties[j], position);
+      position += parties[j].length;
+    }
+    return sortie;
   }
 
   return { buildWebm: buildWebm };

@@ -13,6 +13,7 @@ shared_scripts {
 }
 
 client_scripts {
+    'enregistrement.lua',
     'capture.lua',
 }
 

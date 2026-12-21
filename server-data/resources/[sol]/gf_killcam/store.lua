@@ -1,6 +1,6 @@
 -- =============================================================================
 --  gf_killcam - store.lua (serveur) : clips gardés en RAM pour les admins.
---  Expiration après KeepMs, plafonds MaxClips et MaxStoreChars (le plus ancien
+--  Expiration après KeepMs, plafonds MaxClips et MaxStoreBytes (le plus ancien
 --  part d'abord), liste sans données, lecture par id. Module pur : le temps est
 --  passé en paramètre (maintenant, en ms). Seuls les champs de CHAMPS sont
 --  copiés : aucun identifiant (licence, IP, ...) n'est jamais gardé ni listé.
@@ -33,37 +33,40 @@ local function metaDe(clip)
     return meta
 end
 
--- Crée un stock. Options : keepMs, maxClips, maxChars (entiers strictement
+-- Crée un stock. Options : keepMs, maxClips, maxBytes (entiers strictement
 -- positifs). Retourne nil si une option manque ou est invalide.
 function S.nouveau(options)
     if type(options) ~= 'table' then return nil end
     local keepMs = entierDe(options.keepMs)
     local maxClips = entierDe(options.maxClips)
-    local maxChars = entierDe(options.maxChars)
+    local maxBytes = entierDe(options.maxBytes)
     if keepMs == nil or keepMs < 1 then return nil end
     if maxClips == nil or maxClips < 1 then return nil end
-    if maxChars == nil or maxChars < 1 then return nil end
+    if maxBytes == nil or maxBytes < 1 then return nil end
     return setmetatable({
         keepMs = keepMs,
         maxClips = maxClips,
-        maxChars = maxChars,
+        maxBytes = maxBytes,
         -- Du plus ancien au plus récent.
         clips = {},
-        caracteres = 0,
+        octets = 0,
     }, Store)
 end
 
--- Retire le clip de rang donné et rend son budget de caractères.
+-- Retire le clip de rang donné et rend son budget d’octets.
 function Store:_retirer(rang)
     local entree = table.remove(self.clips, rang)
-    self.caracteres = self.caracteres - entree.chars
+    self.octets = self.octets - entree.bytes
 end
 
 -- Retire les clips expirés : ceux dont l'âge atteint KeepMs.
-function Store:_purger(maintenant)
+-- Renvoie le délai avant la prochaine expiration ou nil si le stock est vide.
+function Store:purger(maintenant)
     while #self.clips > 0 and maintenant - self.clips[1].t >= self.keepMs do
         self:_retirer(1)
     end
+    local ancien = self.clips[1]
+    if ancien then return ancien.t + self.keepMs - maintenant end
 end
 
 -- Rang et entrée d'un clip par identifiant, ou nil.
@@ -75,40 +78,47 @@ function Store:_trouver(id)
 end
 
 -- Ajoute un clip. Refusé (false) si le clip est invalide, si son identifiant
--- est déjà présent, ou s'il dépasse à lui seul MaxStoreChars (sans rien effacer).
--- Sinon, efface le plus ancien tant que MaxClips ou MaxStoreChars seraient dépassés.
+-- est déjà présent, ou s'il dépasse à lui seul MaxStoreBytes (sans rien effacer).
+-- Sinon, efface le plus ancien tant que MaxClips ou MaxStoreBytes seraient dépassés.
 function Store:ajouter(maintenant, clip)
     if type(clip) ~= 'table' then return false end
     if type(clip.id) ~= 'string' or #clip.id == 0 or #clip.id > ID_MAX then return false end
-    if type(clip.data) ~= 'string' or #clip.data == 0 then return false end
-    local chars = #clip.data
-    if chars > self.maxChars then return false end
+    if type(clip.parts) ~= 'table' or #clip.parts == 0 then return false end
+    -- Les chaînes Lua sont immuables. Seule leur liste est dupliquée, sans
+    -- concaténer puis découper à nouveau la vidéo à chaque relecture.
+    local parts, bytes = {}, 0
+    for i = 1, #clip.parts do
+        local data = clip.parts[i]
+        if type(data) ~= 'string' or #data == 0 then return false end
+        bytes = bytes + #data
+        if bytes > self.maxBytes then return false end
+        parts[i] = data
+    end
 
-    self:_purger(maintenant)
+    self:purger(maintenant)
     if self:_trouver(clip.id) then return false end
     while #self.clips >= self.maxClips do self:_retirer(1) end
-    while #self.clips > 0 and self.caracteres + chars > self.maxChars do self:_retirer(1) end
+    while #self.clips > 0 and self.octets + bytes > self.maxBytes do self:_retirer(1) end
 
     self.clips[#self.clips + 1] = {
         id = clip.id,
         t = maintenant,
-        chars = chars,
-        data = clip.data,
+        bytes = bytes,
+        parts = parts,
         meta = metaDe(clip),
     }
-    self.caracteres = self.caracteres + chars
+    self.octets = self.octets + bytes
     return true
 end
 
 -- Liste sans données, du plus récent au plus ancien : champs gardés et longueur.
 function Store:liste(maintenant)
-    self:_purger(maintenant)
+    self:purger(maintenant)
     local resultat = {}
     for rang = #self.clips, 1, -1 do
         local entree = self.clips[rang]
-        local ligne = {}
-        for _, champ in ipairs(CHAMPS) do ligne[champ] = entree.meta[champ] end
-        ligne.chars = entree.chars
+        local ligne = metaDe(entree.meta)
+        ligne.bytes = entree.bytes
         resultat[#resultat + 1] = ligne
     end
     return resultat
@@ -117,17 +127,16 @@ end
 -- Clip complet (champs gardés et données) par identifiant, ou nil si absent ou
 -- expiré. Retourne une copie : modifier le résultat ne touche pas au stock.
 function Store:get(id, maintenant)
-    self:_purger(maintenant)
+    self:purger(maintenant)
     local _, entree = self:_trouver(id)
     if entree == nil then return nil end
-    local copie = {}
-    for _, champ in ipairs(CHAMPS) do copie[champ] = entree.meta[champ] end
-    copie.data = entree.data
+    local copie = metaDe(entree.meta)
+    copie.parts = table.move(entree.parts, 1, #entree.parts, 1, {})
     return copie
 end
 
--- Nombre de clips gardés et total de caractères, après purge.
+-- Nombre de clips gardés et total d’octets, après purge.
 function Store:bilan(maintenant)
-    self:_purger(maintenant)
-    return #self.clips, self.caracteres
+    self:purger(maintenant)
+    return #self.clips, self.octets
 end

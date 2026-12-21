@@ -40,11 +40,34 @@
     return String(erreur);
   }
 
-  function base64VersOctets(texte) {
-    var binaire = global.atob(texte);
-    var octets = new Uint8Array(binaire.length);
-    for (var i = 0; i < binaire.length; i += 1) octets[i] = binaire.charCodeAt(i);
-    return octets;
+  /* Le JSON ne porte que les commandes. Le WebM reste binaire sur le
+     pont NUI, y compris les octets nuls. Une erreur libère le ticket Lua. */
+  async function envoyerFichier(ticket, octets) {
+    try {
+      var reponse = await fetch('https://' + RESSOURCE + '/killcamUpload?ticket=' +
+        encodeURIComponent(ticket), { method: 'POST', body: octets, cache: 'no-store' });
+      if (reponse.ok) return;
+    } catch (e) { /* Même refus en cas de panne du pont. */ }
+    post('killcamClip', { ticket: ticket, ok: false, reason: 'transfert impossible' });
+  }
+
+  async function chargerFichier(courant, session, admin) {
+    try {
+      var reponse = await fetch('https://' + RESSOURCE + '/killcamVideo?session=' + session,
+        { method: 'POST', body: 'video', cache: 'no-store' });
+      if (lecteur !== courant) return;
+      if (!reponse.ok) throw new Error('clip expiré');
+      var octets = new Uint8Array(await reponse.arrayBuffer());
+      if (lecteur !== courant) return;
+      if (!octets.length) throw new Error('clip vide');
+      await courant.charger(octets);
+      if (lecteur !== courant) return;
+      ecran.style.visibility = '';
+      courant.lire();
+      rafraichirCommandes();
+    } catch (e) {
+      if (lecteur === courant) echecLecture(raisonDe(e), admin);
+    }
   }
 
   /* --- Capture ----------------------------------------------------------- */
@@ -68,6 +91,27 @@
       post('captureError', { reason: 'capture impossible : ' + raisonDe(e) });
     }
     return capture;
+  }
+
+  function transmettre(methode, valeur) {
+    var actif = assurerCapture();
+    if (actif && typeof actif[methode] === 'function') actif[methode](valeur);
+  }
+
+  async function demanderClip(ticket, dureeMs) {
+    var duree = Math.round(Number(dureeMs));
+    if (!isFinite(duree) || duree <= 0) duree = 8000;
+    var actif = assurerCapture();
+    try {
+      if (!actif) throw new Error('capture indisponible');
+      var resultat = await actif.clip(duree);
+      if (resultat && resultat.ok && resultat.octets instanceof Uint8Array && resultat.octets.length) {
+        return envoyerFichier(ticket, resultat.octets);
+      }
+      post('killcamClip', { ticket: ticket, ok: false, reason: (resultat && resultat.reason) || 'clip indisponible' });
+    } catch (e) {
+      post('killcamClip', { ticket: ticket, ok: false, reason: raisonDe(e) });
+    }
   }
 
   /* Polices du HUD : un canvas n attend pas leur arrivee, le calque est donc
@@ -110,6 +154,8 @@
 
   /* --- Liste admin (liste_admin.js) : lignes, statut et attente du clip -- */
 
+  var sessionListe = null;
+  var sessionLecture = null;
   var listeAdmin = global.GFKillcamListeAdmin || null;
   var formater = listeAdmin ? listeAdmin.formater : null;
   var liste = listeAdmin ? listeAdmin.creer({
@@ -118,7 +164,7 @@
     tableau: el('tableau'),
     lignes: el('lignes'),
     statut: el('statut'),
-    surDemande: function (id) { post('killcamAdminWatch', { id: id }); }
+    surDemande: function (id) { post('killcamAdminWatch', { session: sessionListe, id: id }); }
   }) : null;
 
   /* --- Etat -------------------------------------------------------------- */
@@ -189,7 +235,7 @@
     annulerGarde();
     detruireLecteur();
     montrerVue('rien');
-    post(evenement, charge || {});
+    post(evenement, Object.assign({ session: sessionLecture }, charge));
   }
 
   function echecLecture(raison, admin) {
@@ -232,20 +278,31 @@
 
   function afficherPosition(tempsMs, dureeMs) {
     var ratio = dureeMs > 0 ? Math.min(1, Math.max(0, tempsMs / dureeMs)) : 0;
-    if (remplissage) remplissage.style.width = (ratio * 100).toFixed(2) + '%';
-    if (progression) progression.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+    // La propriété CSS renvoie « 50% » même si on lui écrit « 50.00% ».
+    var largeur = Math.round(ratio * 10000) / 100 + '%';
+    var valeur = String(Math.round(ratio * 100));
+    if (remplissage && remplissage.style.width !== largeur) remplissage.style.width = largeur;
+    if (progression && progression.getAttribute('aria-valuenow') !== valeur) {
+      progression.setAttribute('aria-valuenow', valeur);
+    }
   }
+
+  var derniereVitesse = null;
 
   function rafraichirCommandes() {
     if (!lecteur) return;
     var etat = lecteur.etat();
     if (tempsEl) {
-      tempsEl.textContent = global.GFKillcamLecteur.formaterTemps(etat.tempsMs) + ' / ' +
+      var texte = global.GFKillcamLecteur.formaterTemps(etat.tempsMs) + ' / ' +
         global.GFKillcamLecteur.formaterTemps(etat.dureeMs);
+      if (tempsEl.textContent !== texte) tempsEl.textContent = texte;
     }
     if (!glissement) afficherPosition(etat.tempsMs, etat.dureeMs);
     var fin = etat.images > 0 && etat.image === etat.images - 1;
-    if (boutonLecture) boutonLecture.textContent = etat.enLecture ? 'Pause' : (fin ? 'Revoir' : 'Lecture');
+    var libelle = etat.enLecture ? 'Pause' : (fin ? 'Revoir' : 'Lecture');
+    if (boutonLecture && boutonLecture.textContent !== libelle) boutonLecture.textContent = libelle;
+    if (derniereVitesse === etat.vitesse) return;
+    derniereVitesse = etat.vitesse;
     Array.prototype.forEach.call(boutonsVitesse, function (bouton) {
       var valeur = parseFloat(bouton.getAttribute('data-vitesse'));
       bouton.classList.toggle('actif', valeur === etat.vitesse);
@@ -268,7 +325,7 @@
 
   function fermerListeAdmin() {
     fermerTout();
-    post('killcamAdminClose', {});
+    post('killcamAdminClose', { session: sessionListe });
   }
 
   function surCommande(bouton, action) {
@@ -364,26 +421,20 @@
   }
 
   /* Message « play » : clip complet recu du serveur. meta.admin decide du mode. */
-  function jouer(segments, nomTueur, meta) {
+  function jouer(session, nomTueur, meta) {
     var admin = !!(meta && meta.admin === true);
     annulerAttente();
     annulerGarde();
     detruireLecteur();
     terminee = false;
+    sessionLecture = session;
     modeLecture = admin ? 'admin' : 'victime';
 
     if (!couche || !ecran || !global.GFKillcamLecteur || !global.GFKillcamDemux) {
       echecLecture('lecteur indisponible', admin);
       return;
     }
-    var segment = Array.isArray(segments) && segments.length === 1 ? segments[0] : null;
-    var octets = null;
-    if (typeof segment === 'string' && segment.length > 0) {
-      try {
-        octets = base64VersOctets(segment);
-      } catch (e) { octets = null; }
-    }
-    if (!octets) {
+    if (!Number.isSafeInteger(session) || session < 1) {
       echecLecture('aucun segment lisible', admin);
       return;
     }
@@ -397,6 +448,9 @@
     }
 
     renseignerBandeau(nomTueur, meta, admin);
+    // Garder les commandes accessibles sans montrer la dernière image
+    // du clip précédent sous le nouveau nom pendant le transfert local.
+    ecran.style.visibility = 'hidden';
     montrerVue('lecture');
     var courant;
     try {
@@ -407,19 +461,16 @@
     }
     lecteur = courant;
     rafraichirCommandes();
-    courant.charger(octets).then(function () {
-      if (lecteur !== courant) return;
-      courant.lire();
-      rafraichirCommandes();
-    }, function () {
-      /* L erreur est deja signalee par onErreur. */
-    });
+    chargerFichier(courant, session, admin);
   }
 
   /* --- Liste admin : affichage (le module gere les lignes et l attente) -- */
 
   /* Message « adminList » : liste du plus recent au plus ancien, telle que servie. */
-  function afficherListe(clips) {
+  function afficherListe(clips, session) {
+    sessionListe = session;
+    annulerGarde();
+    terminee = true;
     if (liste) liste.afficher(clips);
     detruireLecteur();
     montrerVue('liste');
@@ -468,36 +519,21 @@
       switch (data.action) {
         case 'init': {
           configVideo = data.config && typeof data.config === 'object' ? data.config : {};
-          var actif = assurerCapture();
-          if (actif && typeof actif.setConfig === 'function') actif.setConfig(configVideo);
+          transmettre('setConfig', configVideo);
           break;
         }
-        case 'hud': {
-          var pourHud = assurerCapture();
-          if (pourHud && typeof pourHud.hud === 'function') pourHud.hud(data.message);
+        case 'hud':
+          transmettre('hud', data.message);
           break;
-        }
-        case 'hudEtat': {
-          var pourHudEtat = assurerCapture();
-          if (pourHudEtat && typeof pourHudEtat.hudEtat === 'function') {
-            pourHudEtat.hudEtat(data.etat);
-          }
+        case 'hudEtat':
+          transmettre('hudEtat', data.etat);
           break;
-        }
-        case 'horloge': {
-          var pourHorloge = assurerCapture();
-          if (pourHorloge && typeof pourHorloge.horloge === 'function') {
-            pourHorloge.horloge(data.epochMs);
-          }
+        case 'horloge':
+          transmettre('horloge', data.epochMs);
           break;
-        }
-        case 'identite': {
-          var pourIdentite = assurerCapture();
-          if (pourIdentite && typeof pourIdentite.identite === 'function') {
-            pourIdentite.identite({ nom: data.nom, id: data.id });
-          }
+        case 'identite':
+          transmettre('identite', { nom: data.nom, id: data.id });
           break;
-        }
         case 'start': {
           var pourStart = assurerCapture();
           if (!pourStart) {
@@ -517,40 +553,19 @@
           }
           break;
         }
-        case 'clip': {
-          var ticket = data.ticket;
-          var duree = Math.round(Number(data.durationMs));
-          if (!isFinite(duree) || duree <= 0) duree = 8000;
-          var pourClip = assurerCapture();
-          if (!pourClip) {
-            post('killcamClip', { ticket: ticket, ok: false, reason: 'capture indisponible' });
-            break;
-          }
-          Promise.resolve(pourClip.clip(duree)).then(function (resultat) {
-            if (resultat && resultat.ok && resultat.segments && resultat.segments.length > 0) {
-              post('killcamClip', { ticket: ticket, ok: true, segments: resultat.segments });
-            } else {
-              post('killcamClip', {
-                ticket: ticket,
-                ok: false,
-                reason: (resultat && resultat.reason) || 'clip indisponible'
-              });
-            }
-          }, function (e) {
-            post('killcamClip', { ticket: ticket, ok: false, reason: raisonDe(e) });
-          });
+        case 'clip':
+          demanderClip(data.ticket, data.durationMs);
           break;
-        }
         case 'pending': {
           afficherAttente(data.killerName);
           break;
         }
         case 'play': {
-          jouer(data.segments, data.killerName, data.meta);
+          jouer(data.session, data.killerName, data.meta);
           break;
         }
         case 'adminList': {
-          afficherListe(data.clips);
+          afficherListe(data.clips, data.session);
           break;
         }
         case 'close': {

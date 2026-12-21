@@ -17,7 +17,7 @@
     fps: 30,
     bitrate: 1000000,
     ringMs: 30000,
-    maxClipChars: 0
+    maxClipBytes: 0
   };
 
   /* Meme paire de shaders que gf_screen : la CfxTexture est retournee en Y. */
@@ -57,7 +57,7 @@
       fps: entier(source.fps, 1, 60, DEFAUTS.fps),
       bitrate: entier(source.bitrate, 64000, 50000000, DEFAUTS.bitrate),
       ringMs: entier(source.ringMs, 1000, 300000, DEFAUTS.ringMs),
-      maxClipChars: entier(source.maxClipChars, 0, 64 * 1024 * 1024, DEFAUTS.maxClipChars)
+      maxClipBytes: entier(source.maxClipBytes, 0, 64 * 1024 * 1024, DEFAUTS.maxClipBytes)
     };
   }
 
@@ -70,18 +70,6 @@
 
   function maintenantUs() {
     return Math.round(Date.now() * 1000);
-  }
-
-  /* base64 par tranches : un seul fromCharCode sur des millions d octets casse la pile. */
-  function bytesToBase64(octets) {
-    var vue = octets instanceof Uint8Array ? octets : new Uint8Array(octets);
-    var tranche = 0x8000;
-    var binaire = '';
-    for (var i = 0; i < vue.length; i += tranche) {
-      binaire += String.fromCharCode.apply(null, vue.subarray(i, i + tranche));
-    }
-    if (typeof root.btoa !== 'function') throw new Error('btoa indisponible');
-    return root.btoa(binaire);
   }
 
   /* Instant de fin d une fenetre de clip : le chunk le plus recent de l anneau (-1 si vide).
@@ -105,7 +93,6 @@
     normaliserConfig: normaliserConfig,
     raisonDe: raisonDe,
     maintenantUs: maintenantUs,
-    bytesToBase64: bytesToBase64,
     instantFinUs: instantFinUs
   };
 });

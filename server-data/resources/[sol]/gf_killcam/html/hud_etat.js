@@ -314,37 +314,39 @@
       });
     }
 
-    /* Remplace un champ remplacable et n avance la revision que si la
-       signature visible change. */
+    /* Une mise à jour de la vie ne doit pas sérialiser le classement,
+       les armes et tout le HUD à chaque changement. */
     function remplacer(champ, valeur) {
-      var avant = signature();
+      var avant = etat[champ];
       etat[champ] = valeur;
-      if (signature() !== avant) revision += 1;
+      if (champ === 'scoreboard' && !etat.scoreboardVisible) return;
+      if (avant === valeur) return;
+      if (champ === 'vitals' && avant && valeur) {
+        if (avant.health !== valeur.health || avant.armour !== valeur.armour) revision += 1;
+      } else if (JSON.stringify(avant) !== JSON.stringify(valeur)) {
+        revision += 1;
+      }
+    }
+
+    /* Les trois listes sont privées et de petite taille. Conserver les
+       éléments vivants sur place sans fabriquer trois tableaux par image. */
+    function retirerEchus(liste, temps) {
+      var n = 0;
+      for (var i = 0; i < liste.length; i++) {
+        if (liste[i].expiresAt > temps) liste[n++] = liste[i];
+      }
+      if (n === liste.length) return false;
+      liste.length = n;
+      return true;
     }
 
     /* Retire les elements echus. Toute expiration est un changement visible :
        la revision avance une seule fois par appel, meme si plusieurs elements
        tombent en meme temps. */
     function elaguer(temps) {
-      var change = false;
-
-      var feed = etat.killfeed.filter(function (entree) {
-        return entree.expiresAt > temps;
-      });
-      if (feed.length !== etat.killfeed.length) change = true;
-      etat.killfeed = feed;
-
-      var hits = etat.hits.filter(function (hit) {
-        return hit.expiresAt > temps;
-      });
-      if (hits.length !== etat.hits.length) change = true;
-      etat.hits = hits;
-
-      var notifs = etat.notifs.filter(function (notif) {
-        return notif.expiresAt > temps;
-      });
-      if (notifs.length !== etat.notifs.length) change = true;
-      etat.notifs = notifs;
+      var change = retirerEchus(etat.killfeed, temps);
+      if (retirerEchus(etat.hits, temps)) change = true;
+      if (retirerEchus(etat.notifs, temps)) change = true;
 
       if (etat.marqueur && etat.marqueur.expiresAt <= temps) {
         etat.marqueur = null;
@@ -395,9 +397,9 @@
             if (estObjet(charge)) visible = charge.visible;
             else if (typeof charge === 'boolean') visible = charge;
           }
-          var avantVisible = signature();
+          var avantVisible = etat.scoreboardVisible;
           etat.scoreboardVisible = booleen(visible);
-          if (signature() !== avantVisible) revision += 1;
+          if (etat.scoreboard && avantVisible !== etat.scoreboardVisible) revision += 1;
           return true;
         }
 

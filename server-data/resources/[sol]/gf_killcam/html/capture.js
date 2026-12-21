@@ -21,7 +21,6 @@
 
   var normaliserConfig = support.normaliserConfig;
   var raisonDe = support.raisonDe;
-  var bytesToBase64 = support.bytesToBase64;
   var VERTEX_SHADER_DIRECT = support.VERTEX_SHADER_DIRECT;
   var FRAGMENT_SHADER = support.FRAGMENT_SHADER;
 
@@ -87,6 +86,7 @@
     var dernieresPerdues = 0;
     var compteurImages = 0;        /* images soumises depuis start, index 0-based */
     var dernierTimestampUs = -1;
+    var secondeCle = -1;
     var instantStart = 0;
 
     /* HUD, heure et identite dessines dans chaque image. */
@@ -292,12 +292,15 @@
       if (!isFinite(ts) || ts <= dernierTimestampUs) ts = dernierTimestampUs + 1;
       dernierTimestampUs = ts;
 
-      var index = compteurImages;
-      var cle = index % config.fps === 0; /* premiere image puis une par seconde */
+      // L'intervalle de recherche reste proche d'une seconde même si le
+      // jeu ou l'encodeur produit moins d'images que la cadence demandée.
+      var seconde = Math.floor((tMs - instantStart) / 1000);
+      var cle = compteurImages === 0 || seconde > secondeCle;
       var image = null;
       try {
         image = new deps.VideoFrame(c.canvas2d, { timestamp: ts });
         encodeur.encode(image, { keyFrame: cle });
+        if (cle) secondeCle = seconde;
         compteurImages += 1;
         mesures.encodees += 1;
       } finally {
@@ -365,6 +368,7 @@
         dernieresPerdues = 0;
         compteurImages = 0;
         dernierTimestampUs = -1;
+        secondeCle = -1;
         mode = 'none';
         if (ring) {
           ring.clear();
@@ -508,21 +512,13 @@
           octets = webm.buildWebm(morceaux, {
             width: config.width,
             height: config.height,
-            fps: config.fps
+            fps: config.fps,
+            maxClipBytes: config.maxClipBytes
           });
         } catch (e) {
           return { ok: false, reason: 'muxage impossible : ' + raisonDe(e) };
         }
-        var base64;
-        try {
-          base64 = bytesToBase64(octets);
-        } catch (e) {
-          return { ok: false, reason: 'encodage base64 impossible : ' + raisonDe(e) };
-        }
-        if (config.maxClipChars && base64.length > config.maxClipChars) {
-          return { ok: false, reason: 'clip trop volumineux' };
-        }
-        return { ok: true, segments: [base64] };
+        return { ok: true, octets: octets };
       } catch (e) {
         return { ok: false, reason: 'clip impossible : ' + raisonDe(e) };
       }
@@ -585,8 +581,7 @@
 
   var api = {
     createCapture: createCapture,
-    normaliserConfig: normaliserConfig,
-    bytesToBase64: bytesToBase64
+    normaliserConfig: normaliserConfig
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

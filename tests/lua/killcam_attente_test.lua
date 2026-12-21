@@ -50,6 +50,7 @@ local function client()
     sb:load(RESSOURCE .. 'config.lua')
     sb:load(RESSOURCE .. 'parts.lua')
     sb:load(RESSOURCE .. 'debit.lua')
+    sb:load(RESSOURCE .. 'enregistrement.lua')
     sb:load(RESSOURCE .. 'capture.lua')
     sb.ctx, sb.etat, sb.calques = ctx, etat, calques
     return sb
@@ -84,12 +85,18 @@ end
 -- Clip complet : deux morceaux, meta sur le premier. Victime par défaut ; admin = true
 -- pour une liste admin.
 local function recevoirClip(sb, id, admin)
-    sb:emit('gf_killcam:videoPart', id, 1, 2, 'GkXfAAAA', {
+    local demande
+    if admin then
+        sb:emit('gf_killcam:adminList', { { id = id } })
+        sb:nuiCall('killcamAdminWatch', { session = messages(sb, 'adminList')[1].session, id = id })
+        demande = sb.sent[#sb.sent].args[2]
+    end
+    sb:emit('gf_killcam:videoPart', id, 1, 2, '\x1a\x45\xdf\xa3AAAA', {
         durationMs = 8000, killerName = 'Tueur', killerId = 2,
         victimName = 'Victime', victimId = 1, weapon = 24, mode = 'attack',
         killedAt = EPOCH, admin = admin == true,
-    })
-    sb:emit('gf_killcam:videoPart', id, 2, 2, 'BBBB')
+    }, demande)
+    sb:emit('gf_killcam:videoPart', id, 2, 2, 'BBBB', nil, demande)
 end
 
 -- ---------------------------------------------------------------- écran d'attente

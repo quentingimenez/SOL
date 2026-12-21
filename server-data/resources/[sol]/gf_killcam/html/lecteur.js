@@ -334,6 +334,18 @@
       rafId = null;
     }
 
+    /* Après une longue pause du rendu, décoder depuis la clé la plus
+       proche au lieu d'injecter toutes les secondes manquées en un tic. */
+    function rattraper() {
+      if (imageCible <= alimente) return true;
+      var cle = indexCle(donnees.chunks, imageCible);
+      if (cle <= alimente) return true;
+      /* Garder la dernière image disponible à l'écran pendant que la
+         nouvelle session décode la cible. Sa création vide le tampon. */
+      afficher();
+      return !erreurSignalee && ouvrirSession(cle, imageCible);
+    }
+
     /* Une image de lecture : position = horloge, image = position, decodage d avance. */
     function tic() {
       rafId = null;
@@ -344,6 +356,7 @@
         enLecture = false;
         positionUs = fin;
         imageCible = nombreImages() - 1;
+        if (!rattraper()) return;
         alimenterJusqua(imageCible);
         afficher();
         appeler(surTemps, fin / 1000);
@@ -352,6 +365,7 @@
       }
       var i = indexDe(donnees.chunks, p);
       imageCible = i < 0 ? 0 : i;
+      if (!rattraper()) return;
       alimenterJusqua(imageCible + AVANCE_IMAGES);
       afficher();
       if (erreurSignalee) return;
@@ -457,7 +471,7 @@
 
       var lecture;
       try {
-        lecture = demux.lireWebm(octets);
+        lecture = demux.lireWebm(octets, { partager: true, verifierVideo: true });
       } catch (e) {
         erreurSignalee = true;
         appeler(surErreur, raisonDe(e));

@@ -43,6 +43,7 @@ local function client(lirePrefs)
     sb:load(RESSOURCE .. 'config.lua')
     sb:load(RESSOURCE .. 'parts.lua')
     sb:load(RESSOURCE .. 'debit.lua')
+    sb:load(RESSOURCE .. 'enregistrement.lua')
     sb:load(RESSOURCE .. 'capture.lua')
     return sb
 end

@@ -125,6 +125,7 @@
     var liste = [];
     var pos = debut;
     while (pos < fin) {
+      if (liste.length >= 4096) throw erreur('trop d’éléments EBML');
       var tete = enTete(octets, pos, fin);
       var finContenu;
       if (tete.taille.inconnue) {
@@ -180,7 +181,7 @@
   }
 
   /* SimpleBlock : piste (VINT), timecode relatif signe sur 16 bits, drapeaux, donnees. */
-  function lireBloc(octets, debut, fin) {
+  function lireBloc(octets, debut, fin, partager) {
     var piste = lireTaille(octets, debut, fin);
     var pos = debut + piste.longueur;
     if (pos + 3 > fin) throw erreur('bloc tronque');
@@ -192,7 +193,7 @@
       relatif: relatif,
       keyFrame: (drapeaux & 0x80) !== 0,
       lacing: (drapeaux & 0x06) !== 0,
-      data: copier(octets, pos + 3, fin)
+      data: partager ? octets.subarray(pos + 3, fin) : copier(octets, pos + 3, fin)
     };
   }
 
@@ -205,6 +206,7 @@
 
       var numero = trouver(enfants, ID.trackNumber);
       var codec = trouver(enfants, ID.codecId);
+      if (codec && codec.fin - codec.debut > 64) throw erreur('identifiant de codec trop long');
       var defaut = trouver(enfants, ID.defaultDuration);
       var video = trouver(enfants, ID.video);
       var dimensions = video ? elements(octets, video.debut, video.fin) : [];
@@ -221,7 +223,34 @@
     return null;
   }
 
-  function lireWebm(octets) {
+  /* Le fichier provient d'un autre client. Vérifier la piste et les
+     dimensions codées avant de redimensionner le canevas ou d'ouvrir VP8.
+     Le muxeur SOL produit un seul flux de 60 i/s au plus. */
+  function verifierImage(bloc, video, instant, precedente) {
+    var data = bloc.data;
+    if (instant < 0 || !Number.isSafeInteger(instant) || (precedente && instant <= precedente.timestampUs)) {
+      throw erreur('horodatage invalide');
+    }
+    if (data.length < 3 || ((data[0] & 1) === 0) !== bloc.keyFrame) {
+      throw erreur('type d’image VP8 invalide');
+    }
+    if (!bloc.keyFrame) return;
+
+    if (data.length < 10 || data[3] !== 0x9d || data[4] !== 0x01 || data[5] !== 0x2a) {
+      throw erreur('en-tête VP8 invalide');
+    }
+    var largeur = (data[6] | (data[7] << 8)) & 0x3fff;
+    var hauteur = (data[8] | (data[9] << 8)) & 0x3fff;
+    if (largeur !== video.largeur || hauteur !== video.hauteur) {
+      throw erreur('dimensions VP8 différentes de la piste');
+    }
+  }
+
+  /* Le lecteur possède le fichier reçu pour la durée de la lecture. Il
+     peut en conserver des vues. Par défaut, les sorties restent isolées. */
+  function lireWebm(octets, options) {
+    var partager = options && options.partager === true;
+    var verifier = options && options.verifierVideo === true;
     if (!(octets instanceof Uint8Array)) throw erreur('octets attendus (Uint8Array)');
     if (octets.length === 0) throw erreur('fichier vide');
 
@@ -255,6 +284,9 @@
       throw erreur('codec video non pris en charge (V_VP8 attendu) : ' + video.codec);
     }
     if (!video.largeur || !video.hauteur) throw erreur('dimensions video absentes');
+    if (verifier && (video.largeur > 1920 || video.hauteur > 1080)) {
+      throw erreur('dimensions vidéo hors limites');
+    }
 
     var chunks = [];
     var clusters = trouverTous(enfantsSegment, ID.cluster);
@@ -267,11 +299,16 @@
         if (el.id === ID.blockGroup) throw erreur('BlockGroup non pris en charge');
         if (el.id !== ID.simpleBlock) continue;
         if (base === null) throw erreur('bloc sans timecode de cluster');
-        var bloc = lireBloc(octets, el.debut, el.fin);
+        var bloc = lireBloc(octets, el.debut, el.fin, partager);
         if (bloc.piste !== video.numero) continue;
         if (bloc.lacing) throw erreur('lacing non pris en charge');
+        var instant = Math.round((base + bloc.relatif) * echelle / 1000);
+        if (verifier) {
+          if (chunks.length >= 1801) throw erreur('trop d’images vidéo');
+          verifierImage(bloc, video, instant, chunks[chunks.length - 1]);
+        }
         chunks.push({
-          timestampUs: Math.round((base + bloc.relatif) * echelle / 1000),
+          timestampUs: instant,
           keyFrame: bloc.keyFrame,
           data: bloc.data
         });
@@ -291,6 +328,10 @@
       durationMs = Math.round(derniereMs + (fps ? 1000 / fps : 0));
     }
 
+    if (verifier && (!Number.isFinite(durationMs) || durationMs > 31000 ||
+        durationMs * 1000 <= chunks[chunks.length - 1].timestampUs)) {
+      throw erreur('durée vidéo hors limites');
+    }
     return {
       width: video.largeur,
       height: video.hauteur,

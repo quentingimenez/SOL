@@ -127,6 +127,7 @@ Dépendances et ordre de démarrage : [docs/architecture.md](docs/architecture.m
 | [0020](docs/adr/0020-preferences-affichage-sur-le-poste.md) | préférences d'affichage sur le poste |
 | [0021](docs/adr/0021-renommage-sol.md) | le projet s'appelle SOL |
 | [0024](docs/adr/0024-ecran-admin-direct.md) | direct admin en VP8 et budget réseau partagé avec la killcam |
+| [0026](docs/adr/0026-killcam-binaire.md) | transfert binaire de la killcam et relecture des archives |
 
 Statut de chaque décision et modèle d'ADR : [docs/adr/README.md](docs/adr/README.md).
 

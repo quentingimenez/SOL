@@ -1,7 +1,7 @@
 -- =============================================================================
 --  gf_killcam - CONFIGURATION partagée (client et serveur)
 --  Durées en millisecondes, sauf ReplaySeconds (secondes). Débits en octets par
---  seconde. Tailles de morceaux en caractères base64.
+--  seconde. Tailles de vidéo en octets WebM.
 -- =============================================================================
 
 Config = {}
@@ -38,20 +38,16 @@ Config.Video = {
     RingMs = 30000,
     -- Intervalle entre deux demandes de l'heure du serveur (horloge incrustée).
     ClockMs = 60000,
-    -- Morceaux : taille maximale d'un morceau, nombre maximal, plafond du clip.
-    PartChars = 131072,             -- caractères base64 par morceau (128 Ki)
-    MaxParts = 48,                  -- donc clip de 6 Mi caractères au plus
-    MaxClipChars = 6 * 1024 * 1024,
-    -- Débits des transferts latents, en octets par seconde. UploadBps est un PLAFOND : le
-    -- serveur demande au tueur un débit calculé d'après la limite d'envoi de FXServer
-    -- (rateLimiter_latentEventFlood_rate, 600 dans server.cfg, soit 682333 o/s), sans jamais
-    -- dépasser ce plafond (debit.lua). Le tueur n'envoie jamais plus vite que le débit annoncé.
-    -- Mesure dans un vrai Chromium (VP8 720p à 2 Mbit/s, scène très agitée) : clip de 8 s de
-    -- 3,09 Mo, soit 4,12 M caractères en 32 morceaux, à environ 7,7 s à 682333 o/s.
-    UploadBps = 700000,             -- plafond, tueur vers serveur (2e argument de TriggerLatentServerEvent)
-    ForwardBps = 786432,            -- serveur vers victime ou admin
-    -- Délai maximal pour recevoir tout le clip du tueur, depuis le kill : ≈ 7,7 s dans le cas
-    -- agité mesuré, cas typique (≈ 2 Mo) ≈ 5 s à 682333 o/s.
+    -- Même quantité de vidéo utile qu'avec 6 Mio de texte base64.
+    PartBytes = 131072,            -- 128 Kio par événement latent
+    MaxParts = 36,
+    MaxClipBytes = 36 * 131072,    -- 4,5 Mio de WebM
+    -- Le serveur adapte le débit à rateLimiter_latentEventFlood_rate. À 600
+    -- fragments/s, il demande 682333 o/s. La marge laisse circuler le direct F10.
+    UploadBps = 700000,            -- plafond du tueur vers le serveur
+    ForwardBps = 786432,           -- serveur vers victime ou admin
+    -- 2 Mo prennent environ 3,75 s, marges de 50 ms comprises. Le clip
+    -- maximal occupe 36 morceaux, soit 8,75 s hors latence et retransmissions.
     WaitMs = 12000,
     -- Non lu depuis la v2 : la victime n'est plus libérée à la fin du clip mais à la fin de
     -- son visionnage (MaxWatchMs). Réglage conservé, à retirer avec une PR dédiée.
@@ -62,5 +58,5 @@ Config.Video = {
     -- Conservation en RAM, pour les admins uniquement.
     KeepMs = 10 * 60 * 1000,        -- dix minutes, puis effacement
     MaxClips = 100,                 -- au-delà, le plus ancien est effacé
-    MaxStoreChars = 160 * 1024 * 1024, -- plafond mémoire total (caractères), le plus ancien part d'abord
+    MaxStoreBytes = 160 * 1024 * 1024, -- budget vidéo en RAM, archives les plus anciennes évincées en premier
 }

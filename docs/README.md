@@ -91,6 +91,7 @@ Quand écrire un ADR, et son modèle : [`adr/README.md`](adr/README.md).
 | [`adr/0020-preferences-affichage-sur-le-poste.md`](adr/0020-preferences-affichage-sur-le-poste.md) | préférences d'affichage gardées sur le poste, possédées par gf_ui |
 | [`adr/0021-renommage-sol.md`](adr/0021-renommage-sol.md) | le projet s'appelle SOL : ce qui change de nom et dans quel ordre |
 | [`adr/0024-ecran-admin-direct.md`](adr/0024-ecran-admin-direct.md) | transport vidéo du direct admin et partage du débit avec la killcam |
+| [`adr/0026-killcam-binaire.md`](adr/0026-killcam-binaire.md) | transfert binaire de la killcam et contrôle des lectures |
 
 ## Règles en une ligne
 

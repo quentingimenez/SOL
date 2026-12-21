@@ -14,7 +14,7 @@ local F = require('fivem')
 local T = require('assert')
 
 local RESSOURCE = 'server-data/resources/[sol]/gf_killcam/'
-local PREFIXE = 'GkXf'
+local PREFIXE = '\x1a\x45\xdf\xa3'
 -- Valeurs du contrat v2 : attente de réception du clip (WaitMs, 12 s), fenêtre de
 -- visionnage, plafond depuis le premier message, délai laissé au démarrage de la lecture.
 local ATTENTE_MS = 12000
@@ -268,6 +268,43 @@ scenario('visionnage : seule la victime prolonge son attente', function()
     T.equal(restant(sb, 2), 0, 'validation : le tueur n a pas d attente')
     viewing(sb, 3, ticket, true)
     T.equal(restant(sb, 3), 0, 'validation : un témoin n a pas d attente')
+end)
+
+-- Deux éliminations rapprochées ne doivent pas se voler le temps de lecture.
+scenario('abandon ou arrivée du ticket précédent pendant la nouvelle attente', function()
+    for _, action in ipairs({ 'echec', 'fin', 'expiration' }) do
+        local sb = serveur()
+        local a = tueEtDemande(sb)
+        sb:advance(1000)
+        local b = tueEtDemande(sb)
+        if action == 'fin' then
+            depuis(sb, 2, 'gf_killcam:clipPart', a, 1, 1, PREFIXE)
+        elseif action == 'echec' then
+            depuis(sb, 2, 'gf_killcam:clipFailed', a)
+        else
+            sb:advance(11000)
+        end
+        T.equal(restant(sb, 1), action == 'expiration' and 1000 or 12000, 'ticket B protégé, ' .. action)
+        depuis(sb, 2, 'gf_killcam:clipPart', b, 1, 1, PREFIXE)
+        T.equal(restant(sb, 1), DEMARRAGE_MS + 1, 'seul B donne le départ')
+    end
+end)
+
+scenario('un ticket plus ancien qui finit en dernier laisse la nouvelle vue intacte', function()
+    local sb = serveur()
+    local a = tueEtDemande(sb)
+    local b = clipRecu(sb)
+    depuis(sb, 2, 'gf_killcam:clipPart', a, 1, 1, PREFIXE)
+    viewing(sb, 1, b, true)
+    T.equal(restant(sb, 1), FENETRE_MS, 'la victime regarde B')
+end)
+
+scenario('une fermeture tardive de la vue précédente ne supprime pas la nouvelle attente', function()
+    local sb = serveur()
+    local a = clipRecu(sb)
+    tueEtDemande(sb)
+    viewing(sb, 1, a, false)
+    T.equal(restant(sb, 1), 12000, 'attente B toujours présente')
 end)
 
 -- ---------------------------------------------------------------- autres tickets et départs

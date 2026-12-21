@@ -43,7 +43,7 @@ T.equal(P.split('abc', '2'), nil, 'split : taille en chaîne refusée')
 T.equal(P.split('abc', nil), nil, 'split : taille absente refusée')
 
 do
-    local grand = string.rep('GkXfQ/+=', 20000)
+    local grand = string.rep('\x1a\x45\xdf\xa3\0\255+=', 20000)
     local morceaux = P.split(grand, PARTIE)
     T.equal(#morceaux, 3, 'split : 160000 caractères en 3 morceaux')
     T.equal(#morceaux[1], PARTIE, 'split : premier morceau plein')
@@ -51,44 +51,51 @@ do
     T.equal(table.concat(morceaux), grand, 'split : la concaténation redonne la chaîne')
 end
 
--- ---------------------------------------------------------------- base64
-T.equal(P.base64Valide('GkXf'), true, 'base64 : GkXf accepté')
-T.equal(P.base64Valide('AB+/=='), true, 'base64 : alphabet complet et remplissage')
-T.equal(P.base64Valide(''), false, 'base64 : vide refusé')
-T.equal(P.base64Valide('GkX f'), false, 'base64 : espace refusé')
-T.equal(P.base64Valide('GkX-f'), false, 'base64 : tiret (url-safe) refusé')
-T.equal(P.base64Valide(nil), false, 'base64 : absent refusé')
+-- ---------------------------------------------------------------- WebM
+local magie = '\x1a\x45\xdf\xa3'
+if type(P.webm) == 'function' then
+    T.equal(P.webm(magie), true, 'signature complète')
+    T.equal(P.webm(magie .. '\0\255'), true, 'le binaire garde les octets nuls')
+    T.equal(P.webm('GkXfoA=='), false, 'ancien transport texte refusé')
+    T.equal(P.webm(magie:sub(1, 3)), false, 'signature tronquée')
+    T.equal(P.webm(magie:sub(1, 3) .. '\0'), false, 'quatrième octet invalide')
+    T.equal(P.webm(''), false, 'vide')
+    T.equal(P.webm(55), false, 'type incorrect')
+    T.equal(P.webm(nil), false, 'aucune donnée')
+else
+    T.check(false, 'validation WebM absente')
+end
 
 -- ---------------------------------------------------------------- valide
-T.equal(P.valide(1, 1, 'GkXf', MAX, PARTIE), true, 'valide : morceau minimal accepté')
+T.equal(P.valide(1, 1, magie, MAX, PARTIE), true, 'valide : morceau minimal accepté')
 T.equal(P.valide(32, 32, string.rep('A', PARTIE), MAX, PARTIE), true,
     'valide : dernier index possible, morceau plein')
-T.equal(P.valide(2.0, 3, 'GkXf', MAX, PARTIE), true, 'valide : index entier exprimé en flottant accepté')
-T.equal(P.valide(1, 1, 'GkXf+/==', MAX, PARTIE), true, 'valide : remplissage et signes base64 acceptés')
+T.equal(P.valide(2.0, 3, magie, MAX, PARTIE), true, 'valide : index entier exprimé en flottant accepté')
+T.equal(P.valide(1, 1, magie .. '\0\255/==', MAX, PARTIE), true, 'valide : charge binaire acceptée')
 
 local refus = {
-    { 'index nul', 0, 1, 'GkXf' },
-    { 'index au-delà du total', 2, 1, 'GkXf' },
-    { 'index non entier', 1.5, 2, 'GkXf' },
-    { 'index en chaîne', '1', 1, 'GkXf' },
-    { 'index absent', nil, 1, 'GkXf' },
-    { 'total nul', 1, 0, 'GkXf' },
-    { 'total au-delà de MaxParts', 1, 33, 'GkXf' },
-    { 'total non entier', 1, 2.5, 'GkXf' },
+    { 'index nul', 0, 1, magie },
+    { 'index au-delà du total', 2, 1, magie },
+    { 'index non entier', 1.5, 2, magie },
+    { 'index en chaîne', '1', 1, magie },
+    { 'index absent', nil, 1, magie },
+    { 'total nul', 1, 0, magie },
+    { 'total au-delà de MaxParts', 1, 33, magie },
+    { 'total non entier', 1, 2.5, magie },
     { 'données vides', 1, 1, '' },
     { 'données absentes', 1, 1, nil },
     { 'données non chaîne', 1, 1, 42 },
     { 'données trop longues', 1, 1, string.rep('A', PARTIE + 1) },
-    { 'caractère hors base64 (!)', 1, 1, 'GkXf!' },
-    { 'espace', 1, 1, 'Gk Xf' },
-    { 'base64 url-safe (-)', 1, 1, 'GkX-f' },
-    { 'base64 url-safe (_)', 1, 1, 'GkX_f' },
+    { 'longueur négative', 0, -1, magie },
+    { 'index NaN', 0/0, 1, magie },
+    { 'total infini', 1, math.huge, magie },
+    { 'table', 1, 1, {} },
 }
 for _, cas in ipairs(refus) do
     T.equal(P.valide(cas[2], cas[3], cas[4], MAX, PARTIE), false, 'valide refuse : ' .. cas[1])
 end
-T.equal(P.valide(1, 1, 'GkXf', nil, PARTIE), false, 'valide : MaxParts absent, refusé (fermé par défaut)')
-T.equal(P.valide(1, 1, 'GkXf', MAX, nil), false, 'valide : PartChars absent, refusé (fermé par défaut)')
+T.equal(P.valide(1, 1, magie, nil, PARTIE), false, 'valide : MaxParts absent, refusé (fermé par défaut)')
+T.equal(P.valide(1, 1, magie, MAX, nil), false, 'valide : PartBytes absent, refusé (fermé par défaut)')
 
 -- ---------------------------------------------------------------- assembleur
 -- Arrivée dans l'ordre : complet au dernier morceau, concaténé, meta du morceau 1.
@@ -194,6 +201,26 @@ do
     T.equal(a:recevoir(0, 'k10-abc', 1, 1, '', META), nil, 'arguments : données vides refusées')
     T.equal(a:recevoir(0, 'k10-abc', 1, 1, nil, META), nil, 'arguments : données absentes refusées')
     T.equal(a:encours(), false, 'arguments : aucun clip ouvert par des arguments invalides')
+end
+
+-- Tous les octets peuvent apparaître sur le réseau, dans n'importe quel ordre.
+do
+    local octets = {}
+    for i = 0, 255 do octets[#octets + 1] = string.char(i) end
+    for taille = 5, 37 do
+        local data = magie .. table.concat(octets)
+        local ordre = P.split(data, taille)
+        local a = P.assembleur({ maxParts = 60, partBytes = taille, maxBytes = #data })
+        local clip
+        for i = #ordre, 1, -1 do
+            clip = a:recevoir(i, 'k-test', i, #ordre, ordre[i], i == 1 and META or nil)
+        end
+        T.equal(clip and clip.data, data, 'intégrité binaire avec une découpe à ' .. taille .. ' octets')
+    end
+    local a = P.assembleur({ maxBytes = 5 })
+    a:recevoir(0, 'k-test', 2, 2, '\0\255')
+    T.equal(a:recevoir(1, 'k-test', 1, 2, magie, META), nil, 'dépassement du plafond cumulé')
+    T.equal(a:encours(), false, 'dépassement libère les morceaux')
 end
 
 T.finish('killcam parts')

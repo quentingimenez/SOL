@@ -316,13 +316,8 @@ test('options par defaut et entrees invalides', () => {
   assert.throws(() => buildWebm(null, {}), /aucun chunk/);
 });
 
-test('le prefixe base64 du clip est celui qu attend le serveur', () => {
-  // Contrat gf_killcam:clip : l'ID EBML 1A 45 DF A3 donne « GkXf » en base64.
-  // Le 5e octet est la taille du segment (VINT), il varie : « GkXfow » serait
-  // le prefixe d un fichier vide, jamais celui d un vrai clip.
-  const buf = Buffer.from(buildWebm(serie(1), { width: 854, height: 480, fps: 24 }));
-  assert.deepEqual([...buf.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
-  const base64 = buf.toString('base64');
-  assert.equal(base64.slice(0, 4), 'GkXf');
-  assert.notEqual(base64.slice(0, 6), 'GkXfow');
+test('la signature binaire est fixe, la taille du premier élément reste variable', () => {
+  const fichier = buildWebm(serie(1), { width: 854, height: 480, fps: 24 });
+  assert.deepEqual([...fichier.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
+  assert.ok(fichier[4] > 0x80, 'taille EBML non nulle');
 });

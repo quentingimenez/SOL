@@ -20,13 +20,12 @@ const DELAI_CHARGEMENT_MS = 20000;
 /* Garde-fou victime : 30 s de visionnage (Config.Video.MaxWatchMs) plus 1 s. */
 const GARDE_VICTIME_MS = 31000;
 const OCTETS = [0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3];
-const SEGMENT = Buffer.from(OCTETS).toString('base64');
 const META_VICTIME = {
   admin: false, killerName: 'Alpha', killerId: 3, victimName: 'Beta', victimId: 7,
   killedAt: 0, weapon: 'pistol', mode: 'attack',
 };
 const PLAY_VICTIME = {
-  action: 'play', segments: [SEGMENT], durationMs: 3000, killerName: 'Alpha', meta: META_VICTIME,
+  action: 'play', session: 7, durationMs: 3000, killerName: 'Alpha', meta: META_VICTIME,
 };
 const PLAY_ADMIN = Object.assign({}, PLAY_VICTIME, {
   meta: Object.assign({}, META_VICTIME, { admin: true }),
@@ -39,7 +38,7 @@ const cachee = (element) => element.classes.has('hidden');
 function uneKillcam(id, extra) {
   return Object.assign({
     id, killedAt: 0, killerName: 'Alpha', killerId: 3, victimName: 'Beta', victimId: 7,
-    weapon: 'pistol', mode: 'attack', durationMs: 8000, chars: 4096,
+    weapon: 'pistol', mode: 'attack', durationMs: 8000, bytes: 3072,
   }, extra || {});
 }
 
@@ -143,6 +142,7 @@ function ouvrirPage(options) {
   });
   const ecouteurs = {};
   const posts = [];
+  const transferts = [];
   const lecteurs = [];
   const minuteries = new Map();
   let prochainId = 1;
@@ -156,10 +156,16 @@ function ouvrirPage(options) {
     },
     addEventListener: (type, fn) => { (ecouteurs[type] = ecouteurs[type] || []).push(fn); },
     fetch: (url, requete) => {
-      posts.push({ endpoint: url.split('/').pop(), corps: JSON.parse(requete.body) });
+      const endpoint = url.split('/').pop();
+      if (endpoint.startsWith('killcamVideo?') || endpoint.startsWith('killcamUpload?')) {
+        transferts.push({ endpoint, requete });
+        if (opts.transfert) return opts.transfert(endpoint, requete);
+        return Promise.resolve({ ok: true, arrayBuffer: async () => Uint8Array.from(OCTETS).buffer });
+      }
+      posts.push({ endpoint, corps: JSON.parse(requete.body) });
       return Promise.resolve({});
     },
-    atob: (texte) => Buffer.from(texte, 'base64').toString('binary'),
+    Uint8Array,
     setTimeout: (fn, delai) => {
       const id = prochainId;
       prochainId += 1;
@@ -175,7 +181,7 @@ function ouvrirPage(options) {
         lecteurs.push(lecteur);
         return lecteur;
       },
-      formaterTemps: () => '0:00.00',
+      formaterTemps: (ms) => String(ms) + ' ms',
     },
   };
   if (opts.capture) contexte.GFKillcamCapture = opts.capture;
@@ -187,6 +193,7 @@ function ouvrirPage(options) {
     elements,
     boutonsVitesse,
     posts,
+    transferts,
     lecteurs,
     minuteries,
     envoyer(data) {
@@ -226,6 +233,9 @@ test('play victime : lance le lecteur avec le segment, bandeau et bouton Passer'
   await attendre();
   assert.equal(lecteur.lu, true);
   assert.deepEqual(Array.from(lecteur.octets), OCTETS);
+  assert.equal(page.transferts[0].endpoint, 'killcamVideo?session=7');
+  assert.equal(page.transferts[0].requete.method, 'POST');
+  assert.equal(page.transferts[0].requete.cache, 'no-store');
 });
 
 test('fin de lecture victime : dernière image, relecture puis Échap', async () => {
@@ -244,6 +254,7 @@ test('fin de lecture victime : dernière image, relecture puis Échap', async ()
   assert.equal(lecteur.lu, true);
   page.touche('Escape');
   assert.deepEqual(endpoints(page), ['killcamReady', 'killcamSkip']);
+  assert.equal(page.posts.at(-1).corps.session, 7);
   assert.equal(cachee(page.elements.replay), true);
 });
 
@@ -256,6 +267,7 @@ test('garde-fou victime : killcamEnded a 31 s, seulement, et pas avant', () => {
   assert.equal(cachee(page.elements.replay), false);
   page.declencher(GARDE_VICTIME_MS);
   assert.deepEqual(endpoints(page), ['killcamReady', 'killcamEnded']);
+  assert.equal(page.posts.at(-1).corps.session, 7);
   assert.equal(cachee(page.elements.replay), true);
 });
 
@@ -272,6 +284,7 @@ test('pause et retour en arriere victime : rien ne ferme la lecture avant le gar
   assert.equal(cachee(page.elements.replay), false);
   page.declencher(GARDE_VICTIME_MS);
   assert.deepEqual(endpoints(page), ['killcamReady', 'killcamEnded']);
+  assert.equal(page.posts.at(-1).corps.session, 7);
   assert.equal(cachee(page.elements.replay), true);
 });
 
@@ -321,7 +334,7 @@ test('pending pendant une lecture : ignore, la lecture continue', () => {
 
 test('pending pendant la liste admin : ignore, la liste garde le focus', () => {
   const page = ouvrirPage();
-  page.envoyer({ action: 'adminList', clips: [uneKillcam('k1-a')] });
+  page.envoyer({ action: 'adminList', session: 31, clips: [uneKillcam('k1-a')] });
   page.envoyer({ action: 'pending', id: 't-9', killerName: 'Gamma' });
   assert.equal(cachee(page.elements.liste), false);
   assert.equal(cachee(page.elements.replay), true);
@@ -359,6 +372,7 @@ test('pending apres une lecture terminee : nouvel ecran d attente', () => {
   assert.equal(cachee(page.elements.attente), false);
   assert.equal(page.elements.tueur.textContent, 'Beta');
   assert.deepEqual(endpoints(page), ['killcamReady', 'killcamSkip']);
+  assert.equal(page.posts.at(-1).corps.session, 7);
 });
 
 test('attente : texte « Chargement de la killcam… » et animation CSS sobre, figee si reduite', () => {
@@ -382,6 +396,7 @@ test('Echap pendant la lecture victime : killcamSkip une seule fois', () => {
   page.touche('Escape');
   page.touche('Escape');
   assert.deepEqual(endpoints(page), ['killcamReady', 'killcamSkip']);
+  assert.equal(page.posts.at(-1).corps.session, 7);
   assert.equal(cachee(page.elements.replay), true);
 });
 
@@ -390,6 +405,7 @@ test('bouton Passer : killcamSkip', () => {
   page.envoyer(PLAY_VICTIME);
   page.elements.passer.ecouteurs.click[0]();
   assert.deepEqual(endpoints(page), ['killcamReady', 'killcamSkip']);
+  assert.equal(page.posts.at(-1).corps.session, 7);
 });
 
 test('erreur du lecteur victime : killcamError avec la raison, page fermee', () => {
@@ -397,17 +413,17 @@ test('erreur du lecteur victime : killcamError avec la raison, page fermee', () 
   page.envoyer(PLAY_VICTIME);
   page.lecteurs[0].deps.onErreur('decodage impossible');
   assert.deepEqual(page.posts.at(-1), {
-    endpoint: 'killcamError', corps: { reason: 'decodage impossible' },
+    endpoint: 'killcamError', corps: { session: 7, reason: 'decodage impossible' },
   });
   assert.equal(cachee(page.elements.replay), true);
 });
 
 test('play sans segment lisible : killcamError, aucun lecteur cree', () => {
   const page = ouvrirPage();
-  page.envoyer(Object.assign({}, PLAY_VICTIME, { segments: [] }));
+  page.envoyer(Object.assign({}, PLAY_VICTIME, { session: 0 }));
   assert.equal(page.lecteurs.length, 0);
   assert.deepEqual(page.posts.at(-1), {
-    endpoint: 'killcamError', corps: { reason: 'aucun segment lisible' },
+    endpoint: 'killcamError', corps: { session: 0, reason: 'aucun segment lisible' },
   });
 });
 
@@ -424,7 +440,7 @@ test('close ferme tout sans rien envoyer, y compris une fin tardive du lecteur',
 test('adminList : une ligne par killcam, avec heure, tueur, victime, mode, duree et taille', () => {
   const page = ouvrirPage();
   page.envoyer({
-    action: 'adminList',
+    action: 'adminList', session: 31,
     clips: [uneKillcam('k1-a'), uneKillcam('k2-b', { killerName: 'Gamma', killerId: 9 })],
   });
   const lignes = page.elements.lignes.children;
@@ -441,7 +457,7 @@ test('adminList : une ligne par killcam, avec heure, tueur, victime, mode, duree
 
 test('adminList vide : message dedie, pas de tableau', () => {
   const page = ouvrirPage();
-  page.envoyer({ action: 'adminList', clips: [] });
+  page.envoyer({ action: 'adminList', session: 31, clips: [] });
   assert.equal(page.elements.lignes.children.length, 0);
   assert.equal(cachee(page.elements.listeVide), false);
   assert.equal(cachee(page.elements.tableau), true);
@@ -449,10 +465,10 @@ test('adminList vide : message dedie, pas de tableau', () => {
 
 test('clic sur une killcam : killcamAdminWatch avec son id, puis message apres 20 s sans clip', () => {
   const page = ouvrirPage();
-  page.envoyer({ action: 'adminList', clips: [uneKillcam('k1-a')] });
+  page.envoyer({ action: 'adminList', session: 31, clips: [uneKillcam('k1-a')] });
   const ligne = page.elements.lignes.children[0];
   ligne.ecouteurs.click[0]();
-  assert.deepEqual(page.posts.at(-1), { endpoint: 'killcamAdminWatch', corps: { id: 'k1-a' } });
+  assert.deepEqual(page.posts.at(-1), { endpoint: 'killcamAdminWatch', corps: { id: 'k1-a', session: 31 } });
   assert.equal(page.elements.statut.textContent, 'chargement…');
   assert.equal(ligne.classes.has('en-attente'), true);
   page.declencher(DELAI_CHARGEMENT_MS);
@@ -462,7 +478,7 @@ test('clic sur une killcam : killcamAdminWatch avec son id, puis message apres 2
 
 test('lecture admin : pas de fermeture automatique, Echap revient a la liste sans callback', () => {
   const page = ouvrirPage();
-  page.envoyer({ action: 'adminList', clips: [uneKillcam('k1-a')] });
+  page.envoyer({ action: 'adminList', session: 31, clips: [uneKillcam('k1-a')] });
   page.elements.lignes.children[0].ecouteurs.click[0]();
   page.envoyer(PLAY_ADMIN);
   assert.equal(page.minuteries.size, 0);
@@ -477,25 +493,146 @@ test('lecture admin : pas de fermeture automatique, Echap revient a la liste san
   assert.equal(endpoints(page).includes('killcamSkip'), false);
   assert.equal(endpoints(page).includes('killcamAdminClose'), false);
   page.touche('Escape');
-  assert.deepEqual(page.posts.at(-1), { endpoint: 'killcamAdminClose', corps: {} });
+  assert.deepEqual(page.posts.at(-1), { endpoint: 'killcamAdminClose', corps: { session: 31 } });
   assert.equal(cachee(page.elements.liste), true);
 });
 
 test('bouton Fermer de la liste : killcamAdminClose, liste masquee', () => {
   const page = ouvrirPage();
-  page.envoyer({ action: 'adminList', clips: [uneKillcam('k1-a')] });
+  page.envoyer({ action: 'adminList', session: 31, clips: [uneKillcam('k1-a')] });
   page.elements.fermerListe.ecouteurs.click[0]();
-  assert.deepEqual(page.posts.at(-1), { endpoint: 'killcamAdminClose', corps: {} });
+  assert.deepEqual(page.posts.at(-1), { endpoint: 'killcamAdminClose', corps: { session: 31 } });
   assert.equal(cachee(page.elements.liste), true);
 });
 
-test('message clip : killcamClip renvoie le ticket et le segment produit par la capture', async () => {
-  const page = ouvrirPage({ capture: capturePresente({ ok: true, segments: ['GkXfo'] }) });
+test('clip binaire de plus de 64 Kio intact, y compris les octets nuls et non UTF-8', async () => {
+  const octets = Uint8Array.from({ length: 70001 }, (_, i) => i % 256);
+  const page = ouvrirPage({ capture: capturePresente({ ok: true, octets }) });
   page.envoyer({ action: 'clip', ticket: 't-1', durationMs: 8000 });
   await attendre();
-  assert.deepEqual(page.posts.at(-1), {
-    endpoint: 'killcamClip', corps: { ticket: 't-1', ok: true, segments: ['GkXfo'] },
+  assert.equal(page.transferts.length, 1);
+  const { endpoint, requete } = page.transferts[0];
+  assert.equal(endpoint, 'killcamUpload?ticket=t-1');
+  assert.equal(requete.method, 'POST');
+  assert.equal(requete.body, octets, 'envoi direct de la vue du muxeur');
+  assert.deepEqual(endpoints(page), ['killcamReady']);
+});
+
+test('une capture vide ou de type incorrect est refusée avant le transfert', async () => {
+  for (const octets of [new Uint8Array(0), [1, 2, 3], null]) {
+    const page = ouvrirPage({ capture: capturePresente({ ok: true, octets }) });
+    page.envoyer({ action: 'clip', ticket: 'vide', durationMs: 8000 });
+    await attendre();
+    assert.equal(page.transferts.length, 0);
+    assert.deepEqual(endpoints(page), ['killcamReady', 'killcamClip']);
+    assert.equal(page.posts.at(-1).corps.ok, false);
+  }
+});
+
+test('échec du pont binaire, un seul signal de refus par ticket', async () => {
+  for (const transfert of [async () => ({ ok: false }), async () => { throw Error('réseau'); }]) {
+    const page = ouvrirPage({ capture: capturePresente({ ok: true, octets: Uint8Array.from(OCTETS) }), transfert });
+    page.envoyer({ action: 'clip', ticket: 't-2', durationMs: 8000 });
+    await attendre();
+    assert.deepEqual(endpoints(page), ['killcamReady', 'killcamClip']);
+    assert.equal(page.posts[1].corps.ok, false);
+    assert.equal(page.posts[1].corps.ticket, 't-2');
+  }
+});
+
+test('chargement binaire en retard après fermeture ou changement de clip', async () => {
+  let resoudre;
+  const page = ouvrirPage({ transfert: (nom) => nom.endsWith('=7')
+    ? new Promise((ok) => { resoudre = ok; })
+    : Promise.resolve({ ok: true, arrayBuffer: async () => Uint8Array.from(OCTETS).buffer }) });
+  page.envoyer(PLAY_VICTIME);
+  page.envoyer({ action: 'close' });
+  page.envoyer({ ...PLAY_VICTIME, session: 8 });
+  await attendre();
+  resoudre({ ok: true, arrayBuffer: async () => Uint8Array.from([0]).buffer });
+  await attendre();
+  assert.equal(page.lecteurs[0].octets, null);
+  assert.equal(page.lecteurs[1].lu, true);
+  assert.equal(page.lecteurs[0].detruit, true);
+  assert.deepEqual(endpoints(page), ['killcamReady']);
+});
+
+test('une erreur binaire tardive ne ferme pas la nouvelle vue', async () => {
+  let refuser;
+  const page = ouvrirPage({ transfert: () => new Promise((_, ko) => { refuser = ko; }) });
+  page.envoyer(PLAY_VICTIME);
+  page.envoyer({ action: 'close' });
+  refuser(Error('expiré'));
+  await attendre();
+  assert.deepEqual(endpoints(page), ['killcamReady']);
+});
+
+test('transfert vide, rejet HTTP ou erreur réseau, le focus est libéré', async () => {
+  for (const transfert of [
+    async () => ({ ok: false }),
+    async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }),
+    async () => { throw Error('réseau'); },
+  ]) {
+    const page = ouvrirPage({ transfert });
+    page.envoyer(PLAY_VICTIME);
+    await attendre();
+    assert.equal(cachee(page.elements.replay), true);
+    assert.deepEqual(endpoints(page), ['killcamReady', 'killcamError']);
+  }
+});
+
+test('le bandeau ne réécrit pas les mêmes textes à chaque rafraîchissement', async () => {
+  const page = ouvrirPage();
+  page.envoyer(PLAY_VICTIME);
+  await attendre();
+  let changements = 0;
+  for (const element of [page.elements.lecture, page.elements.temps]) {
+    const texte = element.textContent;
+    Object.defineProperty(element, 'textContent', {
+      get: () => texte, set: () => { changements++; },
+    });
+  }
+  for (let i = 0; i < 10; i++) page.lecteurs[0].deps.onTemps();
+  assert.equal(changements, 0);
+});
+
+test('progression, temps et vitesse ne changent que lorsque la valeur affichée change', async () => {
+  const page = ouvrirPage();
+  const { remplissage, progression, temps } = page.elements;
+  let largeur, ecritures = 0, attributs = 0, vitesses = 0;
+  Object.defineProperty(remplissage.style, 'width', {
+    get: () => largeur,
+    set: (valeur) => {
+      // CSSStyleDeclaration normalise les décimales inutiles.
+      largeur = parseFloat(valeur) + '%';
+      ecritures++;
+    },
   });
+  const attribut = progression.setAttribute;
+  progression.setAttribute = (nom, valeur) => {
+    if (nom === 'aria-valuenow') attributs++;
+    attribut(nom, valeur);
+  };
+  for (const bouton of page.boutonsVitesse) {
+    const toggle = bouton.classList.toggle;
+    bouton.classList.toggle = (nom, actif) => {
+      if (nom === 'actif') vitesses++;
+      return toggle(nom, actif);
+    };
+  }
+  page.envoyer(PLAY_VICTIME);
+  await attendre();
+  const lecteur = page.lecteurs[0];
+  const etat = { ...lecteur.etat(), tempsMs: 1500, vitesse: 0.5 };
+  lecteur.etat = () => etat;
+  for (let i = 0; i < 10; i++) lecteur.deps.onTemps();
+  assert.equal(largeur, '50%');
+  assert.equal(progression.getAttribute('aria-valuenow'), '50');
+  assert.equal(temps.textContent, '1500 ms / 3000 ms');
+  assert.deepEqual(page.boutonsVitesse.map(b => b.classList.contains('actif')), [false, true, false]);
+  assert.equal(ecritures, 2, 'deux valeurs de progression');
+  assert.equal(attributs, 2, 'deux valeurs pour le lecteur d’écran');
+  assert.equal(vitesses, 6, 'deux vitesses pour trois boutons');
 });
 
 test('message clip : echec de la capture relaye avec sa raison', async () => {
@@ -505,6 +642,59 @@ test('message clip : echec de la capture relaye avec sa raison', async () => {
   assert.deepEqual(page.posts.at(-1), {
     endpoint: 'killcamClip', corps: { ticket: 't-3', ok: false, reason: 'anneau vide' },
   });
+});
+
+test('une exception au moment du clip rend immédiatement son ticket', async () => {
+  for (const clip of [() => { throw Error('interrompu'); }, async () => { throw Error('interrompu'); }]) {
+    const page = ouvrirPage({ capture: { createCapture: () => ({ clip }) } });
+    page.envoyer({ action: 'clip', ticket: 't-4' });
+    await attendre();
+    assert.deepEqual(page.posts.at(-1), {
+      endpoint: 'killcamClip', corps: { ticket: 't-4', ok: false, reason: 'interrompu' },
+    });
+    assert.equal(page.transferts.length, 0);
+  }
+});
+
+test('sans encodeur le HUD reste inoffensif et une demande de clip échoue proprement', () => {
+  for (const capture of [null, { createCapture: () => ({}) }]) {
+    const page = ouvrirPage({ capture });
+    page.envoyer({ action: 'init', config: { width: 1280, height: 720 } });
+    page.envoyer({ action: 'hud', message: { type: 'vitals' } });
+    page.envoyer({ action: 'identite', nom: 'Alpha', id: 33 });
+    page.envoyer({ action: 'clip', ticket: 't-4' });
+    assert.deepEqual(endpoints(page), ['killcamReady', 'killcamClip']);
+    assert.equal(page.posts.at(-1).corps.ok, false);
+  }
+});
+
+test('la page initialise une seule capture et lui transmet le HUD, le nom et l’heure', async () => {
+  const etapes = [];
+  const page = ouvrirPage({ capture: { createCapture(opts) {
+    etapes.push(opts.config.width);
+    return {
+      setConfig: config => etapes.push(config.height),
+      hud: message => etapes.push(message.type),
+      hudEtat: etat => etapes.push(etat.vie),
+      horloge: ms => etapes.push(ms),
+      identite: joueur => etapes.push(joueur.nom, joueur.id),
+      start: () => etapes.push('début'),
+      stop: () => etapes.push('fin'),
+      clip: duree => { etapes.push(duree); return { ok: false }; },
+    };
+  } } });
+  page.envoyer({ action: 'init', config: { width: 1280, height: 720 } });
+  page.envoyer({ action: 'hud', message: { type: 'vitals' } });
+  page.envoyer({ action: 'hudEtat', etat: { vie: 84 } });
+  page.envoyer({ action: 'horloge', epochMs: 135000 });
+  page.envoyer({ action: 'identite', nom: 'Alpha', id: 33 });
+  page.envoyer({ action: 'start' });
+  for (const durationMs of [5000, undefined, -30]) {
+    page.envoyer({ action: 'clip', ticket: 't-5', durationMs });
+  }
+  page.envoyer({ action: 'stop' });
+  await attendre();
+  assert.deepEqual(etapes, [1280, 720, 'vitals', 84, 135000, 'Alpha', 33, 'début', 5000, 8000, 8000, 'fin']);
 });
 
 test('message clip sans capture : killcamClip en echec avec la raison', () => {
@@ -520,4 +710,36 @@ test('chaque id lu par app.js existe dans index.html', () => {
   const presents = new Set([...SOURCE_INDEX.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
   assert.ok(lus.length >= 15, 'ids lus : ' + lus.length);
   assert.deepEqual(lus.filter((id) => !presents.has(id)), []);
+});
+
+test('la garde de la victime ne ferme jamais la liste admin qui a pris la suite', async () => {
+  const page = ouvrirPage();
+  page.envoyer(PLAY_VICTIME);
+  await attendre();
+  page.envoyer({ action: 'adminList', session: 31, clips: [uneKillcam('k1-a')] });
+  page.declencher(GARDE_VICTIME_MS);
+  assert.equal(cachee(page.elements.liste), false);
+  assert.equal(page.lecteurs[0].detruit, true);
+  assert.deepEqual(endpoints(page), ['killcamReady']);
+  page.touche('Escape');
+  assert.deepEqual(endpoints(page), ['killcamReady', 'killcamAdminClose']);
+});
+
+test('la dernière image du clip précédent reste masquée pendant le chargement', async () => {
+  let resoudre;
+  const page = ouvrirPage({ transfert: async (nom) => ({
+    ok: true, arrayBuffer: () => nom.endsWith('=8')
+      ? new Promise((ok) => { resoudre = ok; }) : Uint8Array.from(OCTETS).buffer,
+  }) });
+  page.envoyer(PLAY_ADMIN);
+  await attendre();
+  assert.notEqual(page.elements.ecran.style.visibility, 'hidden');
+  page.envoyer({ ...PLAY_VICTIME, session: 8, killerName: 'Nouveau' });
+  await attendre();
+  assert.equal(page.elements.ecran.style.visibility, 'hidden');
+  assert.equal(cachee(page.elements.passer), false);
+  resoudre(Uint8Array.from(OCTETS).buffer);
+  await attendre();
+  assert.notEqual(page.elements.ecran.style.visibility, 'hidden');
+  assert.equal(page.lecteurs[1].lu, true);
 });

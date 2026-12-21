@@ -32,7 +32,8 @@ function construireOctets() {
     chunks.push({
       timestampUs: Math.round(i * 1000000 / FPS),
       keyFrame: i % 30 === 0,
-      data: new Uint8Array([i, 0xAA, 0x55]),
+      data: i % 30 === 0 ? new Uint8Array([0x10, 0, 0, 0x9d, 1, 0x2a, 64, 1, 180, 0])
+        : new Uint8Array([1, i, 0x55]),
     });
   }
   return buildWebm(chunks, { width: LARGEUR, height: HAUTEUR, fps: FPS });
@@ -664,4 +665,62 @@ test('formaterTemps : format m:ss.cc, jamais negatif ni vide', () => {
   assert.equal(lecteurApi.formaterTemps(65330), '1:05.33');
   assert.equal(lecteurApi.formaterTemps(-40), '0:00.00');
   assert.equal(lecteurApi.formaterTemps(NaN), '0:00.00');
+});
+
+test('un long retard reprend à la dernière image clé, sans défilement accéléré', async () => {
+  const env = creerEnvironnement();
+  const lecteur = await chargerPret(env, env.creer());
+  lecteur.lire();
+  env.avancerA(2100);
+  assert.equal(env.decodeurCourant().recus[0].timestamp, usDe(60));
+  assert.equal(env.decodeurCourant().recus.length, 10);
+  env.avancerEnLivrant(2102);
+  assert.equal(env.dessins.at(-1).ts, usDe(63));
+  assert.equal(lecteur.etat().tempsMs, 2102);
+  lecteur.detruire();
+});
+
+test('la page refuse une vidéo hors limites avant de dimensionner le canevas', async () => {
+  const cle = new Uint8Array([0x10, 0, 0, 0x9d, 1, 0x2a, 64, 1, 180, 0]);
+  const image = { keyFrame: true, timestampUs: 0, data: cle };
+  const reglages = { width: 320, height: 180, fps: 30 };
+  const mauvais = [
+    buildWebm([image], { ...reglages, width: 1921 }),
+    buildWebm([image], { ...reglages, height: 1081 }),
+    buildWebm([image], { ...reglages, width: 319 }),
+    buildWebm([image], { ...reglages, height: 181 }),
+    buildWebm([{ ...image, data: cle.subarray(0, 9) }], reglages),
+    buildWebm([{ ...image, data: cle.map((v, i) => i === 4 ? 0 : v) }], reglages),
+    buildWebm([{ ...image, data: cle.map((v, i) => i === 0 ? 1 : v) }], reglages),
+    buildWebm([image, { ...image, timestampUs: 33000, keyFrame: false }], reglages),
+    buildWebm([image, { ...image, timestampUs: 32000000 }], reglages),
+    buildWebm([image, image], reglages),
+    buildWebm(Array.from({ length: 1802 }, (_, i) => ({ ...image, timestampUs: 10000 * i })), reglages),
+  ];
+  for (const [i, octets] of mauvais.entries()) {
+    const env = creerEnvironnement();
+    const lecteur = env.creer();
+    const promesse = lecteur.charger(octets);
+    env.livrerTout();
+    await assert.rejects(promesse, /webm:/, 'données invalides numéro ' + i);
+    assert.equal(env.canvas.width, 0);
+    assert.equal(env.decodeurs.length, 0);
+    lecteur.detruire();
+  }
+});
+
+test('dimensions VP8 conformes à la piste mais trop grandes, temps négatif', () => {
+  function fichier(width, height) {
+    const data = Uint8Array.of(0x10, 0, 0, 0x9d, 1, 0x2a, width & 255, width >> 8, height & 255, height >> 8);
+    return buildWebm([{ keyFrame: true, timestampUs: 0, data }], { width, height, fps: 30 });
+  }
+  const lire = (x) => demux.lireWebm(x, { verifierVideo: true });
+  assert.equal(lire(fichier(1920, 1080)).width, 1920);
+  assert.throws(() => lire(fichier(1921, 1080)), /dimensions vidéo hors limites/);
+  assert.throws(() => lire(fichier(1920, 1081)), /dimensions vidéo hors limites/);
+  // Les deux octets précédant le drapeau du SimpleBlock codent un temps relatif signé.
+  const negatif = fichier(320, 180);
+  negatif[negatif.length - 13] = 255;
+  negatif[negatif.length - 12] = 255;
+  assert.throws(() => lire(negatif), /horodatage invalide/);
 });

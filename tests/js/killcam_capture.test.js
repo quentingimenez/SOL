@@ -526,7 +526,7 @@ test('h. 20 start/stop sans doublon de boucle puis dispose libere tout', async (
   assert.equal(env.raf.queue.length, 0);
 });
 
-test('i. clip apres stop : anneau conserve, base64 WebM valide', async () => {
+test('i. clip apres stop : anneau conserve, octets WebM valides', async () => {
   const env = creerEnvironnement();
   const capture = env.creerCapture();
   assert.equal(await capture.start(), true);
@@ -541,9 +541,9 @@ test('i. clip apres stop : anneau conserve, base64 WebM valide', async () => {
 
   const resultat = await capture.clip(1000);
   assert.equal(resultat.ok, true);
-  assert.ok(Array.isArray(resultat.segments));
-  assert.equal(resultat.segments.length, 1);
-  const octets = Buffer.from(resultat.segments[0], 'base64');
+  assert.ok(resultat.octets instanceof Uint8Array);
+  assert.equal(resultat.segments, undefined, 'aucune copie du clip en texte');
+  const octets = resultat.octets;
   assert.ok(octets.length > 0);
   assert.deepEqual(Array.from(octets.subarray(0, 4)), [0x1a, 0x45, 0xdf, 0xa3]);
   assert.equal(capture.ringSize(), tailleAvant, 'clip ne vide pas l anneau');
@@ -770,4 +770,14 @@ test('r. 720p : canvas, renderer, isConfigSupported et configure suivent la conf
 test('r2. capture.js ne porte aucune taille 854 ou 480 : la config fait foi', () => {
   const source = fs.readFileSync(path.join(HTML, 'capture.js'), 'utf8');
   assert.doesNotMatch(source, /\b(854|480)\b/);
+});
+
+test('jeu à 15 i/s pour 30 demandées, une clé par seconde écoulée', async () => {
+  const env = creerEnvironnement();
+  const capture = env.creerCapture();
+  await capture.start();
+  for (let i = 0; i < 48; i++) env.avancerA(i * 1000 / 15);
+  const cles = env.encodeurs[0].encodeCalls.flatMap((im, i) => im.options.keyFrame ? [i] : []);
+  assert.deepEqual(cles, [0, 15, 30, 45]);
+  await capture.stop();
 });
