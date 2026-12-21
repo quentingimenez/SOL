@@ -338,7 +338,7 @@ check(opensUi('screen') == true, 'opensUi(screen) vrai')
 check(opensUi('killcams') == true, 'opensUi(killcams) vrai')
 check(opensUi('setmode') == false, 'opensUi(setmode) faux')
 check(opensUi('give') == false, 'opensUi(give) faux')
-check(opensUi('startround') == false, 'opensUi(startround) faux')
+check(opensUi('startround') == true, 'startround libère le focus pour la confirmation')
 check(opensUi('inconnue') == false, 'opensUi(commande inconnue) faux')
 
 -- ---------------------------------------------------------------------------

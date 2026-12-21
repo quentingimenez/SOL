@@ -158,10 +158,10 @@
         if (!s.maps) { clear(); return; }
         ballot(panel, s);
       } else {
-        const afk = s.phase === 'afk';
+        if (s.phase !== 'afk') { clear(); return; }
         el(panel, 'span', 'mm-label', 'ATTAQUE DE ZONE');
-        el(panel, 'h1', '', afk ? 'DÉLAI DÉPASSÉ' : 'RECHERCHE RELANCÉE');
-        el(panel, 'div', 'mm-hint', afk ? 'Tu as quitté la file. Clique sur Jouer pour revenir.' : 'Ta place dans la file est conservée.');
+        el(panel, 'h1', '', 'DÉLAI DÉPASSÉ');
+        el(panel, 'div', 'mm-hint', 'Tu as quitté la file. Clique sur Jouer pour revenir.');
         timer = setTimeout(clear, 2700);
         return;
       }

@@ -36,7 +36,6 @@
 
   var ui = {
     grid: null,
-    status: null,
     hint: null,
     play: null,
     playLabel: null,
@@ -181,10 +180,7 @@
     var titles = el('div', 'modes-titles');
     titles.appendChild(el('p', 'eyebrow', 'MODES DE JEU'));
     titles.appendChild(el('h2', 'modes-title', 'Choisis ta partie'));
-    ui.status = el('span', 'modes-status', 'Chargement…');
-    ui.status.setAttribute('aria-live', 'polite');
     head.appendChild(titles);
-    head.appendChild(ui.status);
 
     var layout = el('div', 'modes-layout');
     ui.grid = el('div', 'modes-grid');
@@ -228,6 +224,8 @@
     meta.appendChild(icon('users', 'mode-meta-icon'));
     var players = el('span', 'mode-card-players', '');
     meta.appendChild(players);
+    var waiting = id === 'attack' ? el('span', 'mode-card-waiting', '') : null;
+    if (waiting) meta.appendChild(waiting);
 
     body.appendChild(el('span', 'mode-kind', id === 'redzone' ? 'CHACUN POUR SOI' : 'EN ÉQUIPE'));
     body.appendChild(name);
@@ -244,6 +242,7 @@
       desc: desc,
       meta: meta,
       players: players,
+      waiting: waiting,
       badge: null,
       iconName: null,
       mode: null,
@@ -271,6 +270,10 @@
     setText(record.name, mode.label || mode.id || '');
     setText(record.desc, mode.description || '');
     setText(record.players, window.GFPlaces.libelle(mode));
+    if (record.waiting) {
+      var queue = currentQueue();
+      setText(record.waiting, queue ? (Number(queue.size) || 0) + ' en file' : '');
+    }
 
     var iconName = mode.id === 'redzone' ? 'skull' : mode.icon || 'target';
     if (record.iconName !== iconName) {
@@ -351,30 +354,6 @@
   /*  Rendu                                                             */
   /* ------------------------------------------------------------------ */
 
-  function updateStatus(list) {
-    var queue = currentQueue();
-    if (isJoined()) {
-      var size = Number(queue.size) || 0;
-      var min = Number(queue.min) || 20;
-      setText(ui.status, 'En file · ' + size + '/' + min + ' joueurs');
-      return;
-    }
-    var view = viewMode() || selectedMode();
-    if (queue && view && view.id === 'attack') {
-      var s = Number(queue.size) || 0;
-      var m = Number(queue.min) || 20;
-      setText(ui.status, 'File Attaque · ' + s + '/' + m + ' joueurs');
-      return;
-    }
-    var current = viewMode();
-    setText(
-      ui.status,
-      current
-        ? 'Sélection : ' + displayLabel(current) + (list.length ? ' · ' + list.length + ' modes' : '')
-        : 'Aucun mode disponible'
-    );
-  }
-
   function updatePlay() {
     var joined = isJoined();
     var leader = isLeader();
@@ -430,7 +409,7 @@
     var hint = '';
     if (!leader) hint = 'Le chef choisit le mode';
     else if (ui.launching) hint = 'Lancement en cours…';
-    else if (ui.playing || ui.playQueued) hint = 'Lancement en cours…';
+    else if ((ui.playing || ui.playQueued) && view && view.id !== 'attack') hint = 'Lancement en cours…';
     else if (!current) hint = 'Aucun mode disponible';
     setText(ui.hint, hint);
 
@@ -447,7 +426,6 @@
     var list = modes();
     syncCards(list);
     for (var i = 0; i < ui.records.length; i += 1) updateCardState(ui.records[i]);
-    updateStatus(list);
     updatePlay();
     /* Attente invisible : le clic fait pendant l'anti-spam part dès que possible. */
     var libre = !ui.selecting && ui.pendingModeId === null && !isCooldown() && !ui.launching;

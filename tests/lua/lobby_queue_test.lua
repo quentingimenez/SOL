@@ -557,9 +557,9 @@ local function newServer()
         end,
         min = function(value) env.Config.Matchmaking.attackMin = value end,
         max = function(value) env.Config.Matchmaking.attackMax = value end,
-        forceLaunch = function(maxPlayers)
+        forceLaunch = function(maxPlayers, admin)
             local fn = assert(registeredExports.ForceLaunchQueue, 'export ForceLaunchQueue absent')
-            return fn(maxPlayers)
+            return fn(maxPlayers, admin)
         end,
     }
 end
@@ -588,21 +588,23 @@ end)
 check('b. un second play ne retire pas l escouade', function()
     local s = newServer()
     s.makePlayer(1)
+    local avant = #s.noticesOf(1)
     s.play(1, 'attack')
     s.play(1, 'attack')
     equal(true, s.queueOf(1).joined, 'joined après second play')
     equal(1, s.queueOf(1).size, 'taille après second play')
-    contains(s.lastNotice(1), 'déjà dans la file', 'notice de doublon')
+    equal(avant, #s.noticesOf(1), 'file silencieuse')
 end)
 
 check('c1. le chef annule sa recherche', function()
     local s = newServer()
     s.makePlayer(1)
+    local avant = #s.noticesOf(1)
     s.play(1, 'attack')
     s.cancel(1)
     equal(false, s.queueOf(1).joined, 'joined après annulation')
     equal(0, s.queueOf(1).size, 'file vide après annulation')
-    contains(s.lastNotice(1), 'retirée de la file', 'notice d annulation')
+    equal(avant, #s.noticesOf(1), 'file silencieuse')
 end)
 
 check('c2. un non-chef ne peut pas annuler', function()
@@ -1272,6 +1274,34 @@ check('AFK retiré sans perdre les joueurs prêts', function()
     equal(true,s.queueOf(1).joined,'priorité conservée')
     equal(false,s.queueOf(2).joined,'ticket périmé ignoré')
     equal(0,s.setModeCount(),'aucun lancement')
+end)
+
+check('startround solo depuis le lobby, confirmation et vote complets', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.makePlayer(1)
+    local resultat
+    s.env.exports.gf_attack.PrepareMatch = function(_, groupes, carte, force)
+        assert(force and groupes[1][1] == 1)
+        resultat = carte
+        return true
+    end
+    equal(1, s.forceLaunch(30, 1), 'admin non inscrit inclus')
+    s.callNet('gf_lobby:acceptMatch',1,1)
+    s.advance(9999)
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='a'})
+    equal(nil,s.env.GfLobbyEtat.Votes[1],'vote encore fermé')
+    s.advance(1)
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='b'})
+    s.advance(9999)
+    s.tick()
+    equal(0,s.setModeCount(),'attente du dépouillement')
+    s.advance(1)
+    s.tick()
+    equal('b',resultat,'choix de la carte solo')
+    equal(1,s.setModeCount(),'admin lancé')
 end)
 
 print(('%d passed, %d failed'):format(passed, failed))

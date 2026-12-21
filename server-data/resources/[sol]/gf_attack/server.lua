@@ -527,7 +527,10 @@ executer = function(effets)
 end
 function partie.tick()
         local t = GetGameTimer()
-        if bucket ~= Config.Bucket and etat.phase == 'waiting' and AttackRules.nombreJoueurs(etat) < Config.PlayersToStart then
+        if partie.force and etat.phase == 'waiting' then
+            partie.force = false
+            executer(AttackRules.debutTest(etat, t))
+        elseif bucket ~= Config.Bucket and etat.phase == 'waiting' and AttackRules.nombreJoueurs(etat) < Config.PlayersToStart then
             local retour = {}
             eachPlayer(function(id) retour[#retour+1] = id end)
             for _, id in ipairs(retour) do core:SetMode(id, 'lobby') end
@@ -541,7 +544,6 @@ function partie.tick()
             sendScoreboard()
         end
 end
--- Le menu d'armes (gf_ui) envoie le choix ; gf_core le valide (armes possédées)
 function partie.choix(src, ids)
     if not etat.equipes[src] or etat.phase ~= 'select' then return end
     Choix[src] = core:ResolveSelection(src, ids)
@@ -567,13 +569,11 @@ end
 function partie.CanJoin()
     return AttackRules.peutRejoindre(etat)
 end
--- Enregistre les escouades ([src] = clé de groupe) auprès des règles.
 function partie.RegisterSquads(escouades)
     if type(escouades) ~= 'table' then return false end
     executer(AttackRules.definirGroupes(etat, escouades))
     return true
 end
--- Cartes proposées au vote du lobby, dans l'ordre de la rotation.
 function partie.GetMapChoices(avecZone)
     local choices = {}
     for i, m in ipairs(mapList()) do
@@ -584,8 +584,6 @@ function partie.GetMapChoices(avecZone)
     end
     return choices
 end
--- Choix de la carte du prochain match, uniquement en attente. Le rechargement
--- de la carte au début du match jouera cette carte et reprendra la rotation.
 function partie.SetNextMap(id)
     if type(id) ~= 'string' or etat.phase ~= 'waiting' then return false end
     for i, m in ipairs(mapList()) do
@@ -613,7 +611,11 @@ local function startTestRound(src)
     local places = Config.MaxPlayers - AttackRules.nombreJoueurs(etat)
     local lances = 0
     if places > 0 and GetResourceState('gf_lobby') == 'started' then
-        local ok, n = pcall(function() return exports.gf_lobby:ForceLaunchQueue(places) end)
+        local ok, n, confirmation = pcall(function() return exports.gf_lobby:ForceLaunchQueue(places, src or 0) end)
+        if ok and confirmation then
+            if n > 0 then return true end
+            return false, n < 0 and 'Une confirmation est déjà en cours.' or 'Rejoins le lobby avec ton escouade pour lancer le vote.'
+        end
         lances = (ok and type(n) == 'number' and n > 0) and n or 0
     end
     if lances > 0 then
@@ -632,7 +634,6 @@ local function startTestRound(src)
     return true
 end
 partie.StartTestRound = startTestRound
--- /startround : force le lancement pour l'admin ET toute la file du lobby, sans seuil
 function partie.startround(src)
     if not core:Peut(src, 'partie') then
         core:Notify(src, ADMIN_REQUIS)
@@ -648,7 +649,6 @@ function partie.startround(src)
         end
     end
 end
--- /endmatch : arrête le match et remet les scores à zéro
 function partie.endmatch(src)
     if not core:Peut(src, 'partie') then
         core:Notify(src, ADMIN_REQUIS)
@@ -661,7 +661,6 @@ function partie.endmatch(src)
         pcall(function() exports.gf_admin:LogAction(src, 'endmatch', nil, 'mode=attack') end)
     end
 end
--- /nextzone : passe à la zone suivante (en attente uniquement)
 function partie.nextzone(src)
     if not core:Peut(src, 'partie') then
         core:Notify(src, ADMIN_REQUIS)
@@ -675,7 +674,6 @@ function partie.nextzone(src)
         pcall(function() exports.gf_admin:LogAction(src, 'nextzone', nil, 'zone=' .. zone().name) end)
     end
 end
--- /setteam [id] [A|B]
 function partie.setteam(src, args)
     if not core:Peut(src, 'setteam', tonumber(args[1])) then
         core:Notify(src, ADMIN_REQUIS)
@@ -690,7 +688,6 @@ function partie.setteam(src, args)
         pcall(function() exports.gf_admin:LogAction(src, 'setteam', target, 'equipe=' .. t) end)
     end
 end
--- Une map a été créée / modifiée / supprimée avec /editor
 function partie.updated(kind)
     if kind ~= 'attack' then return end
     if etat.phase == 'waiting' then
@@ -708,7 +705,7 @@ local principale = nouvellePartie(Config.Bucket)
 local parties, joueurs = {}, {}
 local function pour(src) return joueurs[src] or principale end
 
-exports('PrepareMatch', function(groupes, carte)
+exports('PrepareMatch', function(groupes, carte, force)
     local bucket = 101
     while parties[bucket] do bucket = bucket + 1 end
     if bucket >= 1000 then return false end
@@ -720,6 +717,7 @@ exports('PrepareMatch', function(groupes, carte)
         end
     end
     SetRoutingBucketPopulationEnabled(bucket, false)
+    partie.force = force == true
     partie.RegisterSquads(groupes)
     parties[bucket] = partie
     for _, groupe in ipairs(groupes) do
@@ -765,7 +763,6 @@ RegisterCommand('startround', principale.startround, false)
 RegisterCommand('nextzone', principale.nextzone, false)
 RegisterCommand('endmatch', function(src) pour(src).endmatch(src) end, false)
 RegisterCommand('setteam', function(src, args) pour(tonumber(args[1])).setteam(src, args) end, false)
--- Si gf_attack (re)démarre alors que des joueurs étaient dans le mode, on les renvoie au lobby
 AddEventHandler('onResourceStart', function(res)
     if res ~= GetCurrentResourceName() then return end
     for _, id in ipairs(GetPlayers()) do

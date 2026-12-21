@@ -97,7 +97,13 @@
 }
 #modes-bar .modes-head {min-height:0;align-items:center}
 #modes-bar .eyebrow {font-size:1.24em;text-shadow:0 2px 6px black}
-#modes-bar .modes-status {background:#0b141ad9;padding:.35em .8em;letter-spacing:.04em;font:max(.68em,10px) Mono}
+#modes-bar .mode-card-waiting:not(:empty) {
+  border-left:1px solid #c9ffe080;padding-left:.65em;margin-left:.35em;
+  font:max(.68em,10px) Mono;letter-spacing:.04em;color:#a6ffbe;text-transform:uppercase;
+}
+#modes-bar .mode-card-meta {white-space:nowrap;flex-wrap:nowrap}
+#modes-bar .modes-hint:empty {display:none}
+
 #modes-bar :is(.modes-title,.mode-card-desc,.mode-play-sub) {display:none}
 #modes-bar .modes-layout {flex:none;height:var(--card-height);gap:1vw}
 #modes-bar .modes-grid {grid-auto-columns:minmax(0,1fr);margin:0;padding:0;gap:1vw;overflow:visible}

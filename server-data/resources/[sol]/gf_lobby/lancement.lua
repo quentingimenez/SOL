@@ -31,7 +31,7 @@ local launchPending = false
 -- Lancement effectif des escouades retenues au seuil. `picked` est une copie
 -- de la file au moment du seuil : les escouades disparues avant le SetTimeout
 -- sont ignorées sans bloquer le retour au lobby.
-local function launchQueuedSquads(picked, mode, carte)
+local function launchQueuedSquads(picked, mode, carte, force)
     if launchPending then return end
     launchPending = true
 
@@ -73,7 +73,7 @@ local function launchQueuedSquads(picked, mode, carte)
             end
 
             if carte then
-                local ok, reserve = pcall(function() return exports.gf_attack:PrepareMatch(escouades, carte) end)
+                local ok, reserve = pcall(function() return exports.gf_attack:PrepareMatch(escouades, carte, force) end)
                 if not ok or not reserve then
                     for _, squad in ipairs(affected) do
                         Parties[squad.partyId].launching = false
@@ -412,17 +412,24 @@ RegisterNetEvent('gf_lobby:acceptMatch', function(token)
     s.prets[id], s.sale = true, true
 end)
 
-local function actualiser(mode)
+local function actualiser(mode, force)
     local now = GetGameTimer()
-    local groupes = LobbyQueue.pick(LobbyQueue.ready(Queue, Parties, isEligible), queueMin(), queueMax())
     local s = session
+    force = force or (s and s.force)
+    local ready = LobbyQueue.ready(Queue, Parties, isEligible)
+    if force and force.partyId then
+        for i, g in ipairs(ready) do
+            if g.partyId == force.partyId then table.insert(ready, 1, table.remove(ready, i)) break end
+        end
+    end
+    local groupes = LobbyQueue.pick(ready, force and 1 or queueMin(), force and force.max or queueMax())
     if not groupes then
         if s then terminer(s, false) end
         return
     end
     if not s then
         numero = numero + 1
-        s = { token = numero, phase = 'found', fin = now + Config.Matchmaking.readySeconds * 1000,
+        s = { token = numero, force = force, phase = 'found', fin = now + Config.Matchmaking.readySeconds * 1000,
             ids = {}, groupe = {}, prets = {}, groupes = {} }
         session = s
     end
@@ -453,6 +460,10 @@ local function actualiser(mode)
                 return
             end
         end
+        if force and now < s.fin then
+            if s.sale then envoyer(s) end
+            return
+        end
         s.cartes = proposer()
         if #s.cartes == 0 then return terminer(s, false) end
         s.phase, s.fin, s.sale = 'vote', now + Config.Matchmaking.voteSeconds * 1000, true
@@ -469,7 +480,7 @@ local function actualiser(mode)
             Votes[id] = nil
             TriggerClientEvent('gf_lobby:matchPrompt', id, {phase = 'start', winner = gagnant})
         end
-        launchQueuedSquads(s.groupes, { id = mode.id, label = mode.label .. ' · ' .. nom }, gagnant)
+        launchQueuedSquads(s.groupes, { id = mode.id, label = mode.label .. ' · ' .. nom }, gagnant, s.force ~= nil)
         return
     end
     if s.sale then envoyer(s) end
@@ -506,15 +517,29 @@ end)
 -- file d'attente du lobby, sans seuil, dans la limite des places demandées.
 -- Renvoie le nombre de joueurs lancés, 0 si rien n'est prêt ou si la limite
 -- est invalide, -1 si un lancement est déjà en cours ou si le mode est absent.
-exports('ForceLaunchQueue', function(maxPlayers)
-    if launchPending or session then return -1 end
+exports('ForceLaunchQueue', function(maxPlayers, admin)
+    local confirmer = Config.Matchmaking.readySeconds > 0 and admin ~= nil
+    if launchPending or session then return -1, confirmer end
     local mode = findMode('attack')
-    if not mode or not isModeAvailable(mode) then return -1 end
+    if not mode or not isModeAvailable(mode) then return -1, confirmer end
 
     local limite = tonumber(maxPlayers)
     limite = limite and math.floor(limite) or nil
     if not limite or limite < 1 then return 0 end
 
+    if confirmer then
+        local party = admin > 0 and findParty(admin)
+        if admin > 0 then
+            if not party or party.launching or #party.members > limite then return 0, true end
+            for _, id in ipairs(party.members) do
+                if not isEligible(id) then return 0, true end
+            end
+            LobbyQueue.join(Queue, party.id, mode.id)
+            changementFile(party.members)
+        end
+        actualiser(mode, { max = math.min(queueMax(), limite), partyId = party and party.id })
+        return session and #session.ids or 0, true
+    end
     local ready = LobbyQueue.ready(Queue, Parties, isEligible)
     local picked = LobbyQueue.pick(ready, 1, math.min(queueMax(), limite))
     if not picked then return 0 end
