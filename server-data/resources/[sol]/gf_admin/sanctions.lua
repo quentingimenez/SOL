@@ -173,7 +173,7 @@ end, false)
 
 -- Départ du joueur : son délai de message privé et ses refus consignés sont oubliés.
 AddEventHandler('playerDropped', function()
-    local src = source
+    local src = tonumber(source)
     DERNIER_MP[src] = nil
     GfAudit.oublierJoueur(src)
 end)

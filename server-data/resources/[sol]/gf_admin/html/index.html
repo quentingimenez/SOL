@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>gf_admin — Administration</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="staff.css">
+  <script src="identite.js" defer></script>
+  <script src="staff.js" defer></script>
   <script src="service.js" defer></script>
   <script src="app.js" defer></script>
   <script src="don.js" defer></script>
@@ -25,10 +28,10 @@
 
       <header class="admin-header">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">GF</span>
+          <img class="sol-mark" alt="" src="sol-logo.png">
           <div class="brand-titles">
-            <h1 id="admin-title" class="brand-name">ADMINISTRATION</h1>
-            <p class="brand-sub">SOL PVP · ACCÈS STAFF</p>
+            <h1 id="admin-title" class="brand-name">ADMINISTRATION <em>SOLPVP</em></h1>
+            <p class="brand-sub">● &nbsp; EN SERVICE</p>
           </div>
         </div>
         <div class="header-actions">
@@ -39,15 +42,20 @@
       </header>
 
       <nav id="tabs" class="tabs" role="tablist" aria-label="Sections d'administration">
-        <button id="tab-players" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-players" data-tab="players" tabindex="0">JOUEURS</button>
-        <button id="tab-matches" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-matches" data-tab="matches" tabindex="-1">PARTIES</button>
-        <button id="tab-tools" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-tools" data-tab="tools" tabindex="-1">OUTILS</button>
-        <button id="tab-sanctions" class="tab hidden" type="button" role="tab" aria-selected="false" aria-controls="panel-sanctions" data-tab="sanctions" tabindex="-1">SANCTIONS</button>
+        <button id="tab-home" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-home" data-tab="home">GÉNÉRAL</button>
+        <button id="tab-players" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-players" data-tab="players" tabindex="-1">JOUEURS</button>
+        <button id="tab-matches" class="tab hidden" type="button" role="tab" aria-selected="false" aria-controls="panel-matches" data-tab="matches" tabindex="-1">PARTIES</button>
+        <button id="tab-tools" class="tab hidden" type="button" role="tab" aria-selected="false" aria-controls="panel-tools" data-tab="tools" tabindex="-1">OUTILS</button>
         <button id="tab-journal" class="tab hidden" type="button" role="tab" aria-selected="false" aria-controls="panel-journal" data-tab="journal" tabindex="-1">JOURNAL</button>
       </nav>
 
       <main class="admin-main">
-        <section id="panel-players" class="tabpanel" role="tabpanel" aria-labelledby="tab-players">
+        <section id="panel-home" class="tabpanel" role="tabpanel" aria-labelledby="tab-home">
+          <div class="staff-title"><h2>Mon service</h2><span>RACCOURCIS</span></div>
+          <div id="shortcuts"></div>
+          <p id="key-help" role="status">Clique sur une touche pour la modifier. Retour arrière pour l’effacer.</p>
+        </section>
+        <section id="panel-players" class="tabpanel hidden" role="tabpanel" aria-labelledby="tab-players">
           <div class="players-layout">
             <div class="panel players-list-panel">
               <label class="field-label" for="player-search">RECHERCHER UN JOUEUR</label>
@@ -66,29 +74,37 @@
                     <p id="detail-id" class="detail-id"></p>
                     <p id="detail-name" class="detail-name"></p>
                   </div>
-                </div>
-
-                <div class="detail-section">
-                  <p class="section-label">MODE</p>
-                  <div id="mode-buttons" class="button-row" role="group" aria-label="Choisir un mode">
-                    <button class="btn choice" type="button" data-mode="lobby" aria-pressed="false">LOBBY</button>
-                    <button class="btn choice" type="button" data-mode="attack" aria-pressed="false">ATTAQUE</button>
-                    <button class="btn choice" type="button" data-mode="redzone" aria-pressed="false">REDZONE</button>
-                  </div>
-                </div>
-
-                <div class="detail-section">
-                  <p class="section-label">ÉQUIPE</p>
-                  <div id="team-buttons" class="button-row" role="group" aria-label="Choisir une équipe">
-                    <button class="btn choice" type="button" data-team="A" aria-pressed="false">A</button>
-                    <button class="btn choice" type="button" data-team="B" aria-pressed="false">B</button>
-                  </div>
+                  <p id="sheet-role" class="sheet-role hidden"></p>
                 </div>
 
                 <div class="detail-section">
                   <p class="section-label">ACTIONS</p>
+                  <div id="player-actions" class="button-row" role="group" aria-label="Actions sur le joueur">
+                    <span class="screen-control">
+                      <button id="btn-screen" class="btn btn-primary" type="button">VOIR SON ÉCRAN</button>
+                      <span class="screen-quality-group">
+                        <span class="screen-quality-row">
+                          <label class="sr-only" for="screen-quality">Qualité de l'écran</label>
+                          <label class="screen-quality-label" for="screen-quality" aria-hidden="true">Qualité</label>
+                          <select id="screen-quality" class="input select-quality">
+                            <option value="basse">Basse</option>
+                            <option value="moyenne">Moyenne</option>
+                            <option value="haute" selected>Haute</option>
+                            <option value="ultra">Ultra</option>
+                          </select>
+                        </span>
+                        <span class="screen-quality-help">Haute et Ultra visent 30 i/s en 1280 px. Ultra privilégie les détails.</span>
+                      </span>
+                    </span>
+
+                    <button id="btn-goto" class="btn" type="button">TP SUR LUI</button>
+                    <button id="btn-bring" class="btn" type="button">RAMENER</button>
+                    <button id="btn-freeze" class="btn" type="button">GELER / LIBÉRER</button>
+                    <button id="btn-kick" class="btn btn-danger" type="button">EXPULSER</button>
+                    <span id="character-reset" class="hidden"><button id="btn-resetchar" class="btn btn-danger" type="button">RÉINITIALISER LE PERSONNAGE</button></span>
+                  </div>
+                  <button class="btn hidden" id="release-guest">RENVOYER À L’ACCUEIL</button>
                   <div id="sheet-sanctions" class="sheet-block hidden">
-                    <p id="sheet-role" class="sheet-role hidden"></p>
                     <div id="form-ban" class="sheet-form hidden">
                       <p class="field-label">BANNIR (DURÉE ET RAISON)</p>
                       <div class="button-row">
@@ -104,6 +120,7 @@
                       <button id="btn-ban" class="btn btn-danger" type="button">BANNIR</button>
                       <p id="ban-status" class="give-status hidden" role="status" aria-live="polite"></p>
                     </div>
+                    <div id="current-warn"></div>
                     <div id="form-mp" class="sheet-form hidden">
                       <p class="field-label">MESSAGE PRIVÉ</p>
                       <input id="mp-texte" class="input" type="text" maxlength="160" placeholder="Message au joueur" autocomplete="off">
@@ -122,36 +139,9 @@
                       <p id="role-status" class="give-status hidden" role="status" aria-live="polite"></p>
                     </div>
                   </div>
-                  <div id="player-actions" class="button-row" role="group" aria-label="Actions sur le joueur">
-                    <button id="btn-goto" class="btn" type="button">TP SUR LUI</button>
-                    <button id="btn-bring" class="btn" type="button">RAMENER</button>
-                    <button id="btn-heal" class="btn" type="button">SOIGNER</button>
-                    <button id="btn-freeze" class="btn" type="button">FREEZE</button>
-                    <button id="btn-spectate" class="btn" type="button">SPECTATE</button>
-                    <span class="screen-control">
-                      <button id="btn-screen" class="btn" type="button">VOIR SON ÉCRAN</button>
-                      <span class="screen-quality-group">
-                        <span class="screen-quality-row">
-                          <label class="sr-only" for="screen-quality">Qualité de l'écran</label>
-                          <label class="screen-quality-label" for="screen-quality" aria-hidden="true">Qualité</label>
-                          <select id="screen-quality" class="input select-quality">
-                            <option value="basse">Basse</option>
-                            <option value="moyenne">Moyenne</option>
-                            <option value="haute" selected>Haute</option>
-                            <option value="ultra">Ultra</option>
-                          </select>
-                        </span>
-                        <span class="screen-quality-help">Haute et Ultra visent 30 i/s en 1280 px. Ultra privilégie les détails.</span>
-                      </span>
-                    </span>
-                    <button id="btn-kick" class="btn btn-danger" type="button">KICK</button>
-                  </div>
-                  <p class="action-desc">Ramener convoque un joueur depuis l’accueil hors file. Pour le renvoyer, choisis Lobby.</p>
-                  <p class="action-desc">La caméra suit le joueur ; il n'est pas prévenu.</p>
-                  <p class="action-desc">Affiche l'écran du joueur en direct ; la cible n'est pas prévenue et la capture consomme sa bande passante.</p>
                 </div>
 
-                <div class="detail-section">
+                <div id="gifts" class="detail-section hidden">
                   <p class="section-label">TRÈFLES</p>
                   <div class="trefle-row">
                     <label class="sr-only" for="trefle-joueur">Trèfles à offrir à ce joueur</label>
@@ -161,12 +151,7 @@
                   <p id="trefle-joueur-status" class="give-status hidden" role="status" aria-live="polite"></p>
                 </div>
 
-                <div class="detail-section">
-                  <p class="section-label">PERSONNAGE</p>
-                  <button id="btn-resetchar" class="btn btn-danger" type="button">RÉINITIALISER</button>
-                </div>
-
-                <div class="detail-section">
+                <div id="armory" class="detail-section hidden">
                   <p class="section-label">DONNER UNE ARME</p>
                   <label class="sr-only" for="weapon-search">Rechercher une arme</label>
                   <input id="weapon-search" class="input" type="search" placeholder="Rechercher une arme" autocomplete="off">
@@ -180,6 +165,7 @@
                 </div>
               </div>
             </div>
+            <aside class="panel ledger" id="current-record">Sélectionne un joueur pour consulter son historique.</aside>
           </div>
         </section>
 
@@ -281,13 +267,6 @@
               </div>
             </div>
             <div class="panel action-group">
-              <h2 class="group-title">SPECTATE</h2>
-              <div class="action">
-                <button id="btn-stop-spectate" class="btn" type="button" data-run="spectate">ARRÊTER LA VUE</button>
-                <p class="action-desc">Quitte la vue du joueur et rend la caméra au jeu.</p>
-              </div>
-            </div>
-            <div class="panel action-group">
               <h2 class="group-title">ÉCRAN</h2>
               <div class="action">
                 <button id="btn-screen-stop" class="btn" type="button" data-run="screen">ARRÊTER L'ÉCRAN</button>
@@ -303,11 +282,20 @@
             </div>
           </div>
         </section>
-        <section id="panel-sanctions" class="tabpanel hidden" role="tabpanel" aria-labelledby="tab-sanctions">
-          <div class="panel action-group">
-            <h2 class="group-title">BANNIR UN JOUEUR ABSENT</h2>
+        <section id="panel-journal" class="tabpanel hidden" role="tabpanel" aria-labelledby="tab-journal">
+          <details id="archives">
+            <summary>Joueurs hors ligne et gestion des bannissements</summary>
+          <div class="directory">
+            <aside class="panel">
+              <label class="field-label" for="find-person">Annuaire des joueurs</label>
+              <input id="find-person" class="input" type="search" placeholder="Pseudo ou #ID permanent" maxlength="64">
+              <div id="found" aria-live="polite"></div>
+            </aside>
+            <div class="panel dossier">
+              <div id="archive-profile">Sélectionne un joueur.</div>
+              <div id="offline-wrap" class="hidden"><h2 class="group-title">BANNIR LE JOUEUR</h2>
             <div id="form-ban-hors" class="action">
-              <input id="ban-hors-nom" class="input" type="text" maxlength="64" placeholder="Nom exact du joueur" autocomplete="off">
+              <input id="ban-hors-nom" class="input" type="text" maxlength="64" placeholder="Sélectionne un joueur" readonly autocomplete="off">
               <div class="button-row">
                 <input id="ban-hors-nombre" class="input trefle-input" type="number" min="1" max="99999" step="1" placeholder="Nombre">
                 <select id="ban-hors-unite" class="input select-quality" aria-label="Unité de durée">
@@ -321,9 +309,17 @@
               <button id="btn-ban-hors" class="btn btn-danger" type="button">BANNIR</button>
               <p id="ban-hors-status" class="give-status hidden" role="status" aria-live="polite"></p>
             </div>
+              </div>
+              <div id="archive-warn"></div>
+            </div>
+            <aside class="panel ledger" id="archive-record">Historique du joueur</aside>
           </div>
           <div class="panel action-group">
-            <h2 class="group-title">BANS</h2>
+            <h2 class="group-title">HISTORIQUE DES SANCTIONS · TOUS LES JOUEURS</h2>
+            <div id="all-records" class="action"></div>
+          </div>
+          <div class="panel action-group">
+            <h2 class="group-title">GESTION DES BANNISSEMENTS</h2>
             <div class="action">
               <div id="bans-list" class="sanction-list" role="list" aria-label="Liste des bans"></div>
               <p id="bans-empty" class="empty-state hidden">Aucun ban.</p>
@@ -335,10 +331,9 @@
               <p id="bans-status" class="give-status hidden" role="status" aria-live="polite"></p>
             </div>
           </div>
-        </section>
-        <section id="panel-journal" class="tabpanel hidden" role="tabpanel" aria-labelledby="tab-journal">
+          </details>
           <div class="panel action-group">
-            <h2 class="group-title">JOURNAL D'ADMINISTRATION</h2>
+            <h2 class="group-title">Journal du staff</h2>
             <div class="action">
               <div id="journal-list" class="sanction-list" role="list" aria-label="Journal"></div>
               <p id="journal-empty" class="empty-state hidden">Journal vide.</p>
@@ -353,10 +348,7 @@
           </div>
         </section>
       </main>
-      <footer class="staff-footer">
-        <span>● &nbsp; EN SERVICE</span>
-        <button id="quitter-service" class="btn btn-danger" type="button">SORTIR DE SERVICE</button>
-      </footer>
+
     </section>
   </div>
 

@@ -32,19 +32,6 @@
     return result.toUpperCase() || '?';
   }
 
-  function modeLabel(value) {
-    var labels = { service: 'En service', staff: 'Invité', lobby: 'Lobby', attack: 'Attaque', redzone: 'Redzone' };
-    var mode = safeString(value).toLowerCase();
-    return Object.prototype.hasOwnProperty.call(labels, mode) ? labels[mode] : '—';
-  }
-
-  function teamLabel(value) {
-    var team = safeString(value).toLowerCase();
-    if (team === 'a') { return '\u00c9quipe A'; }
-    if (team === 'b') { return '\u00c9quipe B'; }
-    return '\u2014';
-  }
-
   function screenPreset(value) {
     var preset = safeString(value);
     if (preset === 'basse' || preset === 'moyenne' || preset === 'haute' || preset === 'ultra') {
@@ -132,7 +119,7 @@
   function normalizeRecord(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return null; }
     var record = {};
-    var keys = ['id', 'name', 'mode', 'team', 'ping', 'label', 'category'];
+    var keys = ['id', 'name', 'mode', 'team', 'ping', 'uid', 'avatar', 'label', 'category'];
     for (var i = 0; i < keys.length; i += 1) {
       var value = raw[keys[i]];
       record[keys[i]] = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -157,6 +144,7 @@
   }
 
   function clearSelection() {
+    window.Staff.clear();
     state.hasSelection = false;
     state.selectedKey = null;
     state.selectedPlayer = null;
@@ -241,7 +229,11 @@
   }
 
   function openPanel() {
+    clearSelection();
+    renderDetail();
+    switchTab('home');
     refs.app.classList.remove('hidden');
+    post('raccourcis', {});
     if (refs.tabButtons && refs.tabButtons.length > 0) {
       try { refs.tabButtons[0].focus(); } catch (error) { /* ignore */ }
     }
@@ -282,18 +274,6 @@
       (refs.announceText.value || '').trim().length === 0;
   }
 
-  function updateChoiceGroup(nodes, attribute, current) {
-    for (var i = 0; i < nodes.length; i += 1) {
-      var active = safeString(nodes[i].getAttribute(attribute)).toLowerCase() === safeString(current).toLowerCase();
-      nodes[i].setAttribute('aria-pressed', active ? 'true' : 'false');
-      if (active) {
-        nodes[i].classList.add('is-active');
-      } else {
-        nodes[i].classList.remove('is-active');
-      }
-    }
-  }
-
   function makePlayerRow(player) {
     var row = document.createElement('button');
     row.type = 'button';
@@ -305,7 +285,8 @@
 
     var id = document.createElement('span');
     id.className = 'player-id';
-    id.textContent = '#' + (player.id || '\u2014');
+    id.dataset.session = player.id;
+    id.textContent = '#' + (player.uid || '\u2014');
 
     var name = document.createElement('span');
     name.className = 'player-name';
@@ -313,19 +294,12 @@
 
     var meta = document.createElement('span');
     meta.className = 'player-meta';
-    var mode = document.createElement('span');
-    mode.className = 'player-mode';
-    mode.textContent = modeLabel(player.mode);
-    var team = document.createElement('span');
-    team.className = 'player-team';
-    team.textContent = teamLabel(player.team);
     var ping = document.createElement('span');
     ping.className = 'player-ping';
     ping.textContent = player.ping ? player.ping + ' ms' : '\u2014';
-    meta.appendChild(mode);
-    meta.appendChild(team);
     meta.appendChild(ping);
 
+    row.appendChild(window.Staff.photo(player));
     row.appendChild(id);
     row.appendChild(name);
     row.appendChild(meta);
@@ -342,7 +316,7 @@
     var count = 0;
     for (var i = 0; i < state.players.length; i += 1) {
       var player = state.players[i];
-      if (query && player.name.toLowerCase().indexOf(query) === -1 && player.id.toLowerCase().indexOf(query) === -1) {
+      if (query && !window.Identite.filtrer(player, query)) {
         continue;
       }
       fragment.appendChild(makePlayerRow(player));
@@ -367,10 +341,10 @@
     refs.detailEmpty.classList.add('hidden');
     refs.detailBody.classList.remove('hidden');
     refs.detailName.textContent = player.name || '\u2014';
-    refs.detailId.textContent = 'ID ' + (player.id || '\u2014');
-    refs.detailAvatar.textContent = initials(player.name || player.id);
-    updateChoiceGroup(refs.modeButtons.querySelectorAll('[data-mode]'), 'data-mode', safeString(player.mode).toLowerCase());
-    updateChoiceGroup(refs.teamButtons.querySelectorAll('[data-team]'), 'data-team', safeString(player.team).toLowerCase());
+    refs.detailId.dataset.session = player.id;
+    refs.detailId.textContent = 'ID PERMANENT  #' + (player.uid || '\u2014');
+    refs.detailAvatar.replaceChildren(window.Staff.photo(player));
+    window.Staff.selection(player);
     updateGiveButton();
   }
 
@@ -506,7 +480,7 @@
 
     if (state.hasSelection) {
       var foundPlayer = findPlayer(state.selectedKey);
-      if (foundPlayer) {
+      if (foundPlayer && foundPlayer.uid === state.selectedPlayer.uid) {
         state.selectedPlayer = foundPlayer;
       } else {
         clearSelection();
@@ -530,6 +504,7 @@
 
   function switchTab(name) {
     state.activeTab = name;
+    refs.admin.dataset.page = name;
     var tabs = refs.tabs.querySelectorAll('.tab');
     var panels = document.querySelectorAll('.tabpanel');
     var i;
@@ -555,7 +530,9 @@
       }
     }
     if (!payload || typeof payload !== 'object') { return; }
-    if (payload.type === 'proposerService') {
+    if (payload.type === 'confirmerSortie') {
+      refs.service.proposer(false);
+    } else if (payload.type === 'proposerService') {
       refs.service.proposer(true);
     } else if (payload.type === 'open') {
       openPanel();
@@ -611,7 +588,7 @@
       closePanel();
     });
 
-    var tabButtons = refs.tabs.querySelectorAll('.tab');
+    var tabButtons = refs.tabButtons = refs.tabs.querySelectorAll('.tab');
     for (var i = 0; i < tabButtons.length; i += 1) {
       (function (tab) {
         tab.addEventListener('click', function () {
@@ -624,7 +601,7 @@
       if (!event || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) { return; }
       var names = window.AdminOnglets.visibles(refs.tabs.querySelectorAll('.tab'));
       var cible = window.AdminOnglets.suivant(names, state.activeTab, event.key === 'ArrowRight' ? 1 : -1);
-      switchTab(cible);
+      byId('tab-' + cible).click();
       var next = byId('tab-' + cible);
       if (next) {
         try { next.focus(); } catch (error) { /* ignore */ }
@@ -642,34 +619,9 @@
       renderWeaponGrid();
     });
 
-    var modeButtons = refs.modeButtons.querySelectorAll('[data-mode]');
-    for (var m = 0; m < modeButtons.length; m += 1) {
-      (function (button) {
-        button.addEventListener('click', function () {
-          var player = state.selectedPlayer;
-          if (!state.hasSelection || !player) { return; }
-          var mode = button.getAttribute('data-mode');
-          player.mode = mode;
-          renderDetail();
-          execute(button, 'setmode', [player.id, mode]);
-        });
-      })(modeButtons[m]);
-    }
-
-    var teamButtons = refs.teamButtons.querySelectorAll('[data-team]');
-    for (var t = 0; t < teamButtons.length; t += 1) {
-      (function (button) {
-        button.addEventListener('click', function () {
-          var player = state.selectedPlayer;
-          if (!state.hasSelection || !player) { return; }
-          var team = button.getAttribute('data-team');
-          player.team = team;
-          renderDetail();
-          execute(button, 'setteam', [player.id, team]);
-        });
-      })(teamButtons[t]);
-    }
-
+    byId('release-guest').addEventListener('click', function () {
+      if (state.selectedPlayer) post('libererInvite', { id: state.selectedPlayer.id, uid: state.selectedPlayer.uid });
+    });
     refs.resetChar.addEventListener('click', function () {
       var player = state.selectedPlayer;
       if (!state.hasSelection || !player) { return; }
@@ -680,9 +632,7 @@
     var playerActionButtons = [
       { node: refs.gotoBtn, command: 'goto' },
       { node: refs.bringBtn, command: 'bring' },
-      { node: refs.healBtn, command: 'heal' },
-      { node: refs.freezeBtn, command: 'freeze' },
-      { node: refs.spectateBtn, command: 'spectate' }
+      { node: refs.freezeBtn, command: 'freeze' }
     ];
     for (var a = 0; a < playerActionButtons.length; a += 1) {
       (function (action) {
@@ -783,14 +733,10 @@
       refs.detailAvatar = byId('detail-avatar');
       refs.detailId = byId('detail-id');
       refs.detailName = byId('detail-name');
-      refs.modeButtons = byId('mode-buttons');
-      refs.teamButtons = byId('team-buttons');
       refs.resetChar = byId('btn-resetchar');
       refs.gotoBtn = byId('btn-goto');
       refs.bringBtn = byId('btn-bring');
-      refs.healBtn = byId('btn-heal');
       refs.freezeBtn = byId('btn-freeze');
-      refs.spectateBtn = byId('btn-spectate');
       refs.screenBtn = byId('btn-screen');
       refs.screenQuality = byId('screen-quality');
       refs.kickBtn = byId('btn-kick');
@@ -810,7 +756,7 @@
       refs.confirmOk = byId('confirm-ok');
 
       wireEvents();
-      switchTab('players');
+      switchTab('home');
       renderPlayerList();
       renderDetail();
       renderWeaponFilters();

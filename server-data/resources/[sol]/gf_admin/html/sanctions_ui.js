@@ -55,7 +55,7 @@
 
   /** Identifiant de session du joueur affiché dans la fiche (« ID 12 »). */
   function lireJoueur() {
-    var texte = el('detail-id') ? el('detail-id').textContent : '';
+    var texte = el('detail-id') ? el('detail-id').dataset.session : '';
     var trouve = /(\d+)/.exec(texte || '');
     etat.joueurId = trouve ? Number(trouve[1]) : null;
     var role = etat.joueurId !== null ? (etat.roles[etat.joueurId] || 'joueur') : 'joueur';
@@ -74,7 +74,7 @@
     for (var i = 0; i < lignes.length; i += 1) {
       var ligne = lignes[i];
       var identifiant = ligne.querySelector('.player-id');
-      var trouve = identifiant ? /(\d+)/.exec(identifiant.textContent || '') : null;
+      var trouve = identifiant ? /(\d+)/.exec(identifiant.dataset.session || '') : null;
       var role = trouve ? (etat.roles[Number(trouve[1])] || 'joueur') : 'joueur';
       var libelle = S.badgeRole(role);
       var badge = ligne.querySelector('.player-role');
@@ -131,7 +131,10 @@
         libelle: 'LEVER',
         surClic: function () { post('panelUnban', { numero: b.id }); },
       } : null;
-      liste.appendChild(ligneSanction(lignes, action));
+      var entree = ligneSanction(lignes, action);
+      entree.classList.add('ban');
+      if (b.levePar) entree.querySelector('p:last-of-type').classList.add('lift');
+      liste.appendChild(entree);
     });
     montrer(el('bans-empty'), donnees.lignes.length === 0);
     if (el('bans-page')) { el('bans-page').textContent = 'PAGE ' + page.page + ' / ' + page.pages; }
@@ -144,7 +147,23 @@
     var liste = el('journal-list');
     vider(liste);
     donnees.lignes.forEach(function (l) {
-      liste.appendChild(ligneSanction(S.ligneJournal(l), null));
+      var ligne = document.createElement('article');
+      ligne.className = 'sanction-row';
+      ligne.setAttribute('role','listitem');
+      if (l.action === 'avertissement') ligne.classList.add('avertir');
+      if (l.action === 'ban' || l.action === 'unban') ligne.classList.add(l.action);
+      var titres = { kick:'Expulsion', ban:'Bannissement', unban:'Débannissement', avertissement:'Avertissement',
+        bring:'Convocation', freeze:'Gel', spectate:'Observation', screen:'Écran', role:'Grade', resetchar:'Réinitialisation' };
+      function cellule(tag, valeur) {
+        var node = document.createElement(tag);
+        node.textContent = valeur;
+        ligne.appendChild(node);
+      }
+      cellule('time', S.formaterDate(Number(l.created_ts)) || '—');
+      cellule('strong', titres[l.action] || l.action);
+      cellule('span', 'Par ' + (l.admin_name || '—'));
+      if (l.target_name || l.details) cellule('small', [l.target_name, l.details].filter(Boolean).join(' · '));
+      liste.appendChild(ligne);
     });
     montrer(el('journal-empty'), donnees.lignes.length === 0);
     var page = S.pagination(donnees.page, donnees.total, donnees.taille || 15);
@@ -250,7 +269,7 @@
   }
 
   function initialiser() {
-    if (!S || !el('panel-sanctions')) { return; }
+    if (!S || !el('panel-journal')) { return; }
     el('btn-ban').addEventListener('click', bannirFiche);
     el('btn-ban-hors').addEventListener('click', bannirHorsLigne);
     el('btn-mp').addEventListener('click', envoyerMp);
@@ -260,7 +279,7 @@
     el('btn-journal-prev').addEventListener('click', function () { post('panelJournal', { page: etat.journalPage - 1 }); });
     el('btn-journal-next').addEventListener('click', function () { post('panelJournal', { page: etat.journalPage + 1 }); });
     el('btn-journal-effacer').addEventListener('click', surEffacer);
-    el('tab-sanctions').addEventListener('click', function () { post('panelBans', { page: 1 }); });
+    el('archives').addEventListener('toggle', function () { if (this.open) post('panelBans', { page: 1 }); });
     el('tab-journal').addEventListener('click', function () { post('panelJournal', { page: 1 }); });
     window.addEventListener('message', surMessage);
     if (window.MutationObserver) {

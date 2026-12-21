@@ -164,6 +164,10 @@ local function bannirHorsLigne(acteur, nomRecherche, dureeTexte, raison)
     end
     if not GfRoles.baseOK() then return false, 'Base indisponible, réessaie dans un instant.' end
     local ok, lignes = pcall(function()
+        local numero = nomRecherche:match('^#(%d+)$')
+        if numero then
+            return MySQL.query.await('SELECT identifier, pseudo FROM gf_annuaire WHERE uid = ?', { tonumber(numero) })
+        end
         return MySQL.query.await('SELECT identifier FROM gf_stats_players WHERE display_name = ? LIMIT 2', { nomRecherche })
     end)
     if not ok then return false, 'Base indisponible, réessaie dans un instant.' end
@@ -187,7 +191,7 @@ local function bannirHorsLigne(acteur, nomRecherche, dureeTexte, raison)
     local identifiantsBan = identifiants
     if connecte then identifiantsBan = identifiantsDe(connecte) end
     if #identifiantsBan == 0 then return false, 'Identifiant inconnu pour ce joueur.' end
-    local reussi, expire, message = ecrireBan(acteur, nomRecherche, identifiantsBan, dureeTexte, raison)
+    local reussi, expire, message = ecrireBan(acteur, lignes[1].pseudo or nomRecherche, identifiantsBan, dureeTexte, raison)
     if not reussi then return false, message end
     if connecte then DropPlayer(connecte, BansPur.messageConnexion(raison, finTexte(expire))) end
     return true, message

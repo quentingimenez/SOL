@@ -144,7 +144,7 @@ verifier('matrice rôles en base : helper, moderateur, admin, joueur', function(
         { 3, 'panneau', true }, { 3, 'kick', true }, { 3, 'ban', true }, { 3, 'unban', true },
         { 3, 'unban.tout', false }, { 3, 'spectate', true }, { 3, 'mp', true }, { 3, 'partie', false },
         { 3, 'resetchar', false }, { 3, 'don.arme', false }, { 3, 'role', false },
-        { 4, 'kick', true }, { 4, 'unban.tout', true }, { 4, 'partie', true }, { 4, 'resetchar', true },
+        { 4, 'kick', true }, { 4, 'unban.tout', true }, { 4, 'partie', false }, { 4, 'resetchar', true },
         { 4, 'don.arme', false }, { 4, 'role', false }, { 4, 'journal.effacer', false }, { 4, 'maps.editer', false },
         { 5, 'panneau', false }, { 5, 'kick', false },
     }
@@ -189,7 +189,7 @@ verifier('injection SQL : la licence part en paramètre lié, jamais dans le tex
     local piege = "license:x' OR '1'='1"
     monde.identifiants[5] = { piege }
     monde.roles[piege] = 'admin'
-    egal(true, peut(5, 'partie'), 'la ligne piégée est lue comme une licence')
+    egal(true, peut(5, 'resetchar'), 'la ligne piégée est lue comme une licence')
     local requete = derniereRequete()
     egal(false, requete.sql:find("OR '1'", 1, true) ~= nil, 'texte SQL sans la valeur')
     egal(piege, requete.params[1], 'valeur passée en paramètre lié')

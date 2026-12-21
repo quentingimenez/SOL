@@ -144,9 +144,9 @@
   function visibilite(droits) {
     var d = droits && typeof droits === 'object' ? droits : {};
     return {
-      'tab-sanctions': d.bansVoir === true,
+      'archives': d.bansVoir === true,
       'tab-journal': d.journalVoir === true,
-      'sheet-sanctions': d.ban === true || d.mp === true || d.role === true,
+      'sheet-sanctions': d.avertir === true || d.ban === true || d.mp === true || d.role === true,
       'form-ban': d.ban === true,
       'form-ban-hors': d.ban === true,
       'form-mp': d.mp === true,
@@ -156,9 +156,7 @@
       'btn-kick': d.kick === true,
       'btn-goto': d.goto === true,
       'btn-bring': d.bring === true,
-      'btn-heal': d.soin === true,
       'btn-freeze': d.freeze === true,
-      'btn-spectate': d.spectate === true,
       'btn-screen': d.screen === true,
       'btn-resetchar': d.resetchar === true,
       'btn-give': d.donArme === true,
@@ -167,8 +165,10 @@
       'btn-trefle-tous': d.donTrefles === true,
       'btn-announce': d.annonce === true,
       'btn-killcams': d.killcams === true,
-      'mode-buttons': d.setmode === true,
-      'team-buttons': d.setteam === true,
+      'gifts': d.donTrefles === true,
+      'armory': d.donArme === true,
+      'character-reset': d.resetchar === true,
+      'tab-tools': d.outils === true,
       'tab-matches': d.partie === true,
     };
   }

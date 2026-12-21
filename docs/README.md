@@ -38,6 +38,7 @@ Le [tableau des tests](tests.md) recense les contrôles et les commandes associ�
 | [`lobby.md`](lobby.md) | tu travailles sur le lobby, l'escouade ou la création de personnage |
 | [`menu-pause.md`](menu-pause.md) | tu travailles sur le menu pause (Échap), sa page NUI ou son protocole |
 | [`front-end/README.md`](front-end/README.md) | tu touches à une page NUI : charte graphique, composants, écrans de référence et ordre de migration |
+| [`admin-f10.md`](admin-f10.md) | tu utilises le panneau et les dossiers de modération |
 | [`zone-staff.md`](zone-staff.md) | tu prends ton service ou convoques un joueur |
 | [`panneau-admin.md`](panneau-admin.md) | tu travailles sur le panneau admin (F10) ou ses actions |
 | [`killcam.md`](killcam.md) | tu travailles sur la killcam |

@@ -65,7 +65,8 @@ local ATTENDUS = {
     bring = { 'moderateur', 'admin', 'fondateur' },
     freeze = { 'moderateur', 'admin', 'fondateur' },
     mp = { 'moderateur', 'admin', 'fondateur' },
-    partie = { 'admin', 'fondateur' },
+    partie = { 'fondateur' },
+    avertir = { 'moderateur', 'admin', 'fondateur' },
     resetchar = { 'admin', 'fondateur' },
     ['don.arme'] = { 'fondateur' },
     ['don.voiture'] = { 'fondateur' },
@@ -176,7 +177,7 @@ verifier('déban : modérateur seulement sur un ban posé par un modérateur', f
 end)
 
 verifier('cibles : les actions sur un joueur sont listées, les dons et le journal ne le sont pas', function()
-    for _, action in ipairs({ 'kick', 'ban', 'spectate', 'screen', 'goto', 'bring', 'freeze', 'mp', 'resetchar', 'soin', 'setmode', 'setteam' }) do
+    for _, action in ipairs({ 'avertir', 'kick', 'ban', 'spectate', 'screen', 'goto', 'bring', 'freeze', 'mp', 'resetchar', 'soin', 'setmode', 'setteam' }) do
         egal(true, Droits.estCible(action), action)
     end
     for _, action in ipairs({ 'panneau', 'don.arme', 'don.voiture', 'don.trefles', 'don.coins', 'role', 'partie', 'journal.effacer', 'annonce', 'bans.voir', 'journal.voir', 'unban', 'unban.tout', 'maps.editer', 'photos' }) do
@@ -198,7 +199,7 @@ verifier('soi-même : setmode, setteam, soin, resetchar et freeze permis ; kick,
         egal(true, Droits.peutCibler(action, 'fondateur', 'fondateur', true), action .. ' sur soi')
         egal(true, Droits.peutCibler(action, 'moderateur', 'moderateur', true), action .. ' sur soi (modérateur)')
     end
-    for _, action in ipairs({ 'kick', 'ban', 'spectate', 'screen', 'goto', 'bring', 'mp' }) do
+    for _, action in ipairs({ 'avertir', 'kick', 'ban', 'spectate', 'screen', 'goto', 'bring', 'mp' }) do
         egal(false, Droits.peutCibler(action, 'fondateur', 'fondateur', true), action .. ' sur soi')
     end
 end)

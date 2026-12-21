@@ -11,7 +11,7 @@ window.GfService = function (byId, post, closePanel) {
 
   function annulerService() {
     byId('staff-overlay').classList.add('hidden');
-    if (prise) post('close', {});
+    if (prise || byId('app').classList.contains('hidden')) post('close', {});
     else byId('quitter-service').focus();
   }
 

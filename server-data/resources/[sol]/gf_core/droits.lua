@@ -17,6 +17,7 @@ Droits.MINIMUM = {
     panneau = 'helper',
     ['bans.voir'] = 'helper',
     ['journal.voir'] = 'helper',
+    avertir = 'moderateur',
     kick = 'moderateur',
     ban = 'moderateur',
     unban = 'moderateur',
@@ -27,7 +28,7 @@ Droits.MINIMUM = {
     bring = 'moderateur',
     freeze = 'moderateur',
     mp = 'moderateur',
-    partie = 'admin',
+    partie = 'fondateur',
     resetchar = 'admin',
     ['don.arme'] = 'fondateur',
     ['don.voiture'] = 'fondateur',
@@ -47,7 +48,7 @@ Droits.MINIMUM = {
 
 -- Actions qui visent un autre joueur : hiérarchie stricte et pas de soi-même.
 Droits.CIBLES = {
-    kick = true, ban = true, spectate = true, screen = true, ['goto'] = true,
+    avertir = true, kick = true, ban = true, spectate = true, screen = true, ['goto'] = true,
     bring = true, freeze = true, mp = true, resetchar = true, soin = true,
     setmode = true, setteam = true,
 }

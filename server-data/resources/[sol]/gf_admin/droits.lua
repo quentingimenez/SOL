@@ -13,12 +13,12 @@ GfDroitsAdmin = {}
 -- Clé envoyée à la NUI -> droit demandé à gf_core (Peut). Chaque clé couvre un bouton
 -- ou un onglet du panneau ; un droit absent est caché, jamais affiché par défaut.
 local ACTIONS_DROITS = {
-    ban = 'ban', unban = 'unban', mp = 'mp', role = 'role',
+    avertir = 'avertir', outils = 'maps.editer', ban = 'ban', unban = 'unban', mp = 'mp', role = 'role',
     bansVoir = 'bans.voir', journalVoir = 'journal.voir', journalEffacer = 'journal.effacer',
-    kick = 'kick', ['goto'] = 'goto', bring = 'bring', soin = 'soin', freeze = 'freeze',
-    spectate = 'spectate', screen = 'screen', resetchar = 'resetchar',
+    kick = 'kick', ['goto'] = 'goto', bring = 'bring', freeze = 'freeze',
+    screen = 'screen', resetchar = 'resetchar',
     donArme = 'don.arme', donVoiture = 'don.voiture', donTrefles = 'don.trefles',
-    setmode = 'setmode', setteam = 'setteam', annonce = 'annonce', partie = 'partie',
+    annonce = 'annonce', partie = 'partie',
     killcams = 'killcams',
 }
 
@@ -61,5 +61,6 @@ function GfDroitsAdmin.joueurs()
         end
     end
     table.sort(players, function(a, b) return a.id < b.id end)
+    if Service.completer then Service.completer(players) end
     return players
 end

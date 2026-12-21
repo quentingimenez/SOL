@@ -28,6 +28,7 @@
     "Notify",
     "OwnsWeapon",
     "Peut",
+    "PeutAvertir",
     "RegisterMode",
     "ResolveSelection",
     "Role",

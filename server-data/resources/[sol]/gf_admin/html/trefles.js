@@ -31,7 +31,7 @@
   }
 
   function joueurAffiche() {
-    var texte = (document.getElementById('detail-id') || {}).textContent || '';
+    var texte = document.getElementById('detail-id').dataset.session || '';
     var trouve = texte.match(/(\d+)/);
     return trouve ? Number(trouve[1]) : null;
   }
