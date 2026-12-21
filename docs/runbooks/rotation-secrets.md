@@ -33,11 +33,13 @@ dans une issue, une PR ou un message.
 
 ## 2. Mots de passe MariaDB
 
-Génère un mot de passe fort (base64 ne contient ni apostrophe ni antislash,
-donc il reste valide dans le SQL ci-dessous) :
+Génère un mot de passe fort en hexadécimal : `0-9a-f` uniquement, donc ni
+apostrophe pour le SQL ci-dessous, ni `:`, `/`, `?` ou `#`, qu'oxmysql ne sait
+pas lire dans la chaîne `mysql://` (l'entrypoint refuse alors de démarrer).
+Le base64 contient `/` une fois sur deux environ :
 
 ```bash
-NOUVEAU="$(openssl rand -base64 32)"
+NOUVEAU="$(openssl rand -hex 32)"
 printf 'Nouveau mot de passe : %s\n' "$NOUVEAU"   # à recopier dans secrets/db_password
 ```
 

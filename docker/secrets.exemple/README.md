@@ -38,8 +38,10 @@ Puis `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`.
   sous `/run/secrets/<nom>` dans les conteneurs concernés.
 - **Ne jamais versionner** ces fichiers : `secrets/` est dans `.gitignore` et
   `.dockerignore`.
-- Le mot de passe de la base doit rester **alphanumérique** : les caractères
-  `@ : / ? #` cassent la chaîne `mysql://` construite par l'entrypoint.
+- Le mot de passe de la base ne doit contenir ni `:`, ni `/`, ni `?`, ni `#` :
+  oxmysql ne sait pas les lire dans la chaîne `mysql://` construite par
+  l'entrypoint, qui refuse alors de démarrer. Le générer en hexadécimal :
+  `openssl rand -hex 32`.
 - `steam_web_api_key` et `discord_bot_token` peuvent être des fichiers vides ;
   l'entrypoint ne les ajoute pas à `secrets.cfg` s'ils sont vides. Un
   `discord_bot_token` vide coupe le contrôle d'accès Discord et la photo

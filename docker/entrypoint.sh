@@ -101,18 +101,28 @@ if [ -z "$CLE_LICENCE" ] || [ "$CLE_LICENCE" = "change_moi" ]; then
   exit 1
 fi
 
+# oxmysql découpe mysql://utilisateur:mot_de_passe@hôte/base sans décoder les
+# %XX : « : » tronque le mot de passe, « / », « ? » et « # » cassent l'hôte ou la
+# structure (« @ » passe : le dernier @ sépare l'hôte). Le serveur démarrerait
+# alors sans base : on s'arrête avant d'écrire secrets.cfg. La valeur n'est
+# jamais affichée.
+case "$DB_PASS" in
+  *[:/?\#]*)
+    echo "=================================================================="
+    echo " ERREUR : le mot de passe de la base contient « : », « / », « ? » ou « # »,"
+    echo " que oxmysql ne sait pas lire dans la chaîne mysql://."
+    echo " Production : génère un mot de passe hexadécimal (openssl rand -hex 32)"
+    echo " et suis docs/runbooks/rotation-secrets.md (ALTER USER, puis"
+    echo " secrets/db_password). Développement : MARIADB_PASSWORD dans .env."
+    echo "=================================================================="
+    exit 1
+    ;;
+esac
+
 if [ ! -f "$DATA/server.cfg" ]; then
   echo " ERREUR : $DATA/server.cfg est introuvable (volume monté ?)"
   exit 1
 fi
-
-case "$DB_PASS" in
-  *[@:/?\#]*)
-    echo " AVERTISSEMENT : MARIADB_PASSWORD contient un caractère (@ : / ? #)"
-    echo " qui casse la chaîne de connexion mysql://. Utilise un mot de passe"
-    echo " alphanumérique, sinon la phase 2 (oxmysql) ne pourra pas se connecter."
-    ;;
-esac
 
 # --- Fichier généré automatiquement (ne pas modifier à la main) ---
 {
