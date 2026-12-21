@@ -51,7 +51,7 @@ local function mapChoices()
     end
 
     local ok, choices = pcall(function()
-        return exports.gf_attack:GetMapChoices()
+        return exports.gf_attack:GetMapChoices(true)
     end)
     if not ok or type(choices) ~= 'table' then
         return choicesCache
@@ -63,7 +63,7 @@ local function mapChoices()
             and choice.id ~= ''
             and #choice.id <= 64
             and type(choice.name) == 'string' then
-            choicesCache[#choicesCache + 1] = { id = choice.id, name = choice.name }
+            choicesCache[#choicesCache + 1] = { id = choice.id, name = choice.name, center = choice.center, points = choice.points }
         end
     end
     return choicesCache
@@ -133,7 +133,7 @@ local function messagePour(commun, src)
                 max = queueMax(),
                 joined = inscrit,
                 parties = file.parties,
-                maps = file.maps,
+                maps = Config.Matchmaking.readySeconds > 0 and {} or file.maps,
                 myVote = vote,
             } or false,
         }
@@ -179,9 +179,7 @@ end
 -- doivent être présents et avoir créé leur personnage.
 local function joinQueue(src, mode, party)
     if LobbyQueue.has(Queue, party.id) then
-        notify(src, ('Ton escouade est déjà dans la file (%d/%d joueurs).'):format(
-            LobbyQueue.count(Queue, Parties, isEligible), queueMin()
-        ), 'info')
+        changementFile(party.members)
         return
     end
 
@@ -199,9 +197,6 @@ local function joinQueue(src, mode, party)
 
     LobbyQueue.join(Queue, party.id, mode.id)
     Players[src].lastMode = GetGameTimer()
-    notify(src, ('Escouade inscrite dans la file : %d/%d joueurs.'):format(
-        LobbyQueue.count(Queue, Parties, isEligible), queueMin()
-    ), 'success')
     changementFile(party.members)
 end
 
@@ -213,14 +208,13 @@ local function cancelQueue(src)
         return false
     end
     if not LobbyQueue.has(Queue, party.id) then
-        notify(src, "Ton escouade n'est pas dans la file.", 'info')
+        changementFile(party.members)
         return false
     end
     LobbyQueue.leave(Queue, party.id)
     for _, member in ipairs(party.members) do
         Votes[member] = nil
     end
-    notify(src, 'Escouade retirée de la file.', 'info')
     changementFile(party.members)
     return true
 end

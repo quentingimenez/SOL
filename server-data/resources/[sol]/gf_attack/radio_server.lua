@@ -1,18 +1,19 @@
 -- Une équipe par fréquence dans l'instance d'Attaque. Le client ne choisit
 -- ni sa fréquence, ni les destinataires, ni le pseudo affiché.
 local membres, emissions, derniere = {}, {}, {}
+local instances = {}
 local core = exports.gf_core
 
 local function valide(src, equipe)
     return Config.Teams[equipe] and core:GetMode(src) == 'attack'
-        and core:GetTeam(src) == equipe and GetPlayerRoutingBucket(src) == Config.Bucket
+        and core:GetTeam(src) == equipe and GetPlayerRoutingBucket(src) == instances[src]
 end
 
-local function diffuser(equipe)
+local function diffuser(equipe, bucket)
     if not equipe then return end
     local ids, voix = {}, {}
     for id, canal in pairs(membres) do
-        if canal == equipe and valide(id, equipe) then
+        if instances[id] == bucket and canal == equipe and valide(id, equipe) then
             ids[#ids + 1] = id
             if emissions[id] then
                 voix[#voix + 1] = emissions[id].profil
@@ -28,19 +29,22 @@ local function diffuser(equipe)
     end
 end
 
-local function affecter(src, equipe)
+local function affecter(src, equipe, bucket)
+    bucket = equipe and (bucket or Config.Bucket) or nil
+    local avant = instances[src]
     local ancienne = membres[src]
-    if ancienne == equipe then return end
+    if ancienne == equipe and avant == bucket then return end
+    instances[src] = bucket
     membres[src], emissions[src], derniere[src] = equipe, nil, nil
-    diffuser(ancienne)
-    diffuser(equipe)
+    diffuser(ancienne, avant)
+    diffuser(equipe, instances[src])
     if not equipe and GetPlayerName(src) then TriggerClientEvent('gf_attack:radioState', src, false) end
 end
 
 AddEventHandler('gf_attack:radioTeam', affecter)
 AddEventHandler('playerDropped', function() affecter(source, nil) end)
 AddEventHandler('onResourceStop', function(res)
-    if res == 'gf_core' then membres, emissions, derniere = {}, {}, {} end
+    if res == 'gf_core' then instances = {} membres, emissions, derniere = {}, {}, {} end
 end)
 
 RegisterNetEvent('gf_attack:radio', function(on)
@@ -50,7 +54,7 @@ RegisterNetEvent('gf_attack:radio', function(on)
     if not on then
         if emissions[src] then
             emissions[src] = nil
-            diffuser(equipe)
+            diffuser(equipe, instances[src])
         end
         return
     end
@@ -66,7 +70,7 @@ RegisterNetEvent('gf_attack:radio', function(on)
         local nom = profil.pseudo
         if not nom or nom == '' then nom = GetPlayerName(src) or '?' end
         emissions[src] = { dernier = now, profil = { id = src, name = nom, avatar = profil.avatar, debut = now } }
-        diffuser(equipe)
+        diffuser(equipe, instances[src])
     end
 end)
 
@@ -78,7 +82,7 @@ CreateThread(function()
         for src, etat in pairs(emissions) do
             if now - etat.dernier >= 5000 or not valide(src, membres[src]) then
                 emissions[src] = nil
-                diffuser(membres[src])
+                diffuser(membres[src], instances[src])
             end
         end
     end

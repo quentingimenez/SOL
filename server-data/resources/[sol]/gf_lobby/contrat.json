@@ -10,6 +10,7 @@
     "gf_admin:LogAction",
     "gf_attack:CanJoin",
     "gf_attack:GetMapChoices",
+    "gf_attack:PrepareMatch",
     "gf_attack:RegisterSquads",
     "gf_attack:SetNextMap",
     "gf_core:CheckModePlaces",
@@ -51,6 +52,7 @@
     "gf_core:modeChanged",
     "gf_core:spawned",
     "gf_inventory:locker",
+    "gf_menu:carteNative",
     "gf_pass:hub",
     "gf_stats:hub",
     "gf_ui:layersChanged"

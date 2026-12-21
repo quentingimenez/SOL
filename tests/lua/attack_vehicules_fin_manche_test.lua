@@ -7,7 +7,7 @@
 
 local root = os.getenv('GF_ROOT') or '.'
 local base = root .. '/server-data/resources/[sol]/'
-local handlers, commands = {}, {}
+local handlers, commands, api = {}, {}, {}
 local supprimes = {}
 local horloge = 0
 local manchesFinies = 0
@@ -39,7 +39,7 @@ local env
 env = setmetatable({
     -- exports(nom, fn) déclare un export ; exports.res lit ceux des autres.
     exports = setmetatable({ gf_core = core }, {
-        __call = function() end,
+        __call = function(_, name, fn) api[name] = fn end,
         __index = function()
             return setmetatable({}, { __index = function() return function() end end })
         end,
@@ -131,3 +131,28 @@ handlers['gf:playerKilled'](1, nil, 0, 'attack')
 assert(manchesFinies == 2 and not voitures[13], 'nettoyage également à la victoire finale')
 assert(voitures[20] and voitures[30], 'autre partie et lobby préservés')
 print('Attaque : véhicules nettoyés avant inversion et en fin de match')
+
+-- Deux parties publiques ne partagent ni état, ni véhicules, ni radio.
+local buckets, canaux = {}, {}
+core.GetMode = function(_, id) return buckets[id] and 'attack' or 'lobby' end
+env.SetPlayerRoutingBucket = function(id, bucket) buckets[id] = bucket end
+env.SetRoutingBucketPopulationEnabled = function(_, on) assert(not on) end
+env.TriggerEvent = function(name, id, team, bucket)
+    if name == 'gf_attack:radioTeam' and team then canaux[id] = bucket end
+end
+for n = 1, 2 do
+    local premier = n * 100
+    local groupes = {}
+    for id = premier, premier + 19 do groupes[#groupes+1] = {id} end
+    assert(api.PrepareMatch(groupes, 'secours_' .. n))
+    for id = premier, premier + 19 do handlers['gf:modeJoined'](id, 'attack') end
+    assert(buckets[premier] == n + 100 and canaux[premier] == buckets[premier])
+end
+avancer(2)
+env.DeleteEntity = function(veh)
+    assert(voitures[veh] == 101, 'suppression hors de la première partie publique')
+    voitures[veh] = nil
+end
+voitures[101], voitures[102] = 101, 102
+commands['endmatch'](100, {})
+assert(not voitures[101] and voitures[102] == 102, 'seule la partie ciblée se termine')

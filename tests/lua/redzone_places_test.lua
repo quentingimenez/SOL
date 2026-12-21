@@ -203,6 +203,7 @@ local function nouveauServeur()
         B.charger(s.lobby, BASE .. 'gf_lobby/' .. f .. '.lua')
     end
 
+    s.lobby.env.Config.Matchmaking.readySeconds = 0
     s.redzone = bac('gf_redzone', { gf_core = exportsCore })
     invoquant = 'gf_redzone'
     s.redzone:load(BASE .. 'gf_core/rate_limit.lua')

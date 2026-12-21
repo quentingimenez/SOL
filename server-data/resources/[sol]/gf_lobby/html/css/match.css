@@ -1,0 +1,67 @@
+#match {
+  --mint: #81ffac;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 99999;
+  background: radial-gradient(ellipse at 50% 40%, #08161bb3, #040810e8);
+  color: #f3fcfa;
+  font: 700 clamp(11px, 1.4vh, 23px)/1.3 var(--gf-font-label);
+}
+body:has(.mm-vote) #app { visibility: hidden; }
+body.menu-overlay #match { visibility: hidden; }
+#match h1, #match strong, #match button span, #match .mm-ring {
+  font: italic 800 4.9vh/1.1 var(--gf-font-display);
+  text-transform: uppercase;
+  margin: 0;
+}
+#match h1 { margin-top: .6vh; }
+.mm-label { color: var(--mint); letter-spacing: .16em; font-size: .94em; }
+.mm-label::before { content: ''; display: inline-block; width: .65em; height: .65em; margin-right: .9em; border-radius: 50%; background: currentColor; box-shadow: 0 0 1em currentColor; }
+.mm-row { display: flex; justify-content: space-between; align-items: center; }
+.mm-found, .mm-afk {
+  width: min(58vh, 86vw);
+  padding: 3.8vh;
+  background: radial-gradient(ellipse at 96% 0%, #22695561, transparent 62%), linear-gradient(118deg, #16262b, #080f15);
+  border: 1px solid #ffffff26;
+  border-top: 3px solid var(--mint);
+  box-shadow: 0 3vh 8vh #0009;
+  border-radius: .6vh;
+}
+#match .mm-ring {
+  display: grid; place-items: center; position: relative; isolation: isolate;
+  width: 7.5vh; aspect-ratio: 1; border-radius: 50%; font-size: 3.6vh;
+  background: conic-gradient(var(--mint) var(--arc), #ffffff22 0);
+}
+.mm-ring::before { content: ''; position: absolute; inset: .38vh; background: #101f25; border-radius: 50%; z-index: -1; }
+.mm-score { margin-top: 2vh; color: #b7cbd0; letter-spacing: .1em; }
+#match .mm-score strong { font-size: 3vh; color: white; }
+.mm-bar { display: flex; gap: .34vh; margin: .9vh 0 3vh; transform: skewX(-14deg); }
+.mm-bar i { flex: 1; height: 1.2vh; background: #35474a; }
+.mm-bar .on { background: var(--mint); box-shadow: 0 0 1vh #51fa9855; }
+.mm-accept, .mm-ok { display: flex; align-items: center; justify-content: center; gap: 1.5vh; width: 100%; height: 6.5vh; color: #082119; background: linear-gradient(105deg, #b2ff70, #55fca0); border: 0; transform: skewX(-9deg); }
+#match .mm-accept span, #match .mm-ok span { font-size: 2.8vh; transform: skewX(9deg); }
+.mm-accept kbd { border: 1px solid; padding: .35em .65em; border-radius: .3em; transform: skewX(9deg); font: inherit; }
+.mm-ok { background: #79ffaa16; color: var(--mint); border: 1px solid #81ffac66; cursor: default; }
+.mm-hint { margin-top: 1.8vh; text-align: center; color: #b6c8cf; font-weight: 500; }
+.mm-afk { --mint: #ff6a79; }
+.mm-afk { text-align: center; }
+.mm-vote { width: min(90vw, 152vh); height: 100vh; display: flex; flex-direction: column; padding: 4.5vh 0 3vh; gap: 2vh; }
+.mm-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: repeat(3,minmax(0,1fr)); gap: 1.35vh; }
+.mm-map, .mm-empty { position: relative; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0; border-radius: .6vh; border: 1px solid #ffffff30; background: #101d24; text-align: left; }
+.mm-empty { align-items: center; justify-content: center; background: #111f27a6; color: #b9dbe32e; border: 1px dashed #aecdd32e; font-size: 2.5vh; }
+.mm-photo { flex: 1; min-height: 0; overflow: hidden; background: #101010; }
+.mm-photo img, .mm-photo canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+#match .mm-map .mm-index, #match .mm-map .mm-mine { position: absolute; top: 1vh; left: 1vh; font: inherit; font-size: .86em; padding: .38em .7em; background: #06121cd9; border-radius: .3vh; }
+#match .mm-map .mm-mine { left: auto; right: 1vh; display: none; background: var(--mint); color: #091b11; }
+#match .mm-map[aria-pressed=true] .mm-mine { display: block; }
+.mm-map:hover, .mm-map[aria-pressed=true] { border-color: var(--mint); box-shadow: 0 0 0 1px var(--mint), 0 0 3vh #47f69426; }
+.mm-map[aria-pressed=true] .mm-meta { background: #15372f; }
+.mm-meta { padding: .9vh 1.6vh; gap: .6em; }
+.mm-meta div { min-width: 0; }
+#match .mm-meta strong, #match .mm-meta span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#match .mm-meta strong { font-size: 2.5vh; }
+#match .mm-meta span { font: 500 .9em var(--gf-font-label); color: #acc3ca; letter-spacing: .08em; margin-top: .25vh; }
+.mm-meta b { color: var(--mint); white-space: nowrap; }
+.mm-foot { color: #c1d5d9; font-weight: 500; }

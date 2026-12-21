@@ -408,6 +408,7 @@ local function newServer()
         chunk()
     end
 
+    env.Config.Matchmaking.readySeconds = 0
     -- Fait avancer chaque coroutine d'un pas (jusqu'au premier Wait).
     local function tick()
         for i = 1, #threads do
@@ -556,9 +557,9 @@ local function newServer()
         end,
         min = function(value) env.Config.Matchmaking.attackMin = value end,
         max = function(value) env.Config.Matchmaking.attackMax = value end,
-        forceLaunch = function(maxPlayers)
+        forceLaunch = function(maxPlayers, admin)
             local fn = assert(registeredExports.ForceLaunchQueue, 'export ForceLaunchQueue absent')
-            return fn(maxPlayers)
+            return fn(maxPlayers, admin)
         end,
     }
 end
@@ -587,21 +588,23 @@ end)
 check('b. un second play ne retire pas l escouade', function()
     local s = newServer()
     s.makePlayer(1)
+    local avant = #s.noticesOf(1)
     s.play(1, 'attack')
     s.play(1, 'attack')
     equal(true, s.queueOf(1).joined, 'joined après second play')
     equal(1, s.queueOf(1).size, 'taille après second play')
-    contains(s.lastNotice(1), 'déjà dans la file', 'notice de doublon')
+    equal(avant, #s.noticesOf(1), 'file silencieuse')
 end)
 
 check('c1. le chef annule sa recherche', function()
     local s = newServer()
     s.makePlayer(1)
+    local avant = #s.noticesOf(1)
     s.play(1, 'attack')
     s.cancel(1)
     equal(false, s.queueOf(1).joined, 'joined après annulation')
     equal(0, s.queueOf(1).size, 'file vide après annulation')
-    contains(s.lastNotice(1), 'retirée de la file', 'notice d annulation')
+    equal(avant, #s.noticesOf(1), 'file silencieuse')
 end)
 
 check('c2. un non-chef ne peut pas annuler', function()
@@ -658,13 +661,13 @@ check('e. seuil, départ, retour et relancement', function()
     s.callEvent('gf:modeJoined', 2, 'attack')
     equal(0, s.queueOf(3).size, 'file à 0 pour l observateur')
 
-    -- Retour au lobby : escouade et inscription persistent.
+    -- Retour au lobby : seule l’escouade persiste.
     s.callEvent('gf:modeJoined', 1, 'lobby')
     s.callEvent('gf:modeJoined', 2, 'lobby')
     equal(2, s.partyOf(1).size, 'escouade toujours de 2')
     equal(2, s.partyOf(2).size, 'escouade toujours de 2 pour le membre')
-    equal(true, s.queueOf(1).joined, 'inscription persistée')
-    equal(true, s.queueOf(2).joined, 'inscription persistée pour le membre')
+    equal(false, s.queueOf(1).joined, 'inscription terminée')
+    equal(false, s.queueOf(2).joined, 'inscription terminée pour le membre')
     equal(false, s.partyOf(1).launching, 'drapeau launching libéré pour le chef')
     equal(false, s.partyOf(2).launching, 'drapeau launching libéré pour le membre')
 
@@ -672,6 +675,10 @@ check('e. seuil, départ, retour et relancement', function()
     s.clearModes()
     local beforeModes = s.setModeCount()
     local beforeLaunch = s.launchingCount()
+    s.threshold()
+    equal(beforeModes, s.setModeCount(), 'aucun départ automatique')
+    equal(beforeLaunch, s.launchingCount(), 'aucune nouvelle recherche')
+    s.play(1, 'attack')
     s.threshold()
     assert(s.setModeCount() > beforeModes, 'de nouveaux SetMode attendus')
     assert(s.launchingCount() > beforeLaunch, 'un nouvel événement launching attendu')
@@ -923,7 +930,7 @@ check('m. ForceLaunchQueue sans cible ou limite invalide renvoie 0', function()
     equal(beforeModes, s.setModeCount(), 'aucun SetMode après un retour 0')
 end)
 
-check('n. l escouade reste inscrite après un lancement forcé et un retour lobby', function()
+check('n. l escouade revient hors file après un lancement forcé et un retour lobby', function()
     local s = newServer()
     s.makePlayer(1)
     s.makePlayer(2)
@@ -942,14 +949,16 @@ check('n. l escouade reste inscrite après un lancement forcé et un retour lobb
     s.callEvent('gf:modeJoined', 1, 'lobby')
     s.callEvent('gf:modeJoined', 2, 'lobby')
 
-    equal(true, s.queueOf(1).joined, 'inscription persistée pour le chef')
-    equal(true, s.queueOf(2).joined, 'inscription persistée pour le membre')
-    equal(2, s.queueOf(1).size, 'deux joueurs comptés au retour')
+    equal(false, s.queueOf(1).joined, 'inscription terminée pour le chef')
+    equal(false, s.queueOf(2).joined, 'inscription terminée pour le membre')
+    equal(0, s.queueOf(1).size, 'aucun joueur remis en file')
     equal(2, s.partyOf(1).size, 'escouade toujours de 2')
     equal(false, s.partyOf(1).launching, 'drapeau launching libéré')
     -- Un second lancement forcé est de nouveau possible.
     s.clearModes()
-    equal(2, s.forceLaunch(30), 'relancement forcé possible après retour')
+    equal(0, s.forceLaunch(30), 'file vide au retour')
+    s.play(1, 'attack')
+    equal(2, s.forceLaunch(30), 'relancement possible après inscription')
 end)
 
 -- ---------------------------------------------------------------------------
@@ -1224,6 +1233,84 @@ check('personnage sans nom : le pseudo FiveM est affiché partout', function()
     equal('NomSteam', s.env.GfLobbyEtat.displayNameOf(1), 'nom affiché : pseudo Steam ou Discord')
     s.env.GfLobbyEtat.Cfx[1] = { source = 'steam' }
     equal('Joueur1', s.env.GfLobbyEtat.displayNameOf(1), 'profil sans pseudo : pseudo FiveM')
+end)
+
+check('confirmation, retardataire, vote isolé et majorité', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    local winner
+    s.env.exports.gf_attack.PrepareMatch = function(_, groupes, carte)
+        winner = carte
+        return #groupes == 21
+    end
+    for i=1,21 do s.makePlayer(i) end
+    for i=1,20 do s.play(i,'attack') end
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='a'})
+    equal(nil, s.env.GfLobbyEtat.Votes[1], 'vote avant confirmation refusé')
+    s.play(21,'attack')
+    s.tick()
+    for i=1,20 do s.callNet('gf_lobby:acceptMatch',i,1) end
+    s.tick()
+    equal(0,s.launchingCount(),'attente du dernier')
+    s.callNet('gf_lobby:acceptMatch',21,1)
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='b'})
+    s.callNet('gf_lobby:voteMap',2,{token=1,id='b'})
+    s.callNet('gf_lobby:voteMap',3,{token=1,id='a'})
+    s.advance(9999)
+    s.tick()
+    equal(nil,winner,'dix secondes pleines')
+    s.advance(1)
+    s.tick()
+    equal('b',winner,'majorité')
+    equal(21,s.setModeCount(),'21 participants')
+end)
+
+check('AFK retiré sans perdre les joueurs prêts', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(2)
+    for i=1,2 do s.makePlayer(i) s.play(i,'attack') end
+    s.tick()
+    s.callNet('gf_lobby:acceptMatch',1,1)
+    s.callNet('gf_lobby:acceptMatch',2,0)
+    s.advance(10000)
+    s.tick()
+    equal(true,s.queueOf(1).joined,'priorité conservée')
+    equal(false,s.queueOf(2).joined,'ticket périmé ignoré')
+    equal(0,s.setModeCount(),'aucun lancement')
+end)
+
+check('startround solo depuis le lobby, confirmation et vote complets', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.makePlayer(1)
+    local resultat
+    s.env.exports.gf_attack.PrepareMatch = function(_, groupes, carte, force)
+        assert(force and groupes[1][1] == 1)
+        resultat = carte
+        return true
+    end
+    equal(1, s.forceLaunch(30, 1), 'admin non inscrit inclus')
+    s.callNet('gf_lobby:acceptMatch',1,1)
+    s.advance(9999)
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='a'})
+    equal(nil,s.env.GfLobbyEtat.Votes[1],'vote encore fermé')
+    s.advance(1)
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='b'})
+    s.advance(9999)
+    s.tick()
+    equal(0,s.setModeCount(),'attente du dépouillement')
+    s.advance(1)
+    s.tick()
+    equal('b',resultat,'choix de la carte solo')
+    equal(1,s.setModeCount(),'admin lancé')
+    s.callEvent('gf:modeJoined', 1, 'attack')
+    s.callEvent('gf:modeJoined', 1, 'lobby')
+    equal(false,s.queueOf(1).joined,'admin de retour hors file')
 end)
 
 print(('%d passed, %d failed'):format(passed, failed))

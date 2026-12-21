@@ -625,7 +625,7 @@ local function traiterMort(victim, mode, tueur, armeDegat, armeClient, constatee
         weapon = weapon,
     }
     for _, p in ipairs(playersInMode(mode)) do
-        TriggerClientEvent('gf_ui:killfeed', p, entry)
+        if mode ~= 'attack' or GetPlayerRoutingBucket(p) == GetPlayerRoutingBucket(victim) then TriggerClientEvent('gf_ui:killfeed', p, entry) end
     end
 end
 
@@ -717,7 +717,7 @@ end
 -- Motif propre à UNE victime (mode, protégé, équipe, règle du mode, distance), ou nil si
 -- elle est permise. Second retour : motif en mode journal, signalé sans refuser.
 local function raisonVictime(sender, victim, sMode, arme)
-    if sMode ~= Modes[victim] then return 'mode' end
+    if sMode ~= Modes[victim] or (sMode == 'attack' and GetPlayerRoutingBucket(sender) ~= GetPlayerRoutingBucket(victim)) then return 'mode' end
     if Proteges[victim] then return 'protege' end
     if Equipes[sender] and Equipes[sender] == Equipes[victim] and sender ~= victim then return 'equipe' end
     -- Règle propre au mode (ex. limites de zone) : allowDamage(sender, victim) -> false pour bloquer.

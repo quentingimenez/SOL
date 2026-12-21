@@ -40,9 +40,11 @@ Config.Character = {
 }
 
 -- File par escouade pour les modes 20-30 : le chef inscrit l'escouade, le
--- compteur SIZE/MIN est visible par tous et la file persiste après un match ;
+-- compteur est visible par tous et chaque match demande une nouvelle inscription ;
 -- une escouade part entière, jamais coupée pour le seuil ou le plafond.
 Config.Matchmaking = {
+  readySeconds = 10, -- zéro désactive la confirmation et conserve le lancement direct
+  voteSeconds = 10,
   attackMin = 20, -- seuil de lancement (montée jusqu'à 2 équipes de 15)
   attackMax = 30, -- plafond d'inscription, configuration documentaire
 }

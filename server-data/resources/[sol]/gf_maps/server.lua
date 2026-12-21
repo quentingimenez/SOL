@@ -126,6 +126,10 @@ local function openEditor(src)
 end
 RegisterCommand('editor', openEditor, false)
 RegisterCommand('maps', openEditor, false)
+RegisterCommand('cartezones', function(src)
+    if src == 0 or not core:Peut(src, 'maps.editer') then return end
+    TriggerClientEvent('gf_maps:atlas', src, Maps)
+end, false)
 
 RegisterNetEvent('gf_maps:save', function(kind, data)
     local src = source
