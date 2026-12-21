@@ -78,10 +78,16 @@ local roule, interruptions = true, 0
 env.GetIsTaskActive = function(_, task) assert(task == 3) return roule end
 env.ClearPedTasksImmediately = function() error('arrêt brutal du joueur') end
 env.ClearPedTasks = function()
-    assert(not sent, 'interrompre avant le réseau')
+    assert(roule, 'ne pas toucher aux actions suivantes')
     interruptions = interruptions + 1
 end
-local gestes, controles = 0, 0
+local gestes, controles, vitesse = 0, 0, 0
+env.PlayerPedId = function() return 7 end
+env.IsControlPressed, env.IsPedShooting, env.IsPlayerFreeAiming = no, no, no
+env.IsEntityPlayingAnim = function(_, banque, clip)
+    return banque == 'move_strafe@roll_fps' and clip == 'combatroll_fwd_p2_90'
+end
+env.SetEntityAnimSpeed = function(_, _, _, valeur) vitesse = valeur end
 env.DisableControlAction = function(_, id) assert(id == 19) controles = controles + 1 end
 env.RequestAnimDict, env.RequestModel = noop, noop
 env.RemoveAnimDict, env.SetModelAsNoLongerNeeded = noop, noop
@@ -98,21 +104,32 @@ handlers['+gf_teamradio']()
 assert(sent == nil and interruptions == 0)
 state('A', { 1, 2 }, {})
 handlers['+gf_teamradio']()
-assert(sent and target == 0 and interruptions == 1, 'roulade coupée dès Alt')
-state('A', { 1, 2 }, { { id = 1 }, { id = 2 } })
 step(2)
+assert(sent and target == 0 and vitesse == 8 and interruptions == 0)
+state('A', { 1, 2 }, { { id = 1 }, { id = 2 } })
 step(3)
-assert(gestes == 0 and controles > 0, 'pas de geste pendant la transition')
+assert(gestes == 0 and controles > 0 and #tasks == 3, 'mains libres pendant et après la roulade')
 roule = false
-step(3)
-assert(gestes == 1)
+step(2)
 assert(target > 0 and recipients[2] and not recipients[1] and overrides[2] == 0.85)
 assert(#hud.speakers == 2 and hud.self == 1)
 handlers['-gf_teamradio']()
 assert(target == 0 and not sent and not next(recipients))
-roule = false
 handlers['+gf_teamradio']()
-assert(interruptions == 1, 'ne pas interrompre une autre action')
+state('A', { 1, 2 }, { { id = 1 } })
+step(5)
+assert(gestes == 1 and interruptions == 0, 'radio normale hors roulade')
+env.IsPedShooting = function() return true end
+step(4)
+handlers['-gf_teamradio']()
+roule = true
+env.IsEntityPlayingAnim = no
+handlers['+gf_teamradio']()
+handlers['-gf_teamradio']()
+step(6)
+time = time + 131
+step(6)
+assert(interruptions == 1, 'sortie de secours après un appui bref')
 handlers['gf_attack:clear']()
 assert(overrides[2] == -1 and #hud.speakers == 0)
 print('Radio : équipes, instance, profils, expiration et cibles Mumble vérifiés')
