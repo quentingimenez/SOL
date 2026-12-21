@@ -410,11 +410,9 @@ executer = function(effets)
                 })
             end
             TriggerEvent('gf:phase', { mode = 'attack', phase = e.phase, manche = etat.manche })
-            -- L'état a déjà été muté par les règles : on diffuse la zone complète.
             sendZoneAll()
         elseif e.type == 'equipe' then
-            -- L'équipe est tenue par gf_core : on passe par l'export, qui pose
-            -- la table serveur avant d'écrire le state bag.
+            -- La radio lit l'équipe de gf_core après sa mise à jour côté serveur.
             core:SetTeam(e.src, e.equipe)
             TriggerEvent('gf_attack:radioTeam', e.src, e.equipe)
         elseif e.type == 'vivant' then
