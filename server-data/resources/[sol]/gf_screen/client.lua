@@ -5,10 +5,13 @@
 --  Aucune native de focus : la page reste invisible et ne prend jamais le focus.
 -- =============================================================================
 
-local captureEnCours = false
-local vueEnCours = false
-
-local PREFIXES = { 'data:image/webp;base64,', 'data:image/jpeg;base64,' }
+local flux = GFScreenFlux
+local capture, vue
+-- Une fermeture ne peut pas annuler un événement déjà confié à FiveM.
+-- Le délai entre départs et le coût des lots sans accusé sont partagés
+-- par toutes les captures, y compris celles qui viennent de s'arrêter.
+local prochainEnvoi, enVol = 0, 0
+local arretees = {}
 
 -- FiveM transmet le callback NUI comme référence de fonction : une table avec
 -- un métaméthode __call, pas une fonction Lua. Tester seulement type(cb)
@@ -31,32 +34,6 @@ local function nombreFini(valeur)
     if type(valeur) ~= 'number' then return false end
     if valeur ~= valeur then return false end
     return valeur ~= math.huge and valeur ~= -math.huge
-end
-
---- Longueur maximale d'une frame, telle que déclarée dans la configuration.
---- Sans valeur exploitable, aucun relais n'est autorisé.
-local function limiteFrame()
-    if type(Config) ~= 'table' then return nil end
-    local max = Config.MaxFrameChars
-    if not nombreFini(max) or max <= 0 then return nil end
-    return max
-end
-
---- Image webp ou jpeg embarquée : préfixe exact au début de la chaîne, puis
---- longueur bornée. Aucun assouplissement (ni recherche ailleurs, ni trim).
-local function imageValide(image)
-    if type(image) ~= 'string' then return false end
-    local prefixeTrouve = false
-    for _, prefixe in ipairs(PREFIXES) do
-        if image:sub(1, #prefixe) == prefixe then
-            prefixeTrouve = true
-            break
-        end
-    end
-    if not prefixeTrouve then return false end
-    local max = limiteFrame()
-    if max == nil then return false end
-    return #image <= max
 end
 
 --- Bornes génériques pour les champs numériques du HUD.
@@ -136,85 +113,200 @@ local function construireMeta(ped, w, h)
     }
 end
 
--- ------------------------------------------------------------------ NUI → client
+-- Un seul lot local en attente. L'ordre d'arrêt rend aussi son callback
+-- immédiatement, même si la minuterie de départ n'est pas encore échue.
+local function terminerAttente(c, ok)
+    local lot = c.attente
+    c.attente = nil
+    if not lot then return end
+    local resultat = { ok = ok }
+    if ok and c.applique ~= c.init.bitrate then
+        c.applique = c.init.bitrate
+        resultat.bitrate = c.applique
+    end
+    repondre(lot.cb, resultat)
+end
+
+local function expedier(c, lot)
+    if capture ~= c or c.attente ~= lot then return end
+    local now = GetGameTimer()
+    if now >= lot.echeance then return terminerAttente(c, false) end
+    if now < prochainEnvoi then
+        SetTimeout(math.min(prochainEnvoi, lot.echeance) - now, function() expedier(c, lot) end)
+        return
+    end
+    if enVol + lot.cout > Config.MaxInFlight then
+        -- Un accusé réveille l'envoi avant la limite. Jamais de boucle par image.
+        if not lot.attendAck then
+            lot.attendAck = true
+            SetTimeout(lot.echeance - now, function() expedier(c, lot) end)
+        end
+        return
+    end
+
+    prochainEnvoi = now + flux.dureeMs(lot.cout, c.bps)
+    c.seq = c.seq + 1
+    c.couts[c.seq] = { cout = lot.cout, finPrevue = prochainEnvoi }
+    enVol = enVol + lot.cout
+    TriggerLatentServerEvent('gf_screen:frame', c.bps, {
+        session = c.init.session, revision = c.init.revision, seq = c.seq,
+        frames = lot.frames, meta = lot.meta,
+    })
+    terminerAttente(c, true)
+end
+
+local function correspond(c, d)
+    return c and type(d) == 'table' and d.session == c.init.session and d.revision == c.init.revision
+end
+
+-- Ultra conserve la résolution et la cadence. Un retard supérieur à
+-- 200 ms en plus de la durée du lot ralentit l'encodeur par paliers.
+-- Remonter prudemment après dix secondes sans nouveau retard.
+local function ajusterDebit(c, finPrevue)
+    local now = GetGameTimer()
+    if now - finPrevue > 200 then
+        c.prochaineHausse = now + 10000
+        if now >= c.prochaineBaisse then
+            local plancher = math.min(c.plafond, Config.Presets.haute.bitrate)
+            c.init.bitrate = math.max(plancher, c.init.bitrate - 200000)
+            c.prochaineBaisse = now + 2000
+        end
+    elseif now >= c.prochaineHausse then
+        c.init.bitrate = math.min(c.plafond, c.init.bitrate + 200000)
+        c.prochaineHausse = now + 10000
+    end
+end
+
+local function reveiller()
+    local c = capture
+    if c and c.attente and c.attente.attendAck then expedier(c, c.attente) end
+end
+
+local function arreterCapture()
+    local c = capture
+    if not c then return end
+    capture = nil
+    terminerAttente(c, false)
+    if not next(c.couts) then return end
+
+    -- Un accusé déjà en chemin peut encore rendre du crédit. Le serveur
+    -- ignore les lots reçus après fermeture. Pour ceux-là, conserver le
+    -- coût jusqu'à deux secondes après la fin prévue du dernier envoi.
+    arretees[c] = true
+    local reste = math.max(0, prochainEnvoi - GetGameTimer())
+    SetTimeout(reste + Config.DrainMs, function()
+        if not arretees[c] then return end
+        arretees[c] = nil
+        for _, credit in pairs(c.couts) do enVol = enVol - credit.cout end
+        reveiller()
+    end)
+end
+
+local function retrouver(d)
+    if correspond(capture, d) then return capture end
+    for c in pairs(arretees) do
+        if correspond(c, d) then return c end
+    end
+end
+
+RegisterNetEvent('gf_screen:ack', function(d)
+    local c = retrouver(d)
+    if not c or not flux.sequence(d.seq) then return end
+    local credit = c.couts[d.seq]
+    if not credit then return end
+    c.couts[d.seq] = nil
+    enVol = enVol - credit.cout
+    if c == capture then ajusterDebit(c, credit.finPrevue)
+    elseif not next(c.couts) then arretees[c] = nil end
+    reveiller()
+end)
 
 RegisterNUICallback('ready', function(_, cb)
+    if capture then SendNUIMessage(capture.init) end
+    if vue then SendNUIMessage(vue.init) end
     repondre(cb, { ok = true })
 end)
 
--- Seule porte de sortie des images produites par la page. Hors capture, rien
--- ne doit monter au serveur : une frame en vol après un arrêt est écartée.
 RegisterNUICallback('frame', function(data, cb)
-    if not captureEnCours then
-        repondre(cb, { ok = false })
-        return
-    end
-    if type(data) ~= 'table' or not imageValide(data.data) then
-        repondre(cb, { ok = false })
-        return
-    end
-
-    local ped = PlayerPedId()
-    local meta = construireMeta(ped, data.w, data.h)
-    TriggerLatentServerEvent('gf_screen:frame', Config.UploadBps, { image = data.data, meta = meta })
-    repondre(cb, { ok = true })
+    local c = capture
+    if not correspond(c, data) or c.attente
+        or not flux.entier(data.w, 320, c.init.width) or data.w % 320 ~= 0
+        or not flux.entier(data.h, 1, 4096) then return repondre(cb, { ok = false }) end
+    local frames, octets = flux.valider(data.frames, flux.decoder)
+    if not frames then return repondre(cb, { ok = false }) end
+    c.attente = {
+        frames = frames, meta = construireMeta(PlayerPedId(), data.w, data.h),
+        cout = flux.fragments(octets), cb = cb, echeance = GetGameTimer() + Config.MaxWaitMs,
+    }
+    expedier(c, c.attente)
 end)
 
--- ------------------------------------------------------------ serveur → client
-
--- Réglages strictement validés : la page ne reçoit que des valeurs sûres.
 RegisterNetEvent('gf_screen:captureStart', function(d)
-    if type(d) ~= 'table' then return end
-    if not nombreFini(d.fps) or d.fps < 1 or d.fps > 30 or d.fps % 1 ~= 0 then return end
-    if not nombreFini(d.width) or d.width % 1 ~= 0 or d.width < 320 or d.width > 1920 then return end
-    if not nombreFini(d.quality) or d.quality < 0 or d.quality > 1 then return end
-
-    local format = type(d.format) == 'string' and d.format or 'webp'
-    captureEnCours = true
-    SendNUIMessage({
-        type = 'captureStart',
-        fps = d.fps,
-        width = d.width,
-        quality = d.quality,
-        format = format,
-    })
+    if type(d) ~= 'table' or not flux.identifiant(d.session) or not flux.identifiant(d.revision)
+        or not flux.entier(d.bps, 1, Config.UploadBps) then return end
+    local preset = Config.Presets[d.preset]
+    if not preset then return end
+    if capture and capture.init.session == d.session and capture.init.revision >= d.revision then return end
+    arreterCapture()
+    -- Garder trois bits sur huit pour les pointes et les en-têtes.
+    local plafond = math.min(preset.bitrate, d.bps * 5)
+    capture = {
+        applique = plafond, plafond = plafond, prochaineBaisse = 0, prochaineHausse = GetGameTimer() + 10000,
+        bps = d.bps, seq = 0, couts = {},
+        init = {
+            type = 'captureStart', session = d.session, revision = d.revision,
+            width = preset.width, fps = preset.fps, batch = Config.Batch, maxChars = Config.MaxFrameChars,
+            maxWaitMs = Config.MaxWaitMs,
+            bitrate = plafond,
+        },
+    }
+    SendNUIMessage(capture.init)
 end)
 
-RegisterNetEvent('gf_screen:captureStop', function()
-    captureEnCours = false
+RegisterNetEvent('gf_screen:captureStop', function(session)
+    if not capture or capture.init.session ~= session then return end
+    arreterCapture()
     SendNUIMessage({ type = 'captureStop' })
 end)
 
 RegisterNetEvent('gf_screen:viewStart', function(d)
-    if type(d) ~= 'table' then return end
+    if type(d) ~= 'table' or not flux.identifiant(d.session) or not Config.Presets[d.preset] then return end
     if type(d.name) ~= 'string' or #d.name > 64 then return end
-    if type(d.preset) ~= 'string' then return end
-
-    vueEnCours = true
-    SendNUIMessage({ type = 'viewStart', name = d.name, preset = d.preset })
+    vue = {
+        revision = 0,
+        init = { type = 'viewStart', name = d.name, preset = d.preset, session = d.session },
+    }
+    SendNUIMessage(vue.init)
 end)
 
-RegisterNetEvent('gf_screen:viewStop', function()
-    vueEnCours = false
+RegisterNetEvent('gf_screen:viewStop', function(session)
+    if not vue or vue.init.session ~= session then return end
+    vue = nil
     SendNUIMessage({ type = 'viewStop' })
 end)
 
 RegisterNetEvent('gf_screen:frame', function(d)
-    if type(d) ~= 'table' or not imageValide(d.image) then return end
-    SendNUIMessage({ type = 'frame', data = d.image, meta = d.meta, preset = d.preset })
+    if not vue or type(d) ~= 'table' or d.session ~= vue.init.session
+        or not flux.identifiant(d.revision) or d.revision < vue.revision
+        or not flux.sequence(d.seq) or not Config.Presets[d.preset] then return end
+    local frames = flux.valider(d.frames)
+    if not frames then return end
+    for _, f in ipairs(frames) do f.data = flux.encoder(f.data) end
+    vue.revision = d.revision
+    SendNUIMessage({
+        type = 'frame', session = d.session, revision = d.revision, seq = d.seq,
+        frames = frames, meta = d.meta, preset = d.preset,
+    })
 end)
-
--- -------------------------------------------------------------- Fin de ressource
 
 AddEventHandler('onResourceStop', function(resourceName)
     if resourceName ~= GetCurrentResourceName() then return end
-    -- Arrêt purement local : aucun événement serveur, aucune native de focus.
-    if captureEnCours then
-        captureEnCours = false
+    if capture then
+        arreterCapture()
         SendNUIMessage({ type = 'captureStop' })
     end
-    if vueEnCours then
-        vueEnCours = false
+    if vue then
+        vue = nil
         SendNUIMessage({ type = 'viewStop' })
     end
 end)

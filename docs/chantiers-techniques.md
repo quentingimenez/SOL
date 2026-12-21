@@ -61,7 +61,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C33 | Armes trop lourdes en mémoire | haute | 🟡 | — | P1, V8 |
 | C34 | Modèles d'armes en double | moyenne | 🟡 | — | P1, V6 |
 | C35 | Contrôle de position et plafond de pause côté serveur (SEC-07, SEC-10) | haute | 🟡 | C3 | S1, S9, P5 |
-| C36 | Débit latent de gf_screen, limite partagée avec la killcam | moyenne | ⬜ | — | S8 |
+| C36 | Débit latent de gf_screen, limite partagée avec la killcam | moyenne | 🟡 | — | S8 |
 | C37 | Paramètres du jeu du menu Échap (`gameSettings`) encore « BIENTÔT » | basse | ⬜ | — | — |
 | C38 | Killcam : la vidéo ignore les préférences d'affichage du tueur | basse | ⬜ | — | — |
 | C39 | Table des codes de touches `b_<n>` non documentée par Cfx.re | basse | ⬜ | — | — |
@@ -892,24 +892,21 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
 
 ## C36 — Débit latent de gf_screen
 
-- **Constat** : `gf_screen/config.lua` règle `Config.UploadBps` à 1 000 000 o/s, et
-  `gf_screen/client.lua` l'envoie au serveur par `TriggerLatentServerEvent`. Cela
-  fait 500 fragments de 2047 octets par seconde réels ([`pieges-fivem.md`](pieges-fivem.md)
-  § 12). La limite par défaut de FXServer est de 150 fragments par seconde, rafale
-  175 : une image de plus de 350 à 500 Ko, selon la vitesse d'envoi, éjecterait le
-  joueur qui la capture. Avec le réglage de `server-data/server.cfg` (600, rafale
-  800, [ADR 0012](adr/0012-killcam-video-pov.md)), gf_screen passe seul. Mais la
-  limite est partagée par tous les envois latents du joueur : pendant un clip de
-  killcam (333 fragments par seconde), la somme dépasse 600 et l'éjection revient.
-- **Reste à faire** : (1) choisir le débit de gf_screen, ou un canal à part : au
-  plus 267 fragments par seconde, soit environ 547 000 o/s, pour rester sous 600
-  pendant un clip de killcam ; (2) mesurer en jeu un envoi de gf_screen qui
-  chevauche une killcam, avec le journal client et le journal serveur ; (3) relier
-  par un test la valeur de `gf_screen` à la limite de `server.cfg` et au débit de la
-  killcam.
-- **Preuve** : `tests/lua/screen_server_test.lua` vérifie `Config.UploadBps` à
-  1 000 000 o/s (`check(Config.UploadBps == UPLOAD_BPS ...)`) ; aucun test ne relie
-  cette valeur à `server.cfg`. Aucun essai en jeu.
+À 1 000 000 octets/s, le direct pouvait consommer 500 fragments/s. Avec
+les 333,3 de la killcam, la demande dépassait les 600 de `server.cfg` et
+exposait la cible à une déconnexion `latent event packet overflow`.
+
+Le [direct VP8](adr/0024-ecran-admin-direct.md) espace désormais les lots,
+limite les envois sans accusé et réserve au plus 200 fragments/s. La somme
+nominale atteint 533,3 fragments/s avant retransmissions.
+`tests/lua/screen_flux_test.lua` utilise le calcul de la killcam et la
+configuration du serveur. Le test Windows à un client a permis de fermer
+et rouvrir le direct pendant le transfert de 21 morceaux d'un clip factice
+de 2,7 Mo sans déconnexion.
+
+**À confirmer** avec le [scénario à deux joueurs](tests.md#direct-admin-à-deux-joueurs)
+en conditions réseau réelles, avec une élimination, le clip du tireur et
+la fermeture du direct pendant le transfert.
 
 ## C37 — Paramètres du jeu du menu Échap encore « BIENTÔT »
 

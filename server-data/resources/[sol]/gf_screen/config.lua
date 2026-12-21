@@ -6,29 +6,32 @@
 
 Config = {}
 
--- Préréglages de capture : width = largeur en pixels (la hauteur est déduite
--- côté client), fps = images par seconde, quality = qualité de compression (0..1).
--- Attention : ultra coûte environ 1 Mo/s d'envoi au joueur regardé. Au-delà de
--- 15 i/s en 1280 px, l'encodage dans la page dépasse le temps d'une image et le
--- jeu du joueur ralentit.
+-- Largeur en pixels (hauteur proportionnelle), images/s et débit VP8 en bits/s.
+-- Ultra reprend le budget vidéo de la killcam 720p. Haute garde la même cadence
+-- et réserve 30 % de marge. Ultra descend vers Haute si le transfert ralentit.
 Config.Presets = {
-    basse   = { width = 640,  fps = 3, quality = 0.5 },
-    moyenne = { width = 960,  fps = 5, quality = 0.6 },
-    haute   = { width = 1280, fps = 8, quality = 0.7 },
-    ultra   = { width = 1280, fps = 15, quality = 0.6 },
+    basse   = { width = 640,  fps = 15, bitrate = 500000 },
+    moyenne = { width = 960,  fps = 24, bitrate = 1000000 },
+    haute   = { width = 1280, fps = 30, bitrate = 1400000 },
+    ultra   = { width = 1280, fps = 30, bitrate = 2000000 },
 }
-
--- Préréglage utilisé quand la commande screen ne précise pas de qualité.
 Config.DefaultPreset = 'haute'
 
--- Longueur maximale d'une image encodée en base64 acceptée par le serveur
--- (préfixe compris). Au-delà, l'image est rejetée avant tout relais.
-Config.MaxFrameChars = 600000
-
--- Budgets réseau, en octets par seconde : montée (cible → serveur) et
--- relais latent (serveur → administrateur).
-Config.UploadBps = 1000000
+-- ADR 0024. Un tiers du quota de fragments, plafonné à 200 fragments/s.
+-- La killcam se réserve déjà 60 % de la limite commune (gf_killcam/debit.lua).
+Config.FragmentBytes = 2047
+Config.UploadBps = 200 * Config.FragmentBytes
 Config.ForwardBps = 1500000
+
+-- À 30 i/s, trois images forment 100 ms de direct. La fenêtre en vol peut
+-- contenir 320 ms au débit maximal, y compris les clés plus volumineuses.
+Config.Batch = 3
+Config.MaxInFlight = 64
+Config.EnvelopeBytes = 512 -- nom de l'événement, MessagePack, métadonnées et horodatages
+Config.MaxFrameBytes = Config.MaxInFlight * Config.FragmentBytes - Config.EnvelopeBytes
+Config.MaxFrameChars = (Config.MaxFrameBytes // 3) * 4 -- uniquement pour la page NUI
+Config.MaxWaitMs = 320 -- au-delà, abandon du lot local et reprise sur une clé
+Config.DrainMs = 2000 -- délai de garde des lots sans accusé après fermeture
 
 -- Durée maximale d'un visionnage, en secondes (10 minutes).
 Config.MaxSeconds = 600

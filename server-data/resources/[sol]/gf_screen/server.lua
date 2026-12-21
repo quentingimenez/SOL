@@ -6,11 +6,8 @@
 -- =============================================================================
 
 local core = exports.gf_core
-local PREFIXES = {
-    'data:image/webp;base64,',
-    'data:image/jpeg;base64,',
-}
-local FENETRE_MS = 1000
+local flux = GFScreenFlux
+local numeroVue = GetGameTimer() % 2147483647
 
 -- Clés exactes de la table meta acceptée (ni plus, ni moins).
 local META_KEYS = {
@@ -19,9 +16,8 @@ local META_KEYS = {
 }
 local META_COUNT = 10
 
-local Watching = {} -- [admin] = { target = id, startedAt = GetGameTimer(), preset = nom }
+local Watching = {} -- [admin] = vue, durée et budget du relais
 local Viewer = {}   -- [cible] = admin
-local Debit = {}    -- [cible] = { fenetre = GetGameTimer(), images = n }
 
 local function reply(src, msg)
     if src == 0 then
@@ -41,7 +37,7 @@ end
 -- Cible connectée : GetPlayerName est vérifié avant toute action.
 local function cibleValide(args)
     local cible = tonumber(args[1])
-    if not cible then return nil, nil end
+    if not flux.identifiant(cible) then return nil, nil end
     local nom = GetPlayerName(cible)
     if not nom then return nil, nil end
     return cible, nom
@@ -88,40 +84,43 @@ local function metaValide(meta)
     }
 end
 
-local function imageValide(image)
-    if type(image) ~= 'string' or #image > Config.MaxFrameChars then return false end
-    for _, prefixe in ipairs(PREFIXES) do
-        if image:sub(1, #prefixe) == prefixe then return true end
-    end
-    return false
-end
-
 -- Arrêt complet d'une vue. silencieux = vrai lors d'un changement de cible ou
 -- d'un départ d'administrateur : aucun reply, mais les events partent quand même.
 local function stop(admin, message, silencieux)
     local etat = Watching[admin]
     if not etat then return end
     local cible = etat.target
-    TriggerClientEvent('gf_screen:captureStop', cible)
-    TriggerClientEvent('gf_screen:viewStop', admin)
+    TriggerClientEvent('gf_screen:captureStop', cible, etat.session)
+    TriggerClientEvent('gf_screen:viewStop', admin, etat.session)
     Watching[admin] = nil
     if Viewer[cible] == admin then Viewer[cible] = nil end
-    Debit[cible] = nil
+
     if not silencieux and GetPlayerName(admin) ~= nil then
         reply(admin, message or 'Écran arrêté.')
     end
 end
 
-local function demarrerVue(src, cible, nom, preset)
-    local P = Config.Presets[preset]
-    Watching[src] = { target = cible, startedAt = GetGameTimer(), preset = preset }
-    Viewer[cible] = src
-    Debit[cible] = { fenetre = GetGameTimer(), images = 0 }
-
-    TriggerClientEvent('gf_screen:captureStart', cible, {
-        fps = P.fps, width = P.width, quality = P.quality, format = 'webp',
+-- Une révision identifie l'encodeur actif. La session et son échéance ne
+-- changent pas lorsque l'administrateur règle la qualité de la même vue.
+local function configurer(etat, preset)
+    etat.preset = preset
+    etat.revision = etat.revision + 1
+    local bps = flux.debit(tonumber(GetConvar('rateLimiter_latentEventFlood_rate', '150')))
+    etat.reserve = flux.reserve(GetGameTimer(), Config.Presets[preset].fps, bps)
+    TriggerClientEvent('gf_screen:captureStart', etat.target, {
+        session = etat.session, revision = etat.revision, preset = preset, bps = bps,
     })
-    TriggerClientEvent('gf_screen:viewStart', src, { target = cible, name = nom, preset = preset })
+end
+
+local function demarrerVue(src, cible, nom, preset)
+    numeroVue = numeroVue % 2147483647 + 1
+    local etat = { target = cible, startedAt = GetGameTimer(), session = numeroVue, revision = 0 }
+    Watching[src] = etat
+    Viewer[cible] = src
+    configurer(etat, preset)
+    TriggerClientEvent('gf_screen:viewStart', src, {
+        target = cible, name = nom, preset = preset, session = etat.session,
+    })
     reply(src, ('Écran de %s (%s). Tape screen pour arrêter.'):format(nom, preset))
     if GetResourceState('gf_admin') == 'started' then
         pcall(function() exports.gf_admin:LogAction(src, 'screen', cible, 'qualite=' .. preset) end)
@@ -182,12 +181,7 @@ RegisterCommand('screen', function(src, args)
         if etat.target == cible then
             if args[2] ~= nil then
                 -- Même cible, nouvelle qualité : on ne fait que réorienter la capture.
-                local P = Config.Presets[preset]
-                etat.preset = preset
-                Debit[cible] = { fenetre = GetGameTimer(), images = 0 }
-                TriggerClientEvent('gf_screen:captureStart', cible, {
-                    fps = P.fps, width = P.width, quality = P.quality, format = 'webp',
-                })
+                configurer(etat, preset)
             else
                 stop(src) -- même cible sans qualité : arrêt simple
             end
@@ -199,36 +193,28 @@ RegisterCommand('screen', function(src, args)
     demarrerVue(src, cible, nom, preset)
 end, false)
 
--- Une image reçue du joueur regardé, relayée à son admin avec sa méta.
+-- Les lots sont latents dans les deux sens. Un accusé léger permet à la
+-- cible de borner les fragments encore en vol, même avec une liaison lente.
 RegisterNetEvent('gf_screen:frame', function(payload)
     local src = source
-
-    -- Seul le joueur effectivement regardé peut émettre ; tout le reste est
-    -- ignoré silencieusement (pas de notify, pas d'event, rien de stocké).
     local admin = Viewer[src]
-    if not admin then return end
-    if type(payload) ~= 'table' then return end
-    if not imageValide(payload.image) then return end
-
-    -- Fenêtre fixe de 1 000 ms, au plus (préréglage courant + 1) images. Les
-    -- images invalides sont écartées avant ce comptage : aucun quota consommé.
-    local maintenant = GetGameTimer()
-    local etat = Debit[src]
-    if not etat or maintenant - etat.fenetre >= FENETRE_MS then
-        etat = { fenetre = maintenant, images = 0 }
-        Debit[src] = etat
-    end
-    local watch = Watching[admin]
-    if not watch then return end
-    local P = Config.Presets[watch.preset]
-    if not P then return end
-    if etat.images >= P.fps + 1 then return end
-    etat.images = etat.images + 1
-
+    local vue = Watching[admin]
+    if not vue or vue.target ~= src or type(payload) ~= 'table' then return end
+    if payload.session ~= vue.session or payload.revision ~= vue.revision
+        or not flux.sequence(payload.seq) then return end
+    local now = GetGameTimer()
+    if now - vue.startedAt >= Config.MaxSeconds * 1000 then return end
+    local frames, octets = flux.valider(payload.frames)
+    if not frames then return end
+    local relayer, accuser = flux.accepter(vue.reserve, now, #frames, flux.fragments(octets))
+    if not accuser then return end
+    TriggerClientEvent('gf_screen:ack', src, {
+        session = vue.session, revision = vue.revision, seq = payload.seq,
+    })
+    if not relayer then return end
     TriggerLatentClientEvent('gf_screen:frame', admin, Config.ForwardBps, {
-        image = payload.image,
-        meta = metaValide(payload.meta),
-        preset = watch.preset,
+        session = vue.session, revision = vue.revision, seq = payload.seq,
+        frames = frames, meta = metaValide(payload.meta), preset = vue.preset,
     })
 end)
 
@@ -242,6 +228,10 @@ CreateThread(function()
                 stop(admin, 'Le joueur a quitté le serveur : écran arrêté.')
             elseif GetGameTimer() - etat.startedAt >= Config.MaxSeconds * 1000 then
                 stop(admin, 'Durée maximale atteinte : écran arrêté.')
+            -- La lecture du rôle dans Peut peut attendre la base.
+            -- Au retour, vérifier que l'admin regarde encore la même vue.
+            elseif not estAdmin(admin, etat.target) and Watching[admin] == etat then
+                stop(admin, 'Autorisation retirée : écran arrêté.')
             end
         end
         Wait(1000)
@@ -256,23 +246,21 @@ AddEventHandler('playerDropped', function()
     -- inutile vers un joueur déjà déconnecté.
     if Watching[src] then
         local cible = Watching[src].target
-        TriggerClientEvent('gf_screen:captureStop', cible)
+        TriggerClientEvent('gf_screen:captureStop', cible, Watching[src].session)
         Watching[src] = nil
         if Viewer[cible] == src then Viewer[cible] = nil end
-        Debit[cible] = nil
     end
 
     -- Cible partie : l'admin est prévenu et sa vue est arrêtée.
     local admin = Viewer[src]
     if admin then
-        TriggerClientEvent('gf_screen:viewStop', admin)
         if Watching[admin] and Watching[admin].target == src then
+            TriggerClientEvent('gf_screen:viewStop', admin, Watching[admin].session)
             Watching[admin] = nil
             if GetPlayerName(admin) ~= nil then
                 reply(admin, 'Le joueur a quitté le serveur : écran arrêté.')
             end
         end
         Viewer[src] = nil
-        Debit[src] = nil
     end
 end)

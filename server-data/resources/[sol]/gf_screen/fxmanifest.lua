@@ -8,8 +8,8 @@ version '1.0.0'
 
 ui_page 'html/index.html'
 
-shared_script 'config.lua'
-client_script 'client.lua'
+shared_scripts { 'config.lua', 'flux.lua' }
+client_scripts { 'base64.lua', 'client.lua' }
 server_script 'server.lua'
 
 dependencies { 'gf_core', 'gf_admin' }
@@ -17,6 +17,8 @@ dependencies { 'gf_core', 'gf_admin' }
 files {
     'html/index.html',
     'html/style.css',
+    'html/capture.js',
+    'html/lecteur.js',
     'html/app.js',
     'html/vendor/three.min.js',
     'html/fonts/saira-condensed-400.woff2',
