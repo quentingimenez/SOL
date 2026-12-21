@@ -1,6 +1,8 @@
 {
   "ressource": "gf_discord",
-  "exports": [],
+  "exports": [
+    "ProfilMembre"
+  ],
   "consomme": [],
   "emet": [],
   "ecoute": [],

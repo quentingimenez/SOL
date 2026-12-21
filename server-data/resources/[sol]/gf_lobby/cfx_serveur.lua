@@ -8,7 +8,7 @@
 --      pseudo, inscription, titre), arrivées proches groupées en une requête ;
 --   2. sans photo Cfx.re : profil Steam public (`steam:`), sans clé d'API ;
 --   3. sinon : profil Discord, s'il n'a pas déjà été essayé.
---  Profils gardés en cache. Rien trouvé : le lobby garde l'initiale.
+--  Profils gardés en cache. Sans photo disponible, le lobby affiche le logo SOL.
 --  Règles et vérifications : cfx.lua. docs/lobby.md § Profil Cfx.re.
 -- =============================================================================
 
@@ -24,6 +24,10 @@ local cache = {}       -- ['source:id'] = { profil (ou false : rien trouvé), a 
 local echecs = {}      -- [source] = os.time() du dernier échec
 local attenteCfx = {}  -- [idCfx] = { [src] = true }
 local envoiPrevu = false
+local sessions = {}
+local function actuel(src, session)
+    return session ~= nil and sessions[src] == session and GetPlayerName(src) ~= nil
+end
 
 local function attribuer(src, profil)
     if not GetPlayerName(src) then return end
@@ -35,7 +39,7 @@ end
 -- Cache : true si la clé est connue et fraîche (profil trouvé ou absence notée).
 local function depuisCache(src, cle)
     local entree = cache[cle]
-    if not entree or os.time() - entree.a >= CACHE_S then return false end
+    if not entree or os.time() - entree.a >= (entree.profil and CACHE_S or 60) then return false end
     if entree.profil then attribuer(src, entree.profil) end
     return true, entree.profil
 end
@@ -58,25 +62,50 @@ local function essayerDiscord(src, identifiants, suite)
     suite = suite or function() end
     local id = Cfx.idDiscord(identifiants)
     local jeton = jetonDiscord()
-    if not id or jeton == '' or not disponible('discord') then return suite() end
+    if not id or jeton == '' then return suite() end
+    local session = sessions[src]
+    if not session or session.discord then return suite() end
+    session.discord = true
     local cle = 'discord:' .. id
+    if GetResourceState('gf_discord') == 'started' then
+        local ok, user = pcall(function() return exports.gf_discord:ProfilMembre(id) end)
+        if ok and type(user) == 'table' and user.id == id then
+            local profil = Cfx.lireDiscord(user)
+            noter(cle, profil)
+            if profil then return attribuer(src, profil) end
+            return suite()
+        end
+    end
     local connu, trouve = depuisCache(src, cle)
     if connu then
         if not trouve then suite() end
         return
     end
     local entetes = { ['Authorization'] = 'Bot ' .. jeton, ['User-Agent'] = ENTETES['User-Agent'] }
-    PerformHttpRequest(Cfx.urlDiscord(id), function(code, corps)
-        if code ~= 200 then
-            if code ~= 404 then echecs.discord = os.time() else noter(cle, nil) end
-            Etat.log(('profil Discord indisponible (HTTP %s)'):format(tostring(code)))
-            return suite()
+    local function tentative(essai)
+        if not actuel(src, session) then return end
+        local fini = false
+        local function reponse(code, corps)
+            if fini or not actuel(src, session) then return end
+            fini = true
+            if code ~= 200 then
+                if code == 404 then noter(cle, nil) end
+                if essai == 1 and (code == 429 or code >= 500 or code <= 0) then
+                    SetTimeout(code == 429 and 15000 or 3000, function() tentative(2) end)
+                end
+                Etat.log(('profil Discord indisponible (HTTP %s)'):format(tostring(code)))
+                if essai == 1 then suite() end
+                return
+            end
+            local ok, user = pcall(json.decode, corps or '')
+            local profil = ok and type(user) == 'table' and user.id == id and Cfx.lireDiscord(user) or nil
+            noter(cle, profil)
+            if profil then attribuer(src, profil) elseif essai == 1 then suite() end
         end
-        local ok, donnees = pcall(json.decode, corps or '')
-        local profil = ok and Cfx.lireDiscord(donnees) or nil
-        noter(cle, profil)
-        if profil then attribuer(src, profil) else suite() end
-    end, 'GET', '', entetes)
+        SetTimeout(8000, function() reponse(-1) end)
+        PerformHttpRequest(Cfx.urlDiscord(id), reponse, 'GET', '', entetes)
+    end
+    tentative(1)
 end
 
 -- 2. Profil Steam public, puis Discord s'il n'y a rien.
@@ -89,7 +118,9 @@ local function essayerSteam(src, identifiants)
         if not profil then essayerDiscord(src, identifiants) end
         return
     end
+    local session = sessions[src]
     PerformHttpRequest(Cfx.urlSteam(id), function(code, corps)
+        if not actuel(src, session) or (Etat.Cfx[src] and Etat.Cfx[src].source == 'discord') then return end
         if code ~= 200 then
             echecs.steam = os.time()
             Etat.log(('profil Steam indisponible (HTTP %s)'):format(tostring(code)))
@@ -126,10 +157,14 @@ local function envoyerCfx()
             local profil = profils[id]
             if profil and profil.avatar then
                 noter('cfx:' .. id, profil)
-                for src in pairs(srcs) do attribuer(src, profil) end
+                for src, session in pairs(srcs) do
+                    if actuel(src, session) and not Etat.Cfx[src] then attribuer(src, profil) end
+                end
             else
                 if code == 200 then noter('cfx:' .. id, nil) end
-                for src in pairs(srcs) do secours(src) end
+                for src, session in pairs(srcs) do
+                    if actuel(src, session) and not Etat.Cfx[src] then secours(src) end
+                end
             end
         end
     end, 'GET', '', ENTETES)
@@ -145,7 +180,7 @@ local function demanderCfx(src)
         return
     end
     attenteCfx[id] = attenteCfx[id] or {}
-    attenteCfx[id][src] = true
+    attenteCfx[id][src] = sessions[src]
     if not envoiPrevu then
         envoiPrevu = true
         SetTimeout(REGROUPEMENT_MS, envoyerCfx)
@@ -155,6 +190,7 @@ end
 local function demander(src)
     src = tonumber(src)
     if not src or not GetPlayerName(src) then return end
+    sessions[src], Etat.Cfx[src] = {}, nil
     local identifiants = GetPlayerIdentifiers(src)
     if Cfx.premiereSource(identifiants, jetonDiscord() ~= '') == 'discord' then
         return essayerDiscord(src, identifiants, function() demanderCfx(src) end)
@@ -167,7 +203,8 @@ AddEventHandler('playerJoining', function()
 end)
 
 AddEventHandler('playerDropped', function()
-    Etat.Cfx[source] = nil
+    local src = tonumber(source)
+    sessions[src], Etat.Cfx[src] = nil, nil
 end)
 
 -- Redémarrage de la ressource : les joueurs déjà connectés retrouvent leur photo.
