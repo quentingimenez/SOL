@@ -109,6 +109,41 @@ local function afficher(msg)
     TriggerEvent('gf_ui:hudMessage', msg)
 end
 
+-- Le repère frontend.xml peut sous-estimer la largeur du radar en 4:3
+-- étiré. Calculer aussi la largeur visible à partir du ratio choisi en jeu.
+local suiviRadio
+
+local function ancrerRadio()
+    if not suiviRadio then return end
+    SetScriptGfxAlign(string.byte('L'), string.byte('B'))
+    local x, y = GetScriptGfxPosition(-0.0045 + 0.150, 0.002)
+    ResetScriptGfxAlign()
+    local marge = (1.0 - GetSafeZoneSize()) * 0.5
+    local ratio = GetAspectRatio(false)
+    if ratio > 0 then x = math.max(x, marge + 0.25 / ratio) end
+    -- Le fond de la carte s'arrête au-dessus des jauges GTA masquées.
+    y = math.min(y, 1.0 - marge - 0.018)
+    if x ~= suiviRadio.x or y ~= suiviRadio.y then
+        suiviRadio.x, suiviRadio.y = x, y
+        SendNUIMessage({ type = 'radio_anchor', x = x, y = y })
+    end
+    SetTimeout(500, suiviRadio.rappel)
+end
+
+AddEventHandler('gf_ui:radio', function(data)
+    if data.team ~= 'A' and data.team ~= 'B' then
+        suiviRadio = nil
+    elseif not suiviRadio then
+        local session = {}
+        suiviRadio = session
+        session.rappel = function()
+            if suiviRadio == session then ancrerRadio() end
+        end
+        ancrerRadio()
+    end
+    SendNUIMessage({ type = 'radio', data = data })
+end)
+
 -- Copie superficielle : chaque appel rend une table neuve, les valeurs peuvent
 -- rester les mêmes références.
 exports('GetHudState', function()

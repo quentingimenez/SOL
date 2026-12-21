@@ -17,6 +17,8 @@ files {
     'html/loadout.js',
     'html/scoreboard.js',
     'html/combat-audio.js',
+    'html/radio.js',
+    'html/mic.svg',
     'html/app.js',
     'html/hitmarker.wav',
     'html/fonts/saira-condensed-400.woff2',

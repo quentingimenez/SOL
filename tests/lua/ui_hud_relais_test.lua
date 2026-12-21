@@ -309,4 +309,24 @@ T.equal(troisieme.items, etatItems, 'cas 3 : items interne inchange')
 T.equal(troisieme.weapons, etatArmes, 'cas 3 : weapons interne inchange')
 T.equal(troisieme.scoreboard, etatScore, 'cas 3 : scoreboard interne inchange')
 
+-- En 4:3 étiré, le bord fourni par le repère graphique peut être trop à gauche.
+local ratio, rappel = 4/3
+sb.env.GetAspectRatio = function() return ratio end
+sb.env.GetSafeZoneSize = function() return 0.97 end
+sb.env.SetScriptGfxAlign = function() end
+sb.env.ResetScriptGfxAlign = function() end
+sb.env.GetScriptGfxPosition = function() return 309/1920, 0.985 end
+sb.env.SetTimeout = function(_, fn) rappel = fn end
+vider()
+sb:emit('gf_ui:radio', { team = 'A' })
+T.equal(math.floor(journal[1].msg.x * 1920 + 0.5), 389, '4:3 étiré : bord visible du radar')
+T.equal(math.floor((1 - journal[1].msg.y) * 1080 + 0.5), 36, 'alignement bas du radar')
+ratio = 16/9
+rappel()
+T.equal(math.floor(journal[3].msg.x * 3840 + 0.5), 618, '4K : conserve la limite la plus à droite')
+sb:emit('gf_ui:radio', {})
+vider()
+rappel()
+T.equal(#journal, 0, 'hors Attaque : plus de suivi du radar')
+
 T.finish('Relais HUD gf_ui')
