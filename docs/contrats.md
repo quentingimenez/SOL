@@ -51,6 +51,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports fournis
   - CanJoin
   - GetMapChoices
+  - PrepareMatch
   - RegisterSquads
   - SetNextMap
   - StartTestRound
@@ -396,6 +397,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_admin:LogAction
   - gf_attack:CanJoin
   - gf_attack:GetMapChoices
+  - gf_attack:PrepareMatch
   - gf_attack:RegisterSquads
   - gf_attack:SetNextMap
   - gf_core:CheckModePlaces
@@ -435,6 +437,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:modeChanged
   - gf_core:spawned
   - gf_inventory:locker
+  - gf_menu:carteNative
   - gf_pass:hub
   - gf_stats:hub
   - gf_ui:layersChanged
@@ -466,7 +469,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui:PopLayer
   - gf_ui:PushLayer
 - Événements émis
-  - Aucun.
+  - gf_menu:carteNative
 - Événements écoutés
   - gf_testbridge:fermer
 - State bags écrits

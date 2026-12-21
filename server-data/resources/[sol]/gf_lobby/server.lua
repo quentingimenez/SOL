@@ -410,6 +410,7 @@ end)
 -- même id que le vote courant) annule le vote. Les votes des joueurs hors file
 -- ne sont pas acceptés.
 RegisterNetEvent('gf_lobby:voteMap', function(payload)
+    if not Lancement.votePossible(source, payload) then return end
     local src = source
     local player = Players[src]
     local party = findParty(src)

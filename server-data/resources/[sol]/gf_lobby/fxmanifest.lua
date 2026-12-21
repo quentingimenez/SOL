@@ -18,6 +18,7 @@ client_scripts {
   'client.lua',
   'maintien.lua',
   'file_client.lua',
+  'match_client.lua',
   'touches.lua',
   'hub.lua',
 }
@@ -57,6 +58,9 @@ files {
   'html/css/parametres.css',
   'html/css/pages.css',
   'html/css/home.css',
+  'html/css/match.css',
+  'html/js/match.js',
+  'html/img/zones/*',
   'html/img/sol-logo.png',
   'html/img/trefle.png',
   'html/img/modes.png',

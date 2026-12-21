@@ -51,7 +51,7 @@ local function mapChoices()
     end
 
     local ok, choices = pcall(function()
-        return exports.gf_attack:GetMapChoices()
+        return exports.gf_attack:GetMapChoices(true)
     end)
     if not ok or type(choices) ~= 'table' then
         return choicesCache
@@ -63,7 +63,7 @@ local function mapChoices()
             and choice.id ~= ''
             and #choice.id <= 64
             and type(choice.name) == 'string' then
-            choicesCache[#choicesCache + 1] = { id = choice.id, name = choice.name }
+            choicesCache[#choicesCache + 1] = { id = choice.id, name = choice.name, center = choice.center, points = choice.points }
         end
     end
     return choicesCache
@@ -133,7 +133,7 @@ local function messagePour(commun, src)
                 max = queueMax(),
                 joined = inscrit,
                 parties = file.parties,
-                maps = file.maps,
+                maps = Config.Matchmaking.readySeconds > 0 and {} or file.maps,
                 myVote = vote,
             } or false,
         }

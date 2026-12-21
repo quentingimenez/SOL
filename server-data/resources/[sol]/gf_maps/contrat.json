@@ -9,7 +9,7 @@
     "gf_ui:PopLayer",
     "gf_ui:PushLayer"
   ],
-  "emet": [],
+  "emet": ["gf_menu:carteNative"],
   "ecoute": [
     "gf_testbridge:fermer"
   ],

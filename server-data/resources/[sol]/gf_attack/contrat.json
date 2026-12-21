@@ -3,6 +3,7 @@
   "exports": [
     "CanJoin",
     "GetMapChoices",
+    "PrepareMatch",
     "RegisterSquads",
     "SetNextMap",
     "StartTestRound"

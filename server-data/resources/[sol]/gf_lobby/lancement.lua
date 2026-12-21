@@ -31,7 +31,7 @@ local launchPending = false
 -- Lancement effectif des escouades retenues au seuil. `picked` est une copie
 -- de la file au moment du seuil : les escouades disparues avant le SetTimeout
 -- sont ignorées sans bloquer le retour au lobby.
-local function launchQueuedSquads(picked, mode)
+local function launchQueuedSquads(picked, mode, carte)
     if launchPending then return end
     launchPending = true
 
@@ -57,7 +57,7 @@ local function launchQueuedSquads(picked, mode)
         mode.id, total, #affected, queueMin()
     ))
 
-    SetTimeout(700, function()
+    local function transferer()
         if mode.id == 'attack' and GetResourceState('gf_attack') == 'started' then
             local escouades = {}
             for _, squad in ipairs(affected) do
@@ -72,6 +72,21 @@ local function launchQueuedSquads(picked, mode)
                 end
             end
 
+            if carte then
+                local ok, reserve = pcall(function() return exports.gf_attack:PrepareMatch(escouades, carte) end)
+                if not ok or not reserve then
+                    for _, squad in ipairs(affected) do
+                        Parties[squad.partyId].launching = false
+                        broadcastParty(squad.partyId)
+                        for _, id in ipairs(squad.members) do
+                            sendState(id)
+                            notify(id, 'Carte indisponible. Recherche relancée.', 'error')
+                        end
+                    end
+                    launchPending = false
+                    return
+                end
+            else
             -- Vote de carte : tous les membres éligibles des escouades lancées
             -- participent, y compris ceux qui n'ont pas voté eux-mêmes.
             local voters = {}
@@ -116,6 +131,7 @@ local function launchQueuedSquads(picked, mode)
             if not ok or result == false then
                 log('avertissement : enregistrement des escouades auprès de gf_attack impossible, lancement poursuivi')
             end
+            end
         end
 
         for _, squad in ipairs(affected) do
@@ -156,7 +172,8 @@ local function launchQueuedSquads(picked, mode)
         end
         launchPending = false
         broadcastQueueState()
-    end)
+    end
+    if carte then transferer() else SetTimeout(700, transferer) end
 end
 
 -- Message de refus si ces joueurs ne tiennent pas tous dans le mode, sinon nil.
@@ -327,12 +344,141 @@ local function launchParty(src, modeId)
         end
     end)
 end
+-- Une confirmation en cours, indépendamment des matchs déjà en jeu.
+local session, numero, historique = nil, 0, {}
+local function proposer()
+    local liste = {}
+    for _, m in ipairs(mapChoices()) do liste[#liste+1] = m end
+    for i = #liste, 2, -1 do
+        local j = math.random(i)
+        liste[i], liste[j] = liste[j], liste[i]
+    end
+    table.sort(liste, function(a,b) return (historique[a.id] or 0) < (historique[b.id] or 0) end)
+    while #liste > 9 do table.remove(liste) end
+    for _, m in ipairs(liste) do historique[m.id] = numero end
+    return liste
+end
+
+local function envoyer(s)
+    local prets, compte = 0, {}
+    for _, id in ipairs(s.ids) do
+        if s.prets[id] then prets = prets + 1 end
+        local choix = Votes[id]
+        if choix then compte[choix] = (compte[choix] or 0) + 1 end
+    end
+    for _, id in ipairs(s.ids) do
+        TriggerClientEvent('gf_lobby:matchPrompt', id, {
+            token = s.token, phase = s.phase, ms = math.max(0, s.fin - GetGameTimer()),
+            total = #s.ids, ready = prets, accepted = s.prets[id] == true,
+            maps = s.cartes, counts = compte, mine = Votes[id],
+        })
+    end
+    s.sale = false
+end
+
+local function terminer(s, afk)
+    session = nil
+    for _, id in ipairs(s.ids) do
+        Votes[id] = nil
+        local exclu = afk and not s.prets[id]
+        local party = findParty(id)
+        if exclu and party and party.id == s.groupe[id] then
+            if #party.members > 1 then GfLobbyEscouade.leaveParty(id)
+            else LobbyQueue.leave(Queue, party.id) end
+        end
+        if isEligible(id) then
+            TriggerClientEvent('gf_lobby:matchPrompt', id, {phase = exclu and 'afk' or 'retry'})
+        end
+    end
+    broadcastQueueState()
+end
+
+local function votePossible(id, payload)
+    if Config.Matchmaking.readySeconds == 0 then return true end
+    local s = session
+    if not s or s.phase ~= 'vote' or not s.prets[id] or GetGameTimer() >= s.fin
+        or type(payload) ~= 'table' or payload.token ~= s.token then return false end
+    for _, m in ipairs(s.cartes) do
+        if payload.id == false or m.id == payload.id then s.sale = true return true end
+    end
+    return false
+end
+
+RegisterNetEvent('gf_lobby:acceptMatch', function(token)
+    local s, id = session, source
+    if not s or s.token ~= token or s.phase ~= 'found' or not s.groupe[id]
+        or s.prets[id] or not isEligible(id) or GetGameTimer() >= s.fin then return end
+    s.prets[id], s.sale = true, true
+end)
+
+local function actualiser(mode)
+    local now = GetGameTimer()
+    local groupes = LobbyQueue.pick(LobbyQueue.ready(Queue, Parties, isEligible), queueMin(), queueMax())
+    local s = session
+    if not groupes then
+        if s then terminer(s, false) end
+        return
+    end
+    if not s then
+        numero = numero + 1
+        s = { token = numero, phase = 'found', fin = now + Config.Matchmaking.readySeconds * 1000,
+            ids = {}, groupe = {}, prets = {}, groupes = {} }
+        session = s
+    end
+    local presents = {}
+    for _, g in ipairs(groupes) do
+        for _, id in ipairs(g.members) do presents[id] = g.partyId end
+    end
+    for _, id in ipairs(s.ids) do
+        if presents[id] ~= s.groupe[id] then return terminer(s, false) end
+    end
+    if s.phase == 'found' then
+        if now < s.fin then
+            s.groupes = groupes
+            for _, g in ipairs(groupes) do
+                for _, id in ipairs(g.members) do
+                    if not s.groupe[id] then
+                        s.ids[#s.ids+1], s.groupe[id], s.sale = id, g.partyId, true
+                        Votes[id] = nil
+                        s.fin = math.max(s.fin, now + 4000)
+                    end
+                end
+            end
+        end
+        for _, id in ipairs(s.ids) do
+            if not s.prets[id] then
+                if now >= s.fin then return terminer(s, true) end
+                if s.sale then envoyer(s) end
+                return
+            end
+        end
+        s.cartes = proposer()
+        if #s.cartes == 0 then return terminer(s, false) end
+        s.phase, s.fin, s.sale = 'vote', now + Config.Matchmaking.voteSeconds * 1000, true
+    elseif now >= s.fin then
+        local gagnant = LobbyQueue.tally(Votes, s.ids, s.cartes, math.random)
+        gagnant = gagnant or s.cartes[math.random(#s.cartes)].id
+        session = nil
+        for _, id in ipairs(s.ids) do
+            Votes[id] = nil
+            TriggerClientEvent('gf_lobby:matchPrompt', id, {phase = 'start', winner = gagnant})
+        end
+        launchQueuedSquads(s.groupes, mode, gagnant)
+        return
+    end
+    if s.sale then envoyer(s) end
+end
+
 -- Vérification périodique du seuil : les escouades inscrites restent dans la
 -- file après le lancement et sont de nouveau prêtes au retour au lobby.
 CreateThread(function()
     while true do
         Wait(500)
-        if not launchPending then
+        if session and not isModeAvailable(findMode('attack')) then terminer(session, false) end
+        if not launchPending and Config.Matchmaking.readySeconds > 0 then
+            local mode = findMode('attack')
+            if isModeAvailable(mode) then actualiser(mode) end
+        elseif not launchPending then
             local blocked = false
             if GetResourceState('gf_attack') == 'started' then
                 local ok, canJoin = pcall(function() return exports.gf_attack:CanJoin() end)
@@ -355,7 +501,7 @@ end)
 -- Renvoie le nombre de joueurs lancés, 0 si rien n'est prêt ou si la limite
 -- est invalide, -1 si un lancement est déjà en cours ou si le mode est absent.
 exports('ForceLaunchQueue', function(maxPlayers)
-    if launchPending then return -1 end
+    if launchPending or session then return -1 end
     local mode = findMode('attack')
     if not mode or not isModeAvailable(mode) then return -1 end
 
@@ -378,6 +524,7 @@ exports('ForceLaunchQueue', function(maxPlayers)
 end)
 
 GfLobbyLancement = {
+    votePossible = votePossible,
     launchQueuedSquads = launchQueuedSquads,
     launchParty = launchParty,
 }

@@ -43,6 +43,8 @@ Config.Character = {
 -- compteur SIZE/MIN est visible par tous et la file persiste après un match ;
 -- une escouade part entière, jamais coupée pour le seuil ou le plafond.
 Config.Matchmaking = {
+  readySeconds = 10, -- zéro désactive la confirmation et conserve le lancement direct
+  voteSeconds = 10,
   attackMin = 20, -- seuil de lancement (montée jusqu'à 2 équipes de 15)
   attackMax = 30, -- plafond d'inscription, configuration documentaire
 }

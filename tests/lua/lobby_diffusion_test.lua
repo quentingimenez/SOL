@@ -159,6 +159,7 @@ local function nouveauServeur(intervalle)
     end
 
     sb:load(RESOURCE .. 'config.lua')
+    env.Config.Matchmaking.readySeconds = 0
     if intervalle then env.Config.QueueBroadcastMs = intervalle end
     sb:load(RESOURCE .. 'appearance_schema.lua')
     for _, nom in ipairs(scriptsServeur()) do

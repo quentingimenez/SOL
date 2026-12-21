@@ -26,6 +26,7 @@ server_script 'server.lua'
 client_scripts {
     'config.lua',
     'camera.lua',
+    'atlas.lua',
     'client.lua',
 }
 

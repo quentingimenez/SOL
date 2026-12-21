@@ -408,6 +408,7 @@ local function newServer()
         chunk()
     end
 
+    env.Config.Matchmaking.readySeconds = 0
     -- Fait avancer chaque coroutine d'un pas (jusqu'au premier Wait).
     local function tick()
         for i = 1, #threads do
@@ -1224,6 +1225,53 @@ check('personnage sans nom : le pseudo FiveM est affiché partout', function()
     equal('NomSteam', s.env.GfLobbyEtat.displayNameOf(1), 'nom affiché : pseudo Steam ou Discord')
     s.env.GfLobbyEtat.Cfx[1] = { source = 'steam' }
     equal('Joueur1', s.env.GfLobbyEtat.displayNameOf(1), 'profil sans pseudo : pseudo FiveM')
+end)
+
+check('confirmation, retardataire, vote isolé et majorité', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    local winner
+    s.env.exports.gf_attack.PrepareMatch = function(_, groupes, carte)
+        winner = carte
+        return #groupes == 21
+    end
+    for i=1,21 do s.makePlayer(i) end
+    for i=1,20 do s.play(i,'attack') end
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='a'})
+    equal(nil, s.env.GfLobbyEtat.Votes[1], 'vote avant confirmation refusé')
+    s.play(21,'attack')
+    s.tick()
+    for i=1,20 do s.callNet('gf_lobby:acceptMatch',i,1) end
+    s.tick()
+    equal(0,s.launchingCount(),'attente du dernier')
+    s.callNet('gf_lobby:acceptMatch',21,1)
+    s.tick()
+    s.callNet('gf_lobby:voteMap',1,{token=1,id='b'})
+    s.callNet('gf_lobby:voteMap',2,{token=1,id='b'})
+    s.callNet('gf_lobby:voteMap',3,{token=1,id='a'})
+    s.advance(9999)
+    s.tick()
+    equal(nil,winner,'dix secondes pleines')
+    s.advance(1)
+    s.tick()
+    equal('b',winner,'majorité')
+    equal(21,s.setModeCount(),'21 participants')
+end)
+
+check('AFK retiré sans perdre les joueurs prêts', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(2)
+    for i=1,2 do s.makePlayer(i) s.play(i,'attack') end
+    s.tick()
+    s.callNet('gf_lobby:acceptMatch',1,1)
+    s.callNet('gf_lobby:acceptMatch',2,0)
+    s.advance(10000)
+    s.tick()
+    equal(true,s.queueOf(1).joined,'priorité conservée')
+    equal(false,s.queueOf(2).joined,'ticket périmé ignoré')
+    equal(0,s.setModeCount(),'aucun lancement')
 end)
 
 print(('%d passed, %d failed'):format(passed, failed))

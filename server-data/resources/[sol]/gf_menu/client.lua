@@ -10,6 +10,11 @@ local lobbyUiOpen = false
 -- fois, donc pagePret n'est jamais remis à false après l'initialisation.
 local pagePret = false
 local derniereFermeture = 0
+local carteNative = false
+AddEventHandler('gf_menu:carteNative', function(active)
+    carteNative = active == true
+    if not carteNative then derniereFermeture = GetGameTimer() end
+end)
 local etatEnAttente = nil
 local generationOuverture = 0
 local armesCasier = {}
@@ -203,7 +208,7 @@ CreateThread(function()
     while true do
         -- Le menu pause natif se bloque à chaque frame : c'est le seul
         -- endroit où Wait(0) est nécessaire dans cette ressource.
-        DisableFrontendThisFrame()
+        if not carteNative then DisableFrontendThisFrame() end
 
         -- Cette invisibilité est locale et ne dure qu'une image ; les autres
         -- joueurs ne sont pas modifiés et réapparaissent dès la fin de l'aperçu.
@@ -214,7 +219,7 @@ CreateThread(function()
             end
         end
 
-        if not menuOuvert and not lobbyUiOpen then
+        if not carteNative and not menuOuvert and not lobbyUiOpen then
             DisableControlAction(0, Config.ToggleControl, true)
             if IsDisabledControlJustPressed(0, Config.ToggleControl)
                 and GetGameTimer() - derniereFermeture >= Config.ReopenDelayMs then
