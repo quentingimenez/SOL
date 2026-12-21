@@ -2,6 +2,8 @@
 -- puis rapporte l'état des calques au serveur sous forme de ligne de journal.
 
 local enCours = false
+-- Aperçu purement local, sans commande screen ni capture d'un joueur.
+local APERCU = 2147483647
 
 -- Lit l'état des calques possédés par gf_ui.
 local function etatCalques()
@@ -29,7 +31,11 @@ RegisterNetEvent('gf_testbridge:demande', function(demande)
                 etat = 'refus'
                 detail = 'un calque est déjà ouvert'
             else
-                ExecuteCommand(GfTestbridge.commande(page))
+                if page == 'gf_screen' then
+                    TriggerEvent('gf_screen:viewStart', { session = APERCU, name = 'Aperçu local', preset = 'haute' })
+                else
+                    ExecuteCommand(GfTestbridge.commande(page))
+                end
                 Wait(1500)
                 calques, sommet = etatCalques()
                 if calques > 0 and sommet == page then
@@ -40,7 +46,11 @@ RegisterNetEvent('gf_testbridge:demande', function(demande)
                 end
             end
         else
-            TriggerEvent('gf_testbridge:fermer', page)
+            if page == 'gf_screen' then
+                TriggerEvent('gf_screen:viewStop', APERCU)
+            else
+                TriggerEvent('gf_testbridge:fermer', page)
+            end
             Wait(700)
             calques, sommet = etatCalques()
             if calques == 0 then

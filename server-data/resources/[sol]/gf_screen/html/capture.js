@@ -13,6 +13,10 @@
     return btoa(binaire);
   }
 
+  // En régime stable, éviter une pointe de plusieurs dizaines de ko chaque
+  // seconde. Le lecteur peut réclamer une clé avant cette échéance de secours.
+  const CLE_SECOURS_MS = 10000;
+
   // CfxTexture peut rester noire pendant quelques captures. Observer
   // cinq points sur le GPU. Un seul pixel mémorise le dernier résultat
   // et perd la moitié de son intensité à chaque image noire. Au bout
@@ -95,9 +99,9 @@
     }
 
     function pret() {
-      // Les grosses clés coûtent déjà une soixantaine de ms de transfert.
-      // Ne pas rajouter deux intervalles de capture avant leur départ.
-      return lot.length >= taille || chars >= 32768;
+      // Ne pas attendre la troisième image quand les deux premières
+      // pèsent déjà 12 Kio en binaire (16 Kio en base64).
+      return lot.length >= taille || chars >= 32768 || (lot.length >= 2 && chars >= 16384);
     }
 
     function perime(ts) {
@@ -170,7 +174,10 @@
           plan.material = materiau;
           const image = new VideoFrame(rendu.domElement, { timestamp: Math.round(ms * 1000) });
           try {
-            const keyFrame = cleRequise || ms - derniereCle >= 1000;
+            // Tant que la définition est réduite, garder les sondes à 1 s
+            // pour remonter dès que les quatre clés légères le permettent.
+            const intervalle = w < cfg.width ? 1000 : CLE_SECOURS_MS;
+            const keyFrame = cleRequise || ms - derniereCle >= intervalle;
             if (keyFrame) derniereCle = ms;
             cleRequise = false;
             encodeur.encode(image, { keyFrame });
@@ -215,7 +222,12 @@
       dimensionner(cfg.width);
       raf = requestAnimationFrame(boucle);
     } catch (e) { erreur(e); }
-    return arreter;
+    return {
+      arreter,
+      demanderCle(d) {
+        if (actif && d.session === cfg.session && d.revision === cfg.revision) reprendreSurCle();
+      }
+    };
   }
 
   root.GFScreenCapture = { demarrer };

@@ -53,6 +53,31 @@ T.equal(flux.fragments(2047 - 512), 1, 'frontière avec les en-têtes')
 T.equal(flux.fragments(2048 - 512), 2, 'le fragment incomplet compte aussi')
 T.equal(flux.fragments(cfg.MaxFrameBytes), 64, 'un lot au plus dans la fenêtre en vol')
 
+-- Parcourir toutes les tailles admises, y compris les frontières exactes.
+-- Le remplissage améliore la régularité des gros envois sans dépenser
+-- un fragment de plus ni rogner sur la place de l'enveloppe.
+for octets = 1, cfg.MaxFrameBytes do
+    local n = flux.complement(octets)
+    local total = octets + n
+    assert(n >= 0 and n < cfg.FragmentBytes and total <= cfg.MaxFrameBytes, octets)
+    assert(flux.fragments(total) == flux.fragments(octets), octets)
+    if flux.fragments(octets) == 1 then
+        assert(n == 0, octets)
+    else
+        local fin = total % cfg.FragmentBytes
+        assert(fin >= 1280 and fin <= cfg.FragmentBytes - cfg.EnvelopeBytes, octets)
+        assert(n == 0 or fin == 1280, octets)
+    end
+end
+T.equal(flux.complement(8 * cfg.FragmentBytes - cfg.EnvelopeBytes), 0, 'huit fragments pleins sans surcoût')
+T.equal(flux.complement(13310), 252, 'clé de démarrage retardée sur sept fragments')
+T.equal(flux.complement(6342), 1079, 'petit delta retardé sur quatre fragments')
+T.equal(flux.complement(1536), 1791, 'limite des deux fragments')
+T.equal(flux.complement(800), 0, 'pas de remplissage pour un seul fragment')
+T.equal(flux.complement(8 * cfg.FragmentBytes - cfg.EnvelopeBytes + 1), 1791, 'premier lot à neuf fragments')
+T.equal(flux.complement(cfg.MaxFrameBytes), 0, 'lot plein sans remplissage')
+T.equal(flux.complement(8 * cfg.FragmentBytes + 1500), 0, 'fin déjà suffisante sans champ additionnel')
+
 local cle = '\16\0\0\157\1\42\0\5\208\2'
 local delta = '\17\0\0'
 local function image(ts, texte)

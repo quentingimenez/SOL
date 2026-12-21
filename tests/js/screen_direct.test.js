@@ -21,7 +21,10 @@ function page(nomRessource) {
   const uploads = [], encoders = [], decoders = [], drawn = [], closed = [], errors = [];
   const targets = [], marks = [], renderers = [], materials = [];
   function node() {
+    const events = {};
     return {
+      addEventListener(name, fn) { (events[name] ??= []).push(fn); },
+      click() { if (!this.disabled) for (const fn of events.click || []) fn(); },
       classList: { toggle(name, value) { if (name === 'hidden') this.hidden = value; } },
       get hidden() { return this.classList.hidden; },
       style: {}, setAttribute() {}, removeAttribute() {}, appendChild() {},
@@ -63,7 +66,7 @@ function page(nomRessource) {
     close() { this.state = 'closed'; }
   }
   class Object3D { add() {} dispose() { freed++; } }
-  const requetes = [];
+  const requetes = [], commandes = [];
   const ctx = vm.createContext({
     GetParentResourceName: nomRessource === undefined ? undefined : () => nomRessource,
     performance: { now: () => now }, innerWidth: 1920, innerHeight: 1080,
@@ -75,6 +78,7 @@ function page(nomRessource) {
     fetch(url, req) {
       requetes.push(url);
       if (url.endsWith('/frame')) uploads.push(JSON.parse(req.body));
+      else if (!url.endsWith('/ready')) commandes.push({ url, body: JSON.parse(req.body) });
       return Promise.resolve({ ok: true, json: () => Promise.resolve(response) });
     },
     addEventListener(name, fn) { (listeners[name] ??= []).push(fn); },
@@ -133,7 +137,7 @@ function page(nomRessource) {
     message('frame', { session: 11, revision, seq, preset: 'haute', meta: { w: 1280, h: 720, hp: 77 },
       frames: ts.map((ms, i) => ({ ts: ms, key: key && i === 0, data: key && i === 0 ? vp8() : 'EQAA' })) });
   }
-  return { ctx, start, message, tick, requetes, targets, marks, renderers, materials, nodes, uploads, encoders, decoders, handles, intervals, drawn, closed,
+  return { ctx, start, message, tick, emit, requetes, commandes, targets, marks, renderers, materials, nodes, uploads, encoders, decoders, handles, intervals, drawn, closed,
     paquet, errors, hide: () => emit('pagehide'), renders: () => renders, freed: () => freed,
     reply(value) { response = value; } };
 }
@@ -158,7 +162,7 @@ test('direct 720p VP8 à 30 i/s sans relecture des pixels, par lots limités', a
     return batch.frames;
   });
   assert.equal(frames.length, 60);
-  assert.deepEqual(frames.filter(f => f.key).map(f => f.ts), [0, 1000]);
+  assert.deepEqual(frames.filter(f => f.key).map(f => f.ts), [0]);
   assert.ok(frames.every((f, i) => f.data === 'AQEBAQEBAQE=' && (!i || f.ts > frames[i - 1].ts)));
   assert.deepEqual(p.errors, []);
 });
@@ -857,4 +861,345 @@ test('la fermeture d’un lecteur en attente invalide ses lots même si la réf�
   lecteur.recevoir({ ...lot, seq: 2 });
   assert.equal(p.decoders.length, 1);
   assert.equal(p.handles.size, 0);
+});
+
+test('Quitter est cliquable avant la première image et ne ferme que la vue concernée', async () => {
+  const p = page();
+  assert.match(index, /<button[^>]*id="viewer-quit"[^>]*>\s*Quitter\s*<\/button>/i);
+  const css = fs.readFileSync(path.join(dossier, 'style.css'), 'utf8');
+  assert.match(css, /#viewer-quit\s*\{[^}]*pointer-events:\s*auto/);
+  const btn = p.nodes['viewer-quit'];
+  btn.click();
+  assert.equal(p.commandes.length, 0);
+  p.start();
+  p.message('viewStart', { session: 11, preset: 'haute', name: 'Essai' });
+  let finir;
+  p.reply(new Promise(r => { finir = r; }));
+  btn.click();
+  btn.click();
+  assert.deepEqual(p.commandes, [{ url: 'https://gf_screen/quitter', body: { session: 11 } }]);
+  assert.equal(p.nodes.viewer.hidden, false, 'la réponse du client commande la fermeture');
+  p.message('viewStop', { session: 11 });
+  assert.equal(p.nodes.viewer.hidden, true);
+  assert.equal(p.intervals.size, 0);
+  assert.notEqual(p.encoders[0].state, 'closed', 'sa propre capture est indépendante');
+  p.message('viewStart', { session: 12, preset: 'ultra', name: 'Nouvelle cible' });
+  finir({ ok: true });
+  await p.tick(5);
+  p.message('viewStop', { session: 11 });
+  assert.equal(p.nodes.viewer.hidden, false, 'fermeture tardive ignorée');
+  p.reply({ ok: false });
+  btn.click();
+  await p.tick(10);
+  assert.equal(btn.disabled, false, 'un refus permet de réessayer');
+  btn.click();
+  assert.equal(p.commandes.length, 3);
+  assert.equal(p.commandes.at(-1).body.session, 12);
+  p.hide();
+  btn.click();
+  assert.equal(p.commandes.length, 3);
+});
+
+test('Échap dans la visionneuse a le même effet que le bouton et ne se répète pas', async () => {
+  const p = page();
+  const btn = p.nodes['viewer-quit'];
+  let consommes = 0;
+  const echap = { code: 'Escape', key: 'Escape', preventDefault() { consommes++; } };
+  p.emit('keydown', echap);
+  p.message('viewStart', { session: 11, preset: 'haute', name: 'Essai' });
+  assert.match(p.nodes['viewer-hint'].textContent, /ÉCHAP.*F10/);
+  p.emit('keydown', { ...echap, repeat: true });
+  assert.equal(p.commandes.length, 0);
+  p.emit('keydown', echap);
+  assert.equal(consommes, 1, 'seul le premier appui dans la vue est consommé');
+  assert.equal(p.commandes.length, 0, 'garder le focus tant que la touche est enfoncée');
+  p.emit('keyup', echap);
+  assert.equal(p.commandes.length, 1, 'arrêt au relâchement avant tout clic');
+  btn.click();
+  await p.tick(5);
+  p.message('viewStop', { session: 11 });
+  p.emit('keydown', echap);
+  assert.equal(consommes, 1, 'le menu reprend Échap après la fermeture');
+  assert.deepEqual(p.commandes, [{ url: 'https://gf_screen/quitter', body: { session: 11 } }]);
+});
+
+test('relâcher Échap ne referme pas la nouvelle vue après la fermeture par le menu', () => {
+  const p = page();
+  const echap = { code: 'Escape', preventDefault() {} };
+  p.message('viewStart', { session: 11 });
+  p.emit('keydown', echap);
+  p.message('viewStop', { session: 11 });
+  p.message('viewStart', { session: 12 });
+  p.emit('keyup', echap);
+  assert.equal(p.commandes.length, 0, 'le menu a déjà traité cet appui');
+  assert.equal(p.nodes.viewer.hidden, false);
+  p.hide();
+});
+
+test('la souris de la visionneuse laisse F10 réouvrir le panneau de qualité', () => {
+  const p = page();
+  const f10 = { code: 'F10', key: 'F10', preventDefault() {} };
+  p.emit('keydown', f10);
+  p.message('viewStart', { session: 11, name: 'Joueur' });
+  p.emit('keydown', { key: 'z', code: 'KeyZ' });
+  p.emit('keydown', { ...f10, repeat: true });
+  p.emit('keydown', f10);
+  p.message('viewStop', { session: 11 });
+  p.emit('keydown', f10);
+  assert.deepEqual(p.commandes, [{ url: 'https://gf_screen/panneau', body: { session: 11 } }]);
+});
+
+test('une clé arrivée en avance conserve les images et le lot en retard encore lisibles', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0, 33, 67], true);
+  await p.tick(100);
+  p.paquet(2, [100, 133, 167]);
+  await p.tick(210);
+  await p.tick(240);
+  p.paquet(4, [300, 333, 367], true);
+  for (let t = 245; t <= 650; t += 5) {
+    await p.tick(t);
+    if (t === 300) p.paquet(3, [200, 233, 267]);
+  }
+  assert.deepEqual(p.drawn, [0, 33, 67, 100, 133, 167, 200, 233, 267, 300, 333, 367].map(x => x * 1000));
+  assert.equal(p.decoders.length, 1, 'aucune réinitialisation pour une simple inversion');
+  assert.equal(p.closed.length, 12);
+  p.hide();
+});
+
+test('en pleine lecture, une perte ne rajoute pas les 210 ms du démarrage à chaque reprise', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0, 33, 67], true);
+  await p.tick(100);
+  p.paquet(2, [100, 133, 167]);
+  for (let t = 210; t <= 650; t += 5) {
+    await p.tick(t);
+    if (t === 240) p.paquet(4, [300, 333, 367], true);
+    if (t === 410) {
+      assert.ok(p.drawn.includes(300000), 'reprise sur la clé dès que les images disponibles sont épuisées');
+      p.paquet(3, [200, 233, 267]);
+    }
+  }
+  assert.deepEqual(p.drawn, [0, 33, 67, 100, 133, 167, 300, 333, 367].map(x => x * 1000));
+  assert.equal(p.handles.size, 0);
+  p.hide();
+});
+
+test('le lecteur garde une marge après une clé retardée sans dérive du direct', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  const instants = [];
+  for (let t = 0; t <= 12600; t += 10) {
+    const avant = p.drawn.length;
+    await p.tick(t);
+    if (p.drawn.length > avant) {
+      instants.push(t);
+      assert.ok(t - p.drawn.at(-1) / 1000 < 710, 'retard borné même après plusieurs pointes');
+    }
+    for (const delai of [180, 550]) {
+      const ms = t - delai;
+      if (ms < 0 || ms >= 12000 || ms % 100 !== 0) continue;
+      const cle = ms % 1000 === 0;
+      if ((cle && ms > 0) === (delai === 550)) p.paquet(ms / 100 + 1, [ms, ms + 33, ms + 67], cle);
+    }
+  }
+  const gels = instants.slice(1).filter((t, i) => t - instants[i] >= 100);
+  assert.ok(gels.length <= 1, 'seule la première pointe est imprévisible, gels observés ' + gels);
+  assert.equal(instants.length, 360, 'toutes les images arrivent à l’écran');
+  p.hide();
+});
+
+test('le direct stable ne réexpédie pas une clé lourde chaque seconde', async () => {
+  const p = page();
+  p.start();
+  for (let n = 0; n < 720; n++) await p.tick(n * 1000 / 60);
+  const images = p.uploads.flatMap(l => l.frames);
+  const cles = images.filter(f => f.key);
+  assert.equal(images.length, 360, '30 images/s pendant douze secondes');
+  assert.ok(cles.length <= 3, 'réduire les pics périodiques, clés observées ' + cles.length);
+  assert.equal(cles[0].ts, 0);
+  assert.ok(cles.length >= 2 && cles[1].ts <= 10100, 'une clé de secours reste périodique');
+  p.hide();
+});
+
+test('une perte ou une erreur du décodeur réclame une clé pour la seule révision active', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0, 33, 67], true);
+  p.paquet(3, [200, 233, 267]);
+  p.paquet(4, [300, 333, 367]);
+  assert.equal(p.commandes.length, 0, 'les images prêtes couvrent encore une inversion');
+  for (let t = 210; t <= 300; t += 5) await p.tick(t);
+  p.paquet(5, [400]);
+  p.paquet(6, [500]);
+  assert.deepEqual(p.commandes, [{ url: 'https://gf_screen/cle', body: { session: 11, revision: 1 } }]);
+  p.paquet(7, [600, 633, 667], true);
+  await p.tick(320);
+  assert.ok(p.drawn.includes(600000), 'une clé demandée repart sans délai de démarrage');
+  const ancien = p.decoders.at(-1);
+  p.paquet(1, [3], true, 2);
+  ancien.cb.error(new Error('obsolète'));
+  assert.equal(p.commandes.length, 1, 'l’ancien codec ne demande rien');
+  const courant = p.decoders.at(-1);
+  courant.cb.error(new Error('interrompu'));
+  assert.deepEqual(p.commandes.at(-1).body, { session: 11, revision: 2 });
+  for (let i = 2; i < 10; i++) p.paquet(i, [i * 100], false, 2);
+  assert.equal(p.commandes.length, 2, 'une seule demande par seconde et par révision');
+  await p.tick(1321);
+  p.paquet(10, [1000], false, 2);
+  assert.equal(p.commandes.length, 3, 'relance après une demande perdue');
+  p.hide();
+  courant.cb.error(new Error('tardif'));
+  p.paquet(12, [1200], false, 2);
+  assert.equal(p.commandes.length, 3);
+});
+
+test('une nouvelle clé demandée par le relais repart au prochain rendu de la bonne capture', async () => {
+  const p = page();
+  p.start(2);
+  for (let i = 0; i < 20; i++) await p.tick(i * 1000 / 60);
+  p.message('cle', { session: 11, revision: 1 });
+  p.message('cle', { session: 10, revision: 2 });
+  for (let i = 20; i < 40; i++) await p.tick(i * 1000 / 60);
+  p.message('cle', { session: 11, revision: 2 });
+  for (let i = 40; i < 55; i++) await p.tick(i * 1000 / 60);
+  const cles = p.uploads.flatMap(l => l.frames).filter(f => f.key);
+  assert.deepEqual(cles.map(f => f.ts), [0, 667]);
+  assert.equal(p.encoders.length, 1);
+  assert.equal(p.encoders[0].config.bitrate, 2000000);
+  p.message('captureStop');
+  p.message('cle', { session: 11, revision: 2 });
+  assert.equal(p.handles.size, 0);
+  assert.deepEqual(p.errors, []);
+});
+
+test('en Ultra les trois deltas de 8 ko observés ne partent pas ensemble', async () => {
+  const p = page();
+  p.start();
+  const enc = p.encoders[0];
+  for (let i = 0; i < 7; i++) {
+    enc.output(i * 33000, i === 0, i === 0 ? 51000 : 8192);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.deepEqual(p.uploads.map(l => l.frames.length), [1, 2, 2, 2]);
+  assert.equal(p.uploads[0].frames[0].data.length, 68000, 'clé complète de 51 ko');
+  assert.deepEqual(p.uploads.flatMap(l => l.frames).map(f => f.ts), [0, 33, 66, 99, 132, 165, 198]);
+  p.hide();
+});
+
+test('Ultra accepte une première clé dépassée par treize petits lots', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  for (let seq = 2; seq <= 14; seq++) {
+    const ts = (seq - 1) * 67;
+    await p.tick(ts);
+    p.paquet(seq, [ts, ts + 33]);
+  }
+  await p.tick(910);
+  p.paquet(1, [0, 33], true);
+  for (let t = 915; t < 1800; t += 5) await p.tick(t);
+  assert.equal(p.drawn.at(-1), 904000, 'la clé reste exploitable après 26 images décalées');
+  assert.equal(p.closed.length, 28);
+  p.hide();
+});
+
+test('après une erreur du décodeur en pleine lecture, la clé suivante repart immédiatement', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0], true);
+  await p.tick(210);
+  p.decoders[0].cb.error(new Error('interruption'));
+  p.paquet(2, [33], true);
+  await p.tick(220);
+  assert.deepEqual(p.drawn, [0, 33000]);
+  p.hide();
+});
+
+test('les derniers deltas des lots ne grignotent pas la marge de lecture', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  // Haute à 60 i/s sur le poste, lot 93 retardé de 300 ms par rapport aux précédents.
+  const suite = [
+    [241, 35, 68, 101], [341, 134, 168, 201], [443, 234, 268, 301], [540, 334, 368, 401],
+    [640, 434, 468, 501], [741, 534, 568, 601], [840, 635, 668, 702], [939, 734, 768, 801],
+    [1038, 835, 868, 901], [1144, 934, 968, 1002], [1242, 1035, 1068, 1101],
+    [1353, 1134, 1167, 1201], [1745, 1235, 1267, 1301], [1495, 1336, 1368],
+    [1592, 1401, 1435, 1467], [1740, 1501, 1535, 1568], [1797, 1601, 1635, 1668],
+  ];
+  const instants = [];
+  for (let t = 0; t <= 2300; t++) {
+    const avant = p.drawn.length;
+    await p.tick(t);
+    if (p.drawn.length > avant) instants.push(t);
+    suite.forEach(([arrivee, ...ts], i) => {
+      if (arrivee === t) p.paquet(i + 1, ts, i === 0);
+    });
+  }
+  assert.equal(instants.length, 50);
+  assert.ok(instants.slice(1).every((t, i) => t - instants[i] < 180), 'pause malgré des images en réserve');
+  assert.equal(p.drawn.at(-1), 1668000);
+  p.hide();
+});
+
+test('une perte au milieu du flux est signalée avant de vider la dernière image prête', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0, 33, 67], true);
+  await p.tick(100);
+  p.paquet(2, [100, 133, 167]);
+  for (let t = 210; t <= 300; t += 5) await p.tick(t);
+  p.paquet(4, [300, 333, 367]);
+  assert.equal(p.commandes.length, 0, 'une inversion unique ne force pas de nouvelle clé');
+  await p.tick(330);
+  p.paquet(5, [400, 433, 467]);
+  assert.equal(p.commandes.length, 1, 'anticiper le manque derrière deux lots de deltas');
+  p.paquet(3, [200, 233, 267]);
+  await p.tick(345);
+  assert.equal(p.decoders.length, 1, 'un rattrapage reste possible');
+  assert.equal(p.drawn.at(-1), 133000);
+  p.hide();
+});
+
+test('une seule inversion déclenche la reprise dès que la file active est vide', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0, 33, 67], true);
+  await p.tick(210);
+  await p.tick(245);
+  p.paquet(3, [200, 233, 267]);
+  assert.equal(p.commandes.length, 0, 'patienter tant que la dernière image est disponible');
+  await p.tick(280);
+  assert.deepEqual(p.commandes, [{ url: 'https://gf_screen/cle', body: { session: 11, revision: 1 } }]);
+  p.paquet(2, [100, 133, 167]);
+  for (let t = 285; t <= 480; t += 5) await p.tick(t);
+  assert.deepEqual(p.drawn, [0, 33, 67, 100, 133, 167, 200, 233, 267].map(ms => ms * 1000));
+  assert.equal(p.decoders.length, 1, 'le retardataire reste exploitable');
+  await p.tick(1400);
+  p.paquet(5, [400]);
+  assert.equal(p.commandes.length, 2, 'le premier lot après un trou suffit si la file était déjà vide');
+  p.hide();
+});
+
+test('une reprise reconstitue progressivement sa réserve avant un deuxième retard', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  p.paquet(1, [0, 33, 67], true);
+  const dessins = [];
+  for (let t = 0; t <= 6000; t += 5) {
+    const avant = p.drawn.length;
+    await p.tick(t);
+    if (p.drawn.length > avant) dessins.push(t);
+    if (t >= 400 && t < 5400 && t % 100 === 0 && t !== 4600) {
+      p.paquet(t / 100, [t - 200, t - 167, t - 133], t === 400);
+    }
+    if (t === 4750) p.paquet(46, [4400, 4433, 4467]);
+  }
+  assert.equal(dessins[3], 405, 'la première clé repart dès le prochain rendu');
+  const ecarts = dessins.slice(4).map((t, i) => t - dessins[i + 3]);
+  assert.ok(Math.max(...ecarts) <= 45, 'une pointe de 150 ms ne fige plus la reprise');
+  assert.equal(dessins.length, 153);
+  assert.ok(dessins.at(-1) < 5660, 'retard sans dérive');
+  p.hide();
 });

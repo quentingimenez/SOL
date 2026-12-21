@@ -23,6 +23,7 @@
     "gf_discord:ProfilMembre",
     "gf_stats:GetPlayerStats",
     "gf_thumbs:Get",
+    "gf_ui:GetLayers",
     "gf_ui:GetPrefs",
     "gf_ui:SetPref"
   ],

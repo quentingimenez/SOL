@@ -126,9 +126,15 @@ réel du joueur, utilisez la commande `screen` décrite ci-dessous.
 
 ### Écran en direct
 
-**Échap** ferme la vue et arrête le partage de l’écran du joueur. Un deuxième
-appui ouvre le menu de pause. La fermeture est immédiate, même si le serveur
-n’a pas encore confirmé l’arrêt du flux.
+Dans **F10 → Voir son écran**, choisissez la qualité. Le bouton **Quitter**
+en haut à droite ferme le direct dès l'ouverture, même si la première image
+n'est pas arrivée. La souris reste disponible dans la visionneuse. **F10**
+rouvre le panneau pour changer de qualité ou de joueur. La cible conserve
+ses commandes pendant toute la capture.
+
+**Échap** ferme aussi la vue et arrête le partage du joueur. Un deuxième
+appui ouvre le menu de pause en partie. La fermeture est immédiate, même
+si le serveur n'a pas encore confirmé l'arrêt du flux.
 
 La commande `screen <id> [basse|moyenne|haute|ultra]` permet à un administrateur
 de voir l'écran du joueur désigné, avec le préréglage de qualité choisi. Taper
@@ -158,8 +164,9 @@ accusés de réception tardent, Ultra réduit son débit jusqu'à celui de Haute
 en conservant sa cadence. Le débit remonte quand la liaison se stabilise.
 Une image clé trop grosse entraîne une baisse temporaire de résolution.
 La capture revient à la largeur choisie après plusieurs clés assez légères.
-En cas de retard, la visionneuse réordonne les lots puis reprend sur une
-image clé si nécessaire. À la fermeture, elle ignore les derniers lots en vol.
+En cas de retard, la visionneuse continue à afficher les images déjà prêtes
+pendant qu'elle réordonne les lots. Si un lot manque, elle peut réclamer une
+image clé. À la fermeture, elle ignore les derniers lots en vol.
 
 Une barre d'informations est affichée sous l'image. Elle contient le nombre
 d'images dessinées par seconde, la résolution, le préréglage, la vie, le kevlar,

@@ -1049,6 +1049,31 @@ check(lots[1].target == 2 and lots[1].data.preset == 'ultra'
     and lots[1].data.admin == nil and #lots[1].data.frames == 3, 'destinataire et qualité imposés par le serveur')
 arret(2, 'vérification des lots')
 
+-- Le complément du trajet montant reste facultatif et disparaît au relais.
+do
+    appeler(1, { '3' })
+    reinitialiser()
+    local image = CLE .. ('A'):rep(17001 - #CLE)
+    local taille = 8 * 2047 + 1280 - #image
+    local paquet = { session = captures[3].params.session, revision = 1, seq = 1,
+        frames = { { data = image, key = true, ts = 33 } } }
+    for _, mauvais in ipairs({ 1, {}, false, ('\0'):rep(taille + 1), ('\0'):rep(taille - 1) }) do
+        paquet.complement = mauvais
+        envoyerPayload(3, paquet)
+    end
+    check(aucunEffet(), 'complément invalide refusé avant tout accusé ou relais')
+    paquet.complement = ('\0'):rep(taille)
+    envoyerPayload(3, paquet)
+    local recus = entries('latent', 'gf_screen:frame')
+    check(#entriesVers('client', 'gf_screen:ack', 3) == 1, 'un seul accusé pour le lot complété')
+    check(#recus == 1 and recus[1].data.complement == nil and recus[1].data.frames[1].data == image,
+        'VP8 intact et complément absent du trajet descendant')
+    paquet.complement, paquet.seq = nil, 2
+    envoyerPayload(3, paquet)
+    check(#entries('latent', 'gf_screen:frame') == 2, 'compatibilité des lots sans complément')
+    arret(1, 'complément montant')
+end
+
 -- Le plafond en fragments s'applique aussi aux gros lots, avant le relais.
 reinitialiser()
 limiteServeur = '150'
@@ -1111,5 +1136,121 @@ reinitialiser()
 now = now + MAX_SECONDS * 1000
 envoyerImage(3, 'YWJj')
 check(aucunEffet(), 'aucun relais ni accusé après expiration, même avant le prochain contrôle')
+
+do
+    local quitter = assert(handlers['gf_screen:quitter'], 'le bouton doit arrêter la seule vue de son auteur')
+    arret(1, 'avant le test du bouton')
+    appeler(1, { '3' })
+    local numero = captures[3].params.session
+    reinitialiser()
+    env.source = 3
+    quitter(numero)
+    env.source = 2
+    quitter(numero)
+    env.source = 1
+    quitter(tostring(numero))
+    quitter(numero + 1)
+    quitter({})
+    quitter(nil)
+    check(aucunEffet(), 'tiers, cible et requêtes obsolètes ignorés')
+    quitter(numero)
+    quitter(numero)
+    check(#entriesVers('client', 'gf_screen:captureStop', 3) == 1, 'la cible cesse une seule fois de capturer')
+    check(#entriesVers('client', 'gf_screen:viewStop', 1) == 1, 'le clic ferme uniquement sa vue')
+    appeler(1, { '4', 'ultra' })
+    reinitialiser()
+    quitter(numero)
+    check(aucunEffet(), 'ancienne fermeture reçue après un changement de cible')
+    envoyerImage(4, 'test')
+    check(#entriesVers('latent', 'gf_screen:frame', 1) == 1, 'nouvelle cible toujours visible')
+    arret(1, 'après le test du bouton')
+end
+
+do
+    local cle = assert(handlers['gf_screen:cle'], 'demande de nouvelle image clé après perte')
+    appeler(1, { '3', 'ultra' })
+    local numero = captures[3].params.session
+    reinitialiser()
+    env.source = 3
+    cle(numero, 1)
+    env.source = 2
+    cle(numero, 1)
+    env.source = 1
+    cle(numero + 1, 1)
+    cle(numero, 0)
+    cle(numero, '1')
+    cle(nil, nil)
+    check(aucunEffet(), 'reprise interdite pour une autre vue ou une révision absente')
+    for _ = 1, 100 do cle(numero, 1) end
+    now = now + 999
+    cle(numero, 1)
+    local ordres = entriesVers('client', 'gf_screen:cle', 3)
+    check(#ordres == 1 and #journal == 1, 'au plus une demande par seconde, uniquement vers la cible')
+    check(dataExact(ordres[1], 2, { session = numero, revision = 1 }), 'aucune donnée administrateur transmise')
+    now = now + 1
+    cle(numero, 1)
+    check(#entriesVers('client', 'gf_screen:cle', 3) == 2, 'nouvel essai autorisé à une seconde')
+    appeler(1, { '3', 'haute' })
+    reinitialiser()
+    cle(numero, 1)
+    check(aucunEffet(), 'ancienne qualité écartée')
+    cle(numero, 2)
+    check(#entriesVers('client', 'gf_screen:cle', 3) == 1, 'la nouvelle qualité peut reprendre')
+    reinitialiser()
+    now = now + MAX_SECONDS * 1000
+    cle(numero, 2)
+    check(aucunEffet(), 'vue expirée, même avant le contrôle périodique')
+    arret(1, 'après reprise')
+    reinitialiser()
+    cle(numero, 2)
+    check(aucunEffet(), 'une vue arrêtée ne commande plus la cible')
+end
+
+for _, phase in ipairs({ 1, 2 }) do
+    appeler(1, { '3', 'haute' })
+    local numero = captures[3].params.session
+    reinitialiser()
+    local appels, peut = 0, core.Peut
+    core.Peut = function()
+        appels = appels + 1
+        if appels == phase then handlers['gf_screen:quitter'](numero) end
+        return true
+    end
+    appeler(1, { '3', 'ultra' })
+    core.Peut = peut
+    check(#entriesVers('client', 'gf_screen:captureStop', 3) == 1, 'arrêt pendant la lecture du rôle')
+    check(#entries('client', 'gf_screen:captureStart') == 0,
+        'une commande de qualité en attente ne doit jamais rouvrir le direct après Quitter')
+end
+
+-- La dernière qualité demandée doit gagner, quel que soit l'ordre dans
+-- lequel la base répond. Interrompre la commande à chacune de ses attentes.
+for _, phase in ipairs({ 1, 2 }) do
+    for _, premiereFinit in ipairs({ true, false }) do
+        appeler(1, { '3', 'moyenne' })
+        reinitialiser()
+        local appels, peut = 0, core.Peut
+        core.Peut = function()
+            appels = appels + 1
+            if appels == phase or appels == phase + 1 then coroutine.yield() end
+            return true
+        end
+        local function reglage(preset)
+            local co = coroutine.create(function() appeler(1, { '3', preset }) end)
+            assert(coroutine.resume(co))
+            assert(coroutine.status(co) == 'suspended')
+            return co
+        end
+        local ultra, haute = reglage('ultra'), reglage('haute')
+        local a, b = ultra, haute
+        if not premiereFinit then a, b = b, a end
+        assert(coroutine.resume(a))
+        assert(coroutine.resume(b))
+        core.Peut = peut
+        local ordres = entriesVers('client', 'gf_screen:captureStart', 3)
+        check(#ordres == 1 and ordres[1].data.preset == 'haute', 'seule la dernière qualité demandée repart')
+        arret(1, 'après deux changements de qualité concurrents')
+    end
+end
 
 print(('%d test(s) réussi(s), 0 échec(s)'):format(ok))

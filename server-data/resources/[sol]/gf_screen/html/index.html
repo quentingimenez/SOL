@@ -8,7 +8,11 @@
 </head>
 <body>
   <div id="viewer" class="hidden" aria-hidden="true">
-    <h1 id="viewer-title"></h1>
+    <header id="viewer-header">
+      <div id="viewer-fps">0 i/s</div>
+      <h1 id="viewer-title"></h1>
+      <button type="button" id="viewer-quit">Quitter</button>
+    </header>
     <div id="viewer-frame">
       <canvas id="viewer-image" aria-label="Écran du joueur en direct"></canvas>
     </div>
@@ -17,7 +21,6 @@
       <div id="info-player"></div>
     </div>
     <p id="viewer-hint"></p>
-    <div id="viewer-fps">0 i/s</div>
   </div>
 
   <script src="vendor/three.min.js"></script>

@@ -96,7 +96,9 @@ même s'ils sont normalement émis par son script.
 | `gf_admin:panelJournal` | panneau `gf_admin` (onglet JOURNAL, pages) | page entière 1 à 10000 ; droit `journal.voir` vérifié côté serveur | 500 ms par joueur | oui | réponse `gf_admin:panelJournalData` sans identifiant d'administrateur ni de cible |
 | `gf_admin:panelErase` | panneau `gf_admin` (onglet JOURNAL, EFFACER LE JOURNAL, deux clics) | aucun argument ; droit `journal.effacer` vérifié côté serveur | 1 par seconde et par joueur | oui | fondateur seul ; une ligne de trace `journal_efface` reste après l'effacement |
 | `gf_admin:spectateEnded` | `gf_admin/client.lua` (arrêt local de la caméra : respawn de l'admin, cible introuvable après 5 s) | `source` joueur ; arguments ignorés ; retire uniquement l'état de son émetteur | 1 / 500 ms par joueur | non | Réconciliation d'un arrêt décidé par le client : restaure le monde d'origine et vide l'état, sans renvoyer `gf_admin:spectateStop` ni message. Sans vue en cours, aucun effet. |
-| `gf_screen:frame` | joueur regardé (client `gf_screen`) | `{ session, revision, seq, frames, meta }`, vue et révision actives pour `source`, 1 à 3 images VP8 horodatées, au plus `Config.MaxFrameBytes` octets au total, méta validée | réserves par cible pour les images, les fragments et les accusés | non | Le serveur accuse réception auprès de la cible et relaie le lot accepté au seul admin de cette vue, sans le stocker. |
+| `gf_screen:cle` | admin dans la visionneuse | `session` et `revision` de la vue active de `source`, durée non expirée | une par seconde et par vue | oui | Le serveur transmet les deux numéros à la cible déjà autorisée pour demander une nouvelle référence VP8. |
+| `gf_screen:frame` | joueur regardé (client `gf_screen`) | `{ session, revision, seq, frames, meta }` et `complement` facultatif, vue et révision actives pour `source`, 1 à 3 images VP8 horodatées, au plus `Config.MaxFrameBytes` octets au total, méta validée | réserves par cible pour les images, les fragments et les accusés | non | Le serveur accuse réception auprès de la cible et relaie le lot accepté au seul admin de cette vue, sans le stocker. |
+| `gf_screen:quitter` | admin dans la visionneuse | numéro de `session` de la vue appartenant à `source` | une fermeture par session | oui | Le serveur ferme les deux côtés de la vue. Une demande tardive ne peut pas fermer la suivante. |
 | `gf_testbridge:clientPret` | `gf_testbridge/client.lua` (boucle de disponibilité) | aucun argument ; réservé au développement, le serveur imprime seulement l'`id` de l'émetteur (aucun état de jeu modifié) | aucun | non | Passerelle de test NUI : ressource jamais `ensure` dans `server.cfg`, arrêtée si `gf_dev_testbridge` ne vaut pas `"true"`. |
 | `gf_testbridge:rapport` | `gf_testbridge/client.lua` (après `gf_bridge open`, `close` ou `status`) | rapport normalisé par `GfTestbridge.ligne` (page, action, état, calques, sommet, détail) ; rapport invalide ignoré ; réservé au développement | aucun | non | Ligne de journal consommée par `scripts/verifier_nui.py` ; aucune donnée de jeu modifiée. |
 | `baseevents:onPlayerKilled` | `[cfx-default] baseevents/deathevents.lua` (client) | killerId client ignoré ; tueur dérivé de `lastDamager` (< `Config.KillCreditWindow` = 10 s, même mode), victime réellement morte si `Config.ValidateDeathHealth`, anti-doublon 1,5 s, distance max `Config.MaxKillDistance` | aucun dédié ; anti-doublon 1,5 s et refus journalisé au plus 1/min/joueur | non | Le tueur vient exclusivement de `weaponDamageEvent` côté serveur ; l'arme du client ne sert, à défaut, que si elle est connue du serveur. Sans dégât serveur récent, aucun kill n'est crédité. |
@@ -115,6 +117,17 @@ chaque préréglage. Il transmet à la cible ces deux entiers, `preset` et
 avec `session`, `target`, `name` et `preset`. Seul le serveur choisit les deux
 joueurs. Les arrêts `captureStop` et `viewStop` portent la session à fermer.
 
+Le bouton **Quitter** et **Échap** rendent les commandes avant l'aller-retour réseau.
+Le client envoie `gf_screen:quitter(session)`. Le serveur retrouve la cible
+dans la vue de l'émetteur et permet toujours de fermer sa propre vue, même
+si le rôle vient de changer.
+
+Quand le décodage échoue ou que le flux ne peut plus avancer, l'admin envoie
+`gf_screen:cle(session, revision)`. Le serveur transmet `{ session, revision }`
+à la cible de cette vue par l'événement du même nom. L'encodeur vérifie les
+deux numéros et produit une nouvelle clé sur la capture en cours. Les contrôles
+de volume, de cadence et de durée continuent à s'appliquer.
+
 Chaque envoi latent `gf_screen:frame` porte ces deux numéros, une séquence
 `seq` croissante depuis 1 et une liste dense `frames` de 1 à 3 images. Chaque
 entrée contient `ts` (ms depuis le début de la capture), `key` (booléen) et
@@ -124,6 +137,13 @@ est plafonnée à 130 496 octets. Le type et les dimensions de chaque image clé
 sont contrôlés dans l'en-tête VP8 avant le relais et avant le décodage.
 Les champs étrangers aux images sont écartés. Les images d'une vue fermée
 ou d'un ancien réglage ne sont jamais relayées à un autre admin.
+
+Sur le trajet de la cible au serveur, `complement` est une chaîne facultative
+séparée des images. Sa longueur est calculée par `GFScreenFlux.complement`
+sur la somme des octets VP8. Elle tient dans les fragments déjà comptés,
+en gardant 512 octets pour l'enveloppe. Le serveur refuse une longueur ou
+un type incorrect avant l'accusé. Il reconstruit le lot sans ce champ pour
+l'admin. Les charges sans complément restent acceptées.
 
 La table `meta` contient dix champs, validés un par un :
 

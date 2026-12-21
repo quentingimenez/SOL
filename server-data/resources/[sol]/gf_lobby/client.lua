@@ -553,8 +553,7 @@ local function enterLobbyUi()
     -- spectateur : le ped reste masqué malgré IsEntityVisible=1.
     NetworkSetInSpectatorMode(false, PlayerPedId())
     if ped and ped ~= 0 then SetEntityVisible(ped, true, false) end
-    SetNuiFocus(true, true)
-    SetNuiFocusKeepInput(false)
+    GFLobbyClient.synchroniserCalques()
     DisplayHud(false)
     DisplayRadar(false)
     TriggerEvent('gf_ui:hud', nil)
@@ -773,8 +772,7 @@ RegisterCommand('lobbyui', function()
     else
         TriggerServerEvent('gf_lobby:requestState')
     end
-    SetNuiFocus(true, true)
-    SetNuiFocusKeepInput(false)
+    GFLobbyClient.synchroniserCalques()
 end, false)
 
 -- ---------------------------------------------------------------- Récupération d'état
@@ -881,6 +879,7 @@ local CALLBACKS = {
         SetTimeout(250, function()
             if state and state.me and state.me.inLobby then
                 stopStateRetry()
+                GFLobbyClient.synchroniserCalques()
                 sendUi('state', state)
             else
                 TriggerServerEvent('gf_lobby:requestState')

@@ -5,7 +5,7 @@
 GfTestbridge = {}
 
 -- Pages NUI pilôtables par la passerelle.
-GfTestbridge.PAGES = { 'gf_admin', 'gf_maps', 'gf_menu' }
+GfTestbridge.PAGES = { 'gf_admin', 'gf_maps', 'gf_menu', 'gf_screen' }
 
 -- Commande d'ouverture possédée par chaque ressource.
 GfTestbridge.COMMANDES = {
