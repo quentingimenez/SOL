@@ -39,7 +39,7 @@ local function headingTo(x, y, tx, ty)
 end
 
 -- ---------------------------------------------------------------- Maps
--- Zone de secours (config.lua) -> même format qu'une map de l'éditeur
+-- Zone de secours (config_serveur.lua) -> même format qu'une map de l'éditeur
 local function fallbackMap(z)
     local c = { x = z.center.x, y = z.center.y, z = z.center.z }
     local spawns, garages = {}, {}

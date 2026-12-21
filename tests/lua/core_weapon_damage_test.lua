@@ -109,7 +109,7 @@ local function nouveau(options)
 
     for _, nom in ipairs(MODULE) do
         sb:load(DOSSIER .. nom)
-        if nom == 'config.lua' and options.config then options.config(env.Config) end
+        if nom == 'config_serveur.lua' and options.config then options.config(env.Config) end
     end
 
     env.AddEventHandler('gf:hit', function(touche) h.touches[#h.touches + 1] = touche end)

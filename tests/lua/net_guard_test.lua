@@ -54,6 +54,7 @@ local function charger(reglages)
         sb.env.GlobalState.gf_vehicle_versions = reglages.versions
     end
     sb:load(CORE .. 'config.lua')
+    sb:load(CORE .. 'config_serveur.lua')
     if reglages.config then reglages.config(sb.env.Config) end
     sb:load(CORE .. 'shot_validation.lua')
     sb:load(CORE .. 'state_guard.lua')
@@ -105,6 +106,8 @@ local VISANT = {
     fireEvent = function(id) return { { { fireId = 3, isEntity = true, entityGlobalId = id } } } end,
 }
 
+local refusSystematiques = { giveWeaponEvent = "don d'arme réseau", startProjectileEvent = 'projectile réseau' }
+
 for nom, donnees in pairs(VISANT) do
     -- Personnage d'un autre joueur (propriétaire 8) : annulé et journalisé.
     local g = charger()
@@ -114,24 +117,26 @@ for nom, donnees in pairs(VISANT) do
     T.check(contient(g.journal[1], '[gf_core] ' .. nom .. ' refusé pour Joueur7 (id 7) : personnage id=12, proprietaire=8'),
         nom .. ' : journal avec l\'événement, le joueur et le personnage, reçu ' .. tostring(g.journal[1]))
 
-    -- Son propre personnage (propriétaire 7) : laissé passer, sans journal.
+    -- Les dons et projectiles ne sont jamais relayés, même sans cible connue.
+    local interdit = refusSystematiques[nom] ~= nil
+    -- Son propre personnage (propriétaire 7).
     local soi = charger()
     soi.poser(12, { type = PED, proprietaire = 7 })
-    T.check(not soi.emettre(nom, '7', donnees(12)), nom .. ' : son propre personnage : laissé passer')
-    T.equal(#soi.journal, 0, nom .. ' : son propre personnage : pas de journal')
+    T.equal(soi.emettre(nom, '7', donnees(12)), interdit, nom .. ' : son propre personnage')
+    T.equal(#soi.journal, interdit and 1 or 0, nom .. ' : journal sur soi')
 
-    -- Personnage inconnu du serveur (clone local de la killcam, pas encore reçu) : laissé passer.
-    T.check(not charger().emettre(nom, '7', donnees(12)), nom .. ' : personnage inconnu : laissé passer')
+    -- Personnage inconnu du serveur (clone local de la killcam, pas encore reçu).
+    T.equal(charger().emettre(nom, '7', donnees(12)), interdit, nom .. ' : personnage inconnu')
 
-    -- Véhicule d'un autre joueur (armes de véhicule, feux, effets) : laissé passer.
+    -- Véhicule d'un autre joueur (armes de véhicule, feux, effets).
     local vehicule = charger()
     vehicule.poser(12, { type = VEHICULE, proprietaire = 8 })
-    T.check(not vehicule.emettre(nom, '7', donnees(12)), nom .. ' : véhicule d\'un autre joueur : laissé passer')
+    T.equal(vehicule.emettre(nom, '7', donnees(12)), interdit, nom .. ' : véhicule d\'un autre joueur')
 
-    -- Propriétaire inconnu : laissé passer.
+    -- Propriétaire inconnu.
     local sans = charger()
     sans.poser(12, { type = PED, proprietaire = -1 })
-    T.check(not sans.emettre(nom, '7', donnees(12)), nom .. ' : sans propriétaire : laissé passer')
+    T.equal(sans.emettre(nom, '7', donnees(12)), interdit, nom .. ' : sans propriétaire')
 
     -- Retour arrière : une ligne de config à false laisse passer, sans journal.
     local ouvert = charger({ config = function(c) c.NetGuard[nom] = false end })
@@ -145,17 +150,17 @@ for nom, donnees in pairs(VISANT) do
     T.check(anonyme.emettre(nom, nil, donnees(12)), nom .. ' : expéditeur absent : annulé')
     T.equal(#anonyme.journal, 0, nom .. ' : expéditeur absent : pas de journal')
 
-    -- Contenu absent ou identifiants invalides : laissés passer, sans erreur.
-    T.check(not charger().emettre(nom, '7', nil), nom .. ' : contenu absent : laissé passer')
+    -- Contenu absent ou identifiants invalides : même politique, sans erreur.
+    T.equal(charger().emettre(nom, '7', nil), interdit, nom .. ' : contenu absent')
     local invalide = charger()
     invalide.poser(12, { type = PED, proprietaire = 8 })
-    T.check(not invalide.emettre(nom, '7', { pedId = '12', ownerId = '12', entityNetId = '12', isOnEntity = true }),
-        nom .. ' : identifiant en chaîne : laissé passer')
-    T.check(not invalide.emettre(nom, '7', { pedId = -3, ownerId = 12.5, entityNetId = 0 }),
-        nom .. ' : identifiant négatif, fractionnaire ou nul : laissé passer')
+    T.equal(invalide.emettre(nom, '7', { pedId = '12', ownerId = '12', entityNetId = '12', isOnEntity = true }),
+        interdit, nom .. ' : identifiant en chaîne')
+    T.equal(invalide.emettre(nom, '7', { pedId = -3, ownerId = 12.5, entityNetId = 0 }),
+        interdit, nom .. ' : identifiant négatif, fractionnaire ou nul')
     -- Identifiant hors des 13 bits du jeu : jamais lu, même si une entité le porte.
     invalide.poser(9000, { type = PED, proprietaire = 8 })
-    T.check(not invalide.emettre(nom, '7', donnees(9000)), nom .. ' : identifiant hors 13 bits : laissé passer')
+    T.equal(invalide.emettre(nom, '7', donnees(9000)), interdit, nom .. ' : identifiant hors 13 bits')
 end
 
 -- ---------------------------------------------------------------- effets et feux
@@ -187,17 +192,17 @@ do
     T.check(g.emettre('startProjectileEvent', '7', { ownerId = 12, weaponHash = g.signe('WEAPON_RPG') }),
         'roquette d\'un autre joueur : annulée')
     T.check(contient(g.journal[1], 'startProjectileEvent refusé'), 'roquette : journalisée')
-    T.check(not g.emettre('startProjectileEvent', '7', { ownerId = 14, weaponHash = g.signe('WEAPON_RPG') }),
-        'roquette tirée par un personnage inconnu : laissée passer')
+    T.check(g.emettre('startProjectileEvent', '7', { ownerId = 14, weaponHash = g.signe('WEAPON_RPG') }),
+        'roquette tirée par un personnage inconnu : annulée')
 
-    -- Le joueur tire avec ses propres armes, y compris celles d'un véhicule.
+    -- Aucun projectile autorisé depuis un personnage ou un véhicule.
     g.poser(15, { type = PED, proprietaire = 7 })
-    T.check(not g.emettre('startProjectileEvent', '7', { ownerId = 15, weaponHash = g.signe('WEAPON_RPG') }),
-        'roquette de son propre personnage : laissée passer')
+    T.check(g.emettre('startProjectileEvent', '7', { ownerId = 15, weaponHash = g.signe('WEAPON_RPG') }),
+        'roquette de son propre personnage : annulée')
     local v = charger()
     v.poser(12, { type = VEHICULE, proprietaire = 8 })
-    T.check(not v.emettre('startProjectileEvent', '7', { ownerId = 12, weaponHash = v.signe('VEHICLE_WEAPON_PLANE_ROCKET') }),
-        'arme de véhicule d\'un autre joueur : laissée passer')
+    T.check(v.emettre('startProjectileEvent', '7', { ownerId = 12, weaponHash = v.signe('VEHICLE_WEAPON_PLANE_ROCKET') }),
+        'arme de véhicule d\'un autre joueur : annulée')
 end
 
 -- ---------------------------------------------------------------- journal limité
@@ -343,12 +348,27 @@ for nom, donnees in pairs(VISANT) do
     for _ = 1, 200 do
         if not g.emettre(nom, '7', donnees(12)) then recus = recus + 1 end
     end
-    T.check(recus >= 10 and recus < 200, nom .. ' : rafale bornée')
     T.equal(#g.journal, 1, nom .. ' : refus regroupés')
-    T.check(contient(g.journal[1], 'débit'), nom .. ' : motif explicite')
-    T.check(not g.emettre(nom, '8', donnees(13)), nom .. ' : autre joueur indépendant')
-    g.sb:advance(1000)
-    T.check(not g.emettre(nom, '7', donnees(12)), nom .. ' : reprise après attente')
+    local refus = refusSystematiques[nom]
+    T.check(contient(g.journal[1], refus or 'débit'), nom .. ' : motif explicite')
+    if refus then
+        T.equal(recus, 0, nom .. ' : aucune action relayée, même en rafale')
+        -- Observer chaque motif après la rafale, y compris quand le rejet
+        -- systématique masque le retour des crédits dans le résultat.
+        g.sb.env.Config.NetGuardLogIntervalMs = 0
+        T.check(g.emettre(nom, '7', donnees(12)), nom .. ' : rafale refusée')
+        T.check(contient(g.journal[2], 'débit'), nom .. ' : réserve épuisée')
+        T.check(g.emettre(nom, '8', donnees(13)), nom .. ' : autre joueur refusé')
+        T.check(contient(g.journal[3], refus), nom .. ' : autre réserve intacte')
+        g.sb:advance(1000)
+        T.check(g.emettre(nom, '7', donnees(12)), nom .. ' : refus maintenu')
+        T.check(contient(g.journal[4], refus), nom .. ' : réserve rechargée')
+    else
+        T.check(recus >= 10 and recus < 200, nom .. ' : rafale bornée')
+        T.check(not g.emettre(nom, '8', donnees(13)), nom .. ' : autre joueur indépendant')
+        g.sb:advance(1000)
+        T.check(not g.emettre(nom, '7', donnees(12)), nom .. ' : reprise après attente')
+    end
 end
 
 do
@@ -394,7 +414,7 @@ do
     local g = charger()
     for _ = 1, 96 do
         T.check(not g.emettre('ptFxEvent', '7', {}), 'effet dans la réserve')
-        T.check(not g.emettre('startProjectileEvent', '7', {}), 'projectile dans la réserve')
+        T.check(g.emettre('startProjectileEvent', '7', {}), 'projectile refusé même dans la réserve')
     end
     T.check(g.emettre('fireEvent', '7', {}), 'plafond partagé entre événements')
     T.check(not g.emettre('fireEvent', '8', {}), 'plafond propre au joueur')
@@ -420,7 +440,7 @@ do
     local g, alertes = charger(), {}
     g.sb.env.AddEventHandler('gf:anomalie', function(a) alertes[#alertes + 1] = a end)
     g.poser(12, { type = PED, proprietaire = 8 })
-    g.emettre('giveWeaponEvent', '8', { pedId = 12 })
+    g.emettre('removeAllWeaponsEvent', '8', { pedId = 12 })
     T.equal(#alertes, 0, 'aucune alerte sur action légitime')
     for _ = 1, 50 do g.emettre('giveWeaponEvent', '7', { pedId = 12 }) end
     T.equal(#alertes, 1, 'refus réseau groupés dans le journal')

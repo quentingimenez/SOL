@@ -68,6 +68,7 @@ local function serveur()
         },
     })
     sb:load(RESSOURCE .. 'config.lua')
+    sb:load(RESSOURCE .. 'config_serveur.lua')
     sb:load(RESSOURCE .. 'parts.lua')
     sb:load(RESSOURCE .. 'debit.lua')
     sb:load(RESSOURCE .. 'store.lua')

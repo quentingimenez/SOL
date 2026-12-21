@@ -107,6 +107,18 @@ def liste(bloc: str, cle: str) -> list[str]:
     return []
 
 
+class PortsDeveloppement(unittest.TestCase):
+    def test_seule_la_boucle_locale_accede_au_jeu_et_au_rcon(self) -> None:
+        dev = bloc_service(lire(COMPOSE_DEV), "fxserver")
+        self.assertEqual(valeur(dev, "ports"), "!override")
+        ports = sous_section(dev.replace("ports: !override", "ports:"), "ports")
+        self.assertCountEqual(
+            [ligne.strip() for ligne in ports.splitlines()],
+            [f'- "127.0.0.1:{port}:{port}/{proto}"'
+             for port, proto in ((30120, "tcp"), (30120, "udp"), (40120, "tcp"))],
+        )
+
+
 class SecretsHorsEnvironnement(unittest.TestCase):
     """Les secrets passent par /run/secrets, jamais par l'environnement."""
 

@@ -73,7 +73,7 @@ local REGLES_TIRS = {
 }
 local ARMES_CONNUES = Validation.armesConnues(Config, ShotValidation.joaat)
 
--- Rate-limits par joueur (voir rate_limit.lua et config.lua)
+-- Rate-limits par joueur (voir rate_limit.lua et config_serveur.lua)
 local rateVehicle = {}
 local rateVehicleGone = {}
 local rateReady = {}

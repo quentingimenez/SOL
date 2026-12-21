@@ -288,12 +288,17 @@ function M.nouveau(ressources, options)
     for nom, liste in pairs(options.exports or {}) do exportes[nom] = liste end
     for _, ressource in ipairs(ressources) do
         local env = nouvelEnv(ressource)
-        for _, fichier in ipairs(scriptsServeur(ressource)) do
+        local scripts = scriptsServeur(ressource)
+        local config = 'config.lua'
+        for _, nom in ipairs(scripts) do
+            if nom == 'config_serveur.lua' then config = nom end
+        end
+        for _, fichier in ipairs(scripts) do
             local chemin = fichier:gsub('^@', '')
             if chemin == fichier then chemin = ressource .. '/' .. fichier end
             assert(loadfile(RESSOURCES .. chemin, 't', env))()
             local regler = options.config and options.config[ressource]
-            if fichier == 'config.lua' and regler then regler(env.Config) end
+            if fichier == config and regler then regler(env.Config) end
         end
         monde.configs[ressource] = env.Config
     end

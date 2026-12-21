@@ -65,6 +65,14 @@ local function client()
     return sb
 end
 
+-- Seuls les réglages nécessaires à la capture partent au joueur.
+do
+    local config = client().env.Config.Video
+    for _, cle in ipairs({ 'ForwardBps', 'KeepMs', 'MaxClips', 'MaxStoreBytes' }) do
+        T.equal(config[cle], nil, 'paramètre de relais ou de stockage privé : ' .. cle)
+    end
+end
+
 -- Messages envoyés à la page NUI, filtrés par action.
 local function messages(sb, action)
     local liste = {}

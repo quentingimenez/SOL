@@ -81,11 +81,11 @@ de développement.
 
 | # | PR | Fait | Reste à faire |
 |---|---|---|---|
-| C1 | #55, SEC-05 | Module `ShotValidation` : arme hors loadout, plafond de dégât, cadence ; refus journalisés. SEC-05 ajoute tireur mort, distance, loadout inconnu et poings, en `journal` par défaut (seul `arme-hors-loadout` annule) | Mesurer en jeu le délai de mort, la distance, le loadout inconnu et les poings, puis passer chaque motif en `refuser` dans `config.lua`. Limiter la distance arme par arme. La cadence lit `damageTime`, que le tireur peut falsifier. Les plafonds ne peuvent pas encore être remplis sans risque : une touche mortelle annonce 484, 572, 605 ou 730 de dégât, sans rapport stable avec l'arme, et `willKill` vient du client du tireur, donc exempter les touches mortelles ouvrirait une faille ; il faut d'abord la mesure de C6 en jeu |
+| C1 | #55, SEC-05 | Module `ShotValidation` : arme hors loadout, plafond de dégât, cadence ; refus journalisés. L'[ADR 0028](adr/0028-protection-addons.md) impose le refus des armes sans attribution connue, y compris pendant une transition | Contrôler les transitions en jeu. Mesurer le délai de mort, la distance et les poings avant tout changement des autres seuils de `config_serveur.lua`. Limiter la distance arme par arme. La cadence lit `damageTime`, que le tireur peut falsifier. Les plafonds ne peuvent pas encore être remplis sans risque : une touche mortelle annonce 484, 572, 605 ou 730 de dégât, sans rapport stable avec l'arme, et `willKill` vient du client du tireur, donc exempter les touches mortelles ouvrirait une faille ; il faut d'abord la mesure de C6 en jeu |
 | C2 | #59 | Ressource `gf_journal` (table `gf_match_events`), `scripts/recalculer_match.py`, `scripts/exporter_journal.sh` | — |
 | C3 | #62 | `gf_audit` surveille la vie, l'armure, les déplacements, les montées à pied et les indices de visée. Les alertes sont regroupées sans sanction. | Mesurer les fausses alertes en partie réelle, notamment les montées, les changements de personnage et les obstacles signalés à la mort. Voir [ADR 0023](adr/0023-debit-reseau.md). |
 | C4 | #61 | Le serveur décide depuis ses tables (`Proteges`, `Equipes`, `Modes`) ; un garde rétablit les state bags réécrits par un client et journalise l'anomalie ; preuve en local avec un vrai client, voir ci-dessous | — |
-| C5 | — | `sv_stateBagStrictMode true`, `sv_enableNetworkedSounds false` ; les événements de jeu qui visent le personnage d'un autre joueur sont annulés, et les entités hors liste refusées (`gf_core/net_guard.lua`, SEC-06) | Jouer les scénarios en jeu ; créer le véhicule de mode côté serveur, puis les verrous restants ci-dessous |
+| C5 | — | Verrous du [choix 0028](adr/0028-protection-addons.md). Les événements de jeu qui visent le personnage d'un autre joueur sont annulés, et les entités hors liste refusées (`gf_core/net_guard.lua`, SEC-06) | Jouer les scénarios en jeu ; créer le véhicule de mode côté serveur, puis les verrous restants ci-dessous |
 | C6 | #64 | Tableau des tirs et du temps pour tuer : [`equilibrage-armes.md`](equilibrage-armes.md) (build 1.0.3889.0) | Compter les tirs pour tuer en jeu, à 10, 25 et 50 m, et comparer au tableau ; puis la part des kills de chaque arme (C2) avant tout réglage. Les plafonds et cadences des armes à feu (`damageCaps`, `fireIntervals`, C1) restent vides jusqu'à cette mesure |
 | C7 | #58, #90, #97 | Module `AttackRules` (machine à états, 26 tests, 500 suites aléatoires) ; #90 vu en jeu : la manche se termine au passage en live quand un départ en sélection ou en placement a vidé une équipe ; #97 : un match commencé avec deux équipes peuplées se termine par forfait dès qu'une équipe n'a plus de joueur, à toute phase y compris la pause entre deux manches, manches de test en solo inchangées, 43 tests | Voir le forfait de #97 en jeu à deux clients |
 | C11 | #100 | Lecteur RPF7 de `scripts/ajouter_vehicule.py` durci : traversée de chemin, lectures hors bornes, cycles de répertoires, profondeur des `.rpf` imbriqués limitée à 8, bombe de décompression (512 Mo par fichier, 4 Go au total) ; 14 tests, dont un fuzz déterministe de 2 000 mutations (bibliothèque standard) ; 8 vrais packs extraits à l'identique de l'ancien code | Test de mutation, Hypothesis et atheris avec fuzz nocturne en CI (dépendance et CI à décider) |
@@ -152,7 +152,10 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
 
 ## C1 — Validation des tirs
 
-- **Constat** : le handler `weaponDamageEvent` de `gf_core/server.lua` annule
+Les contrôles d'équipement sont actifs. La [procédure de recette](protection-addons.md)
+couvre le retour au lobby et la réattribution. Les seuils restent à mesurer.
+
+- **Constat initial** : le handler `weaponDamageEvent` de `gf_core/server.lua` annule
   un tir entre deux modes, sur un joueur protégé ou sur un coéquipier. Il ne
   vérifie pas que `data.weaponType` est l'une des deux armes que le serveur a
   validées pour ce joueur (`S.choice[src]` dans `gf_attack/server.lua`, issu
@@ -238,7 +241,7 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
 - **Faire** : créer le véhicule de mode côté serveur
   (`CreateVehicleServerSetter`), le client ne faisant plus que monter dedans.
   Puis poser `sv_enforceGameBuild` (build exigé par les véhicules DLC et les
-  tatouages), `sv_pureLevel` (1 ou 2, choix argumenté), `sv_entityLockdown`
+  tatouages), `sv_entityLockdown`
   (`strict` si tout fonctionne) et `sv_filterRequestControl`, et les exiger
   dans la classe `ConfigurationServeur` de `tests/test_depot.py`.
 - **Matière brute** : les messages de FXServer et du client avec chaque
@@ -254,16 +257,21 @@ le 26/11 : la mort est vérifiée sur une vie serveur pas encore à jour.
     (C4) ne devrait donc plus apparaître : le garde reste en second rideau ;
   - `set sv_enableNetworkedSounds false` : FXServer rejette le son réseau
     (`NETWORK_PLAY_SOUND_EVENT`) d'un client ; aucun son réseau dans le dépôt ;
-  - `Config.NetGuard` (`gf_core/config.lua`) : une ligne par garde ; un
+  - `Config.NetGuard` (`gf_core/config_serveur.lua`) : une ligne par garde ; un
     événement visant le personnage d'un autre joueur est annulé. Les rafales
     sont plafonnées par joueur ([ADR 0023](adr/0023-debit-reseau.md)).
     Mesurer les refus en jeu pour ajuster les seuils.
+- **Protection des ajouts** ([ADR 0028](adr/0028-protection-addons.md)).
+  Le niveau 1 tolère les sons et les modifications graphiques reconnues.
+  Les explosions par téléphone et les changements d'état d'entité relayés
+  par script sont désactivés. Les dons réseau et projectiles sont refusés.
+  Il reste à qualifier en jeu les textures intégrées et la livraison privée
+  via [Asset Escrow](protection-addons.md). Les originaux publics restent
+  réutilisables.
 - **Pas posé, et pourquoi** :
   - `sv_entityLockdown` : la voiture des modes naît chez le client, et l'aperçu
     du Casier (`ClonePed` de `gf_menu`) part en réseau par erreur d'argument ;
   - `sv_filterRequestControl` : voir [`pieges-fivem.md`](pieges-fivem.md) § 2 ;
-  - `sv_pureLevel` : contrôle les fichiers du client, donc les mods ; décision
-    produit, à proposer sans l'activer ;
   - `sv_enforceGameBuild` : demande un essai avec un vrai client.
 - **Limite** : un tricheur peut mentir sur le type de population ou le script
   d'une entité. Seul le verrou du serveur ferme vraiment cette porte.
@@ -921,13 +929,13 @@ la fermeture du direct pendant le transfert.
 
 - **Constat** : l'entrée PARAMÈTRES DU JEU (`gameSettings`, rubrique SERVEUR du
   menu Échap) reste désactivée : `Config.Features.gameSettings = false` dans
-  `gf_menu/config.lua`, et la page l'affiche avec le badge « BIENTÔT ». Les
+  `gf_menu/config_serveur.lua`, et la page l'affiche avec le badge « BIENTÔT ». Les
   réglages existent désormais dans le panneau Paramètres du lobby (SON,
   AFFICHAGE, COMMANDES, VISEUR).
 - **Faire** : décider de ce que l'entrée fait : ouvrir le panneau du lobby,
   renvoyer vers les réglages de FiveM, ou disparaître. Le choix revient à
   l'utilisateur ; s'il change l'accès aux réglages, il donne un ADR.
-- **Matière brute** : `gf_menu/config.lua`, `gf_menu/html/index.html`,
+- **Matière brute** : `gf_menu/config_serveur.lua`, `gf_menu/html/index.html`,
   `gf_lobby/html/js/hub.js` (fenêtre Paramètres).
 - **Preuve** : capture de la page avant et après, et `scripts/verifier_nui.py`
   pour l'ouverture de la page.

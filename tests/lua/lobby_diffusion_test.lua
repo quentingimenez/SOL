@@ -159,11 +159,13 @@ local function nouveauServeur(intervalle)
     end
 
     sb:load(RESOURCE .. 'config.lua')
-    env.Config.Matchmaking.readySeconds = 0
-    if intervalle then env.Config.QueueBroadcastMs = intervalle end
     sb:load(RESOURCE .. 'appearance_schema.lua')
     for _, nom in ipairs(scriptsServeur()) do
         if nom:sub(1, 1) ~= '@' then B.charger(sb, RESOURCE .. nom) end
+        if nom == 'config_serveur.lua' then
+            env.Config.Matchmaking.readySeconds = 0
+            if intervalle then env.Config.QueueBroadcastMs = intervalle end
+        end
     end
     local Etat = env.GfLobbyEtat
     s.Etat = Etat
@@ -360,7 +362,7 @@ end
 
 do
     local s = lobby(20, 20)
-    T.equal(s.config.QueueBroadcastMs, 500, 'intervalle réglable dans config.lua')
+    T.equal(s.config.QueueBroadcastMs, 500, 'intervalle réglable dans config_serveur.lua')
 
     -- Un changement toutes les 10 ms pendant 10 s.
     for i = 1, 1000 do

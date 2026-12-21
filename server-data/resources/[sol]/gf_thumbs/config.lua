@@ -43,9 +43,6 @@ Config.KeyColor = { r = 0, g = 255, b = 0 }
 -- Champ de la caméra (petit = peu de déformation)
 Config.Fov = 30.0
 
--- Taille maximale d'une image reçue (octets du PNG décodé)
-Config.MaxImageBytes = 1024 * 1024
-
 -- Dossier de stockage dans la ressource : thumbs/<famille>/<id>.png
 -- (en production : volume « thumbs », complété depuis l'image au démarrage)
 Config.Folder = 'thumbs'

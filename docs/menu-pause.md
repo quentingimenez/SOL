@@ -139,7 +139,7 @@ joueur. Les deux événements réseau sont limités :
   le motif `Config.QuitReason`.
 
 Les libellés, le règlement, la liste des fonctionnalités et l'URL Discord
-viennent de `config.lua` côté serveur. Voir
+viennent de `config_serveur.lua` côté serveur. Voir
 [le contrat d'événements](evenements-serveur.md) et
 [les règles de code](regles-de-code.md).
 
@@ -166,7 +166,7 @@ L'ordre de démarrage est décrit dans [l'architecture](architecture.md) :
 - Il n'y a pas de carte : le serveur n'utilise pas les minimaps interactives
   natives, et la page n'en affiche aucune.
 - `Config.DiscordUrl` est vide par défaut : renseigne l'invitation Discord dans
-  `gf_menu/config.lua` (côté serveur) pour que le panneau Discord affiche un
+  `gf_menu/config_serveur.lua` (côté serveur) pour que le panneau Discord affiche un
   lien cliquable. Aucune URL n'est codée en dur dans la page.
 
 ## Comment tester

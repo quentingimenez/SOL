@@ -12,3 +12,8 @@ server-data/resources/carspack/
 README.md
 server-data/.replxx_history
 backups/
+# Archives, lots Escrow et téléchargements incomplets hors distribution.
+**/*.zip
+**/*.rar
+**/*.7z
+**/*.crdownload

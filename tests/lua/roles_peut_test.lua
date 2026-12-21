@@ -106,7 +106,7 @@ env.MySQL = {
 }
 
 reinitialiser()
-for _, fichier in ipairs({ 'config.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua' }) do
+for _, fichier in ipairs({ 'config.lua', 'config_serveur.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua' }) do
     assert(loadfile(GF .. fichier, 't', env))()
 end
 local function peut(...) return monde.provided.Peut(...) end

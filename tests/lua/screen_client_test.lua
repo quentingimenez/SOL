@@ -420,7 +420,7 @@ local serveur = F.sandbox({ resource = 'gf_screen', source = 3,
         GetResourceState = function() return 'stopped' end,
     },
 })
-for _, nom in ipairs({ 'config.lua', 'flux.lua', 'server.lua' }) do serveur:load(base .. nom) end
+for _, nom in ipairs({ 'config.lua', 'flux.lua', 'config_serveur.lua', 'server.lua' }) do serveur:load(base .. nom) end
 local lu, accuses, images, active = 0, 0, 0, nil
 local function distribuer()
     while lu < #serveur.sent do
@@ -429,7 +429,7 @@ local function distribuer()
         if msg.nom == 'gf_screen:captureStart' then active = msg.args[1] end
         if msg.nom == 'gf_screen:ack' then accuses = accuses + 1 end
         if msg.nom == 'gf_screen:frame' then
-            assert(msg.cible == 1 and msg.args[1] == cfg.ForwardBps)
+            assert(msg.cible == 1 and msg.args[1] == serveur.env.Config.ForwardBps)
             admin:emit(msg.nom, msg.args[2])
             local recu = admin.nuiMessages[#admin.nuiMessages]
             assert(recu.type == 'frame' and recu.session == active.session and recu.revision == active.revision)

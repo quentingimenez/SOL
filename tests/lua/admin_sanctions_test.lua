@@ -188,7 +188,7 @@ local commandes = {}
 reinitialiser()
 local envCore = environnement(registreCore)
 local envAdmin = environnement(registreAdmin, { RegisterCommand = function(nom, fn) commandes[nom] = fn end })
-for _, fichier in ipairs({ 'gf_core/config.lua', 'gf_core/droits.lua', 'gf_core/bans_pur.lua', 'gf_core/roles.lua', 'gf_core/bans.lua' }) do
+for _, fichier in ipairs({ 'gf_core/config.lua', 'gf_core/config_serveur.lua', 'gf_core/droits.lua', 'gf_core/bans_pur.lua', 'gf_core/roles.lua', 'gf_core/bans.lua' }) do
     assert(loadfile(RACINE .. fichier, 't', envCore))()
 end
 for _, fichier in ipairs({ 'gf_admin/config.lua', 'gf_admin/texte.lua', 'gf_admin/file_journal.lua', 'gf_admin/audit.lua', 'gf_admin/sanctions.lua', 'gf_admin/panneau.lua' }) do

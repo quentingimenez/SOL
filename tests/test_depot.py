@@ -72,6 +72,10 @@ MOTS_SCRIPTS = (
 # Verrous de FXServer exigés dans server.cfg (SEC-06) : convar -> (commande, valeur).
 VERROUS_SERVER_CFG = {
     "sv_scriptHookAllowed": ("", "0"),
+    "sv_pureLevel": ("", "1"),
+    "sv_endpointPrivacy": ("", "true"),
+    "sv_enableNetworkedPhoneExplosions": ("set", "false"),
+    "sv_enableNetworkedScriptEntityStates": ("set", "false"),
     "sv_stateBagStrictMode": ("setr", "true"),
     "sv_enableNetworkedSounds": ("set", "false"),
 }
@@ -147,7 +151,7 @@ def chemins_declares(manifeste: Path) -> set[str]:
 
 def scripts_client(manifeste: Path) -> set[str]:
     """Scripts Lua exécutés par le client (client_script(s) et shared_script(s))."""
-    texte = lire(manifeste)
+    texte = re.sub(r"--[^\n]*", "", lire(manifeste))
     chemins: set[str] = set()
     for mot in ("client_scripts", "client_script", "shared_scripts", "shared_script"):
         motif = rf"\b{mot}\b\s*(\{{[^}}]*\}}|'[^']*'|\"[^\"]*\")"
@@ -498,6 +502,14 @@ class ConfigurationServeur(unittest.TestCase):
                         "un mot de passe réel semble présent dans .env.example",
                     )
 
+    def test_archives_et_telechargements_exclus_de_git_et_docker(self) -> None:
+        for fichier, prefixe in ((".gitignore", ""), (".dockerignore", "**/")):
+            lignes = lire(RACINE / fichier).splitlines()
+            for suffixe in ("zip", "rar", "7z", "crdownload"):
+                with self.subTest(fichier=fichier, suffixe=suffixe):
+                    self.assertIn(f"{prefixe}*.{suffixe}", lignes)
+        self.assertIn(".fxap", lire(RACINE / ".gitignore").splitlines())
+
     def test_gitignore_protege_les_secrets(self) -> None:
         lignes = {
             ligne.strip()
@@ -565,9 +577,9 @@ class GardeReseau(unittest.TestCase):
         return re.sub(r"--[^\n]*", "", lire(script))
 
     def bloc_config(self, nom: str) -> str:
-        config = lire(self.CORE / "config.lua")
+        config = lire(self.CORE / "config_serveur.lua")
         bloc = re.search(rf"^Config\.{nom} = \{{(.*?)^\}}", config, re.DOTALL | re.MULTILINE)
-        self.assertIsNotNone(bloc, f"Config.{nom} absent de gf_core/config.lua")
+        self.assertIsNotNone(bloc, f"Config.{nom} absent de gf_core/config_serveur.lua")
         return bloc.group(1)
 
     def liste_autorisee(self, nom: str) -> list[str]:
@@ -613,7 +625,7 @@ class GardeReseau(unittest.TestCase):
         autorises = catalogue | set(self.liste_autorisee("vehicles"))
         for ressource in ("gf_attack", "gf_redzone"):
             with self.subTest(ressource=ressource):
-                config = lire(BASE_SOL / ressource / "config.lua")
+                config = lire(BASE_SOL / ressource / "config_serveur.lua") + lire(BASE_SOL / ressource / "config.lua")
                 modele = re.search(r"^Config\.Vehicle = '(\w+)'", config, re.MULTILINE)
                 self.assertIsNotNone(modele, "véhicule du mode introuvable")
                 self.assertIn(modele.group(1), autorises, "véhicule du mode refusé par entityCreating")
@@ -876,6 +888,122 @@ class StatistiquesPersistantes(unittest.TestCase):
 
 
 class DistributionClient(unittest.TestCase):
+    def test_seuls_les_reglages_utiles_au_client_sont_partages(self) -> None:
+        publics = {
+            "gf_core": {"PlayerModel", "FallDamage", "Weapons", "WeaponSlots",
+                        "DisableVehicleCollisions", "HealthRegen"},
+            "gf_menu": {"ToggleControl", "ReopenDelayMs", "PageReadyTimeoutMs"},
+            "gf_admin": set(),
+            "gf_attack": {"Items", "MapFillAlpha", "Teams"},
+            "gf_lobby": {"Character", "PedModels", "Stage"},
+            "gf_redzone": {"Vehicle"},
+            "gf_vehicles": {"DefaultModel", "GameColors", "ModSlots", "PaintTypes", "PlateMaxLength",
+                            "PlateStyles", "Vehicles", "WheelTypes", "WindowTints", "XenonColors"},
+            "gf_thumbs": {"AutoCapture", "AutoCaptureDelay", "AutoCaptureRetryMs", "Folder",
+                          "Fov", "KeyColor", "Kinds", "Studio"},
+            "gf_killcam": {"Enabled", "Modes", "Video"},
+            "gf_screen": {"Batch", "DrainMs", "EnvelopeBytes", "FragmentBytes", "MaxFrameBytes",
+                          "MaxFrameChars", "MaxInFlight", "MaxSeconds", "MaxWaitMs", "Presets", "UploadBps"},
+        }
+        for nom, attendus in publics.items():
+            base = BASE_SOL / nom
+            with self.subTest(ressource=nom):
+                champs = set()
+                for script in scripts_client(base / "fxmanifest.lua"):
+                    chemin = BASE_SOL / script[1:] if script.startswith("@") else base / script
+                    source = re.sub(r"--[^\n]*", "", lire(chemin))
+                    champs.update(re.findall(r"^\s*Config\.(\w+)\s*=", source, re.MULTILINE))
+                self.assertEqual(champs, attendus)
+
+
+    def test_inventaire_des_scripts_client_et_des_lots_escrow(self) -> None:
+        from scripts import preparer_escrow as escrow
+
+        # Toute extension de la surface cliente doit être revue explicitement,
+        # y compris un ancien server_script devenu shared_script.
+        autorises = {
+            "gf_admin": "commands client terrasse raccourcis",
+            "gf_attack": "config radio_client client",
+            "gf_core": "config daylight obstacle_client crash_marker ecrasement vehicule_mode chute client",
+            "gf_killcam": "config parts debit enregistrement capture",
+            "gf_lobby": "config appearance_schema appearance backdrop scene weather client maintien "
+                        "file_client match_client touches hub",
+            "gf_maps": "config camera atlas client",
+            "gf_menu": "config crosshair_regles crosshair client",
+            "gf_redzone": "config regles client",
+            "gf_screen": "config flux base64 client",
+            "gf_thumbs": "config index @gf_core/crash_marker client",
+            "gf_ui": "layers prefs reload client",
+            "gf_vehicles": "config client",
+            "gf_weapons": "client",
+        }
+        lots, _ = escrow.planifier(BASE_SOL, escrow.PLAFOND)
+        modeles = []
+        for ressource in RESSOURCES_SERVEUR:
+            base = BASE_SOL / ressource
+            client = scripts_client(base / "fxmanifest.lua")
+            with self.subTest(ressource=ressource):
+                attendus = {f"{nom}.lua" for nom in autorises.get(ressource, "").split()}
+                self.assertEqual(client, attendus)
+                self.assertEqual(
+                    {nom for nom in client if not nom.startswith("@")},
+                    {nom for nom in lots.get(ressource, {}) if nom.endswith(".lua") and nom != "fxmanifest.lua"},
+                )
+            modeles.extend(p for p in (base / "stream").rglob("*") if p.suffix.lower() in escrow.MODELES)
+        self.assertCountEqual(
+            [chemin for lot in lots.values() for nom, chemin in lot.items() if nom.startswith("stream/")],
+            modeles,
+        )
+
+    def test_distribution_des_scripts_et_donnees_privees(self) -> None:
+        from scripts import preparer_escrow as escrow
+
+        # Les scripts serveur et les données de travail ne font partie d'aucun
+        # paquet client, même si un motif de fichiers les désigne indirectement.
+        for nom in RESSOURCES_SOL:
+            base = BASE_SOL / nom
+            manifeste = base / "fxmanifest.lua"
+            texte = re.sub(r"--[^\n]*", "", lire(manifeste))
+            with self.subTest(ressource=nom):
+                self.assertNotRegex(texte, r"(?m)^\s*file\b", "utiliser un bloc files contrôlé")
+                client = scripts_client(manifeste)
+                self.assertFalse(any("*" in chemin for chemin in client))
+                livres = set(client)
+                for motif in fichiers_files_declares(manifeste):
+                    self.assertNotIn("..", Path(motif).parts)
+                    self.assertFalse(motif.startswith("@"))
+                    for fichier in base.glob(motif):
+                        if fichier.is_file() and fichier.name != ".gitkeep":
+                            self.assertIn(fichier.suffix.lower(), escrow.FORMATS_PUBLICS, fichier)
+                            livres.add(fichier.relative_to(base).as_posix())
+                serveur = set()
+                for bloc in re.findall(r"""(?m)^\s*server_scripts?\s*(\{[^}]*\}|'[^']*'|"[^"]*")""", texte):
+                    serveur.update(re.findall(r"""['"]([^'"]+)['"]""", bloc))
+                if nom == "gf_testbridge":
+                    serveur.discard("protocol.lua")  # protocole commun aux deux côtés
+                self.assertFalse(serveur & livres, serveur & livres)
+                for chemin in livres:
+                    self.assertNotRegex(chemin.lower(), r"(^|/)(\.env\b|contrat\.json|migrations/|custom/)|\.(cfg|sql|log|bak|zip|rar)$")
+                    if chemin.endswith(".json"):
+                        self.assertRegex(chemin, r"^(?:html/data/[^/]+|data/index|data/[^/]+/names)\.json$")
+                for fichier in (base / "stream").rglob("*"):
+                    if fichier.is_file() and fichier.name != ".gitkeep":
+                        self.assertIn(fichier.suffix.lower(), escrow.MODELES | {".ytd", ".ytyp"}, fichier)
+
+    def test_donnees_armes_limitees_aux_fichiers_du_jeu(self) -> None:
+        base = BASE_SOL / "gf_weapons"
+        entrees = fichiers_files_declares(base / "fxmanifest.lua")
+        for nom in ("weapons", "weaponcomponents", "weaponarchetypes", "weaponanimations", "pedpersonality"):
+            self.assertIn(f"data/**/{nom}.meta", entrees)
+        self.assertIn("data/GF_VANILLA_60/vanilla60.patch.meta", entrees)
+        self.assertNotIn("data/**/*.meta", entrees)
+        # Autoriser les projectiles demanderait aussi une règle réseau adaptée.
+        armes = list((base / "data").rglob("weapons.meta"))
+        self.assertTrue(armes)
+        for arme in armes:
+            types = re.findall(r"<FireType>([^<]*)</FireType>", lire(arme))
+            self.assertEqual(set(types), {"INSTANT_HIT"}, arme)
+
     def test_dependances_disponibles_sur_le_client(self) -> None:
         from scripts.contrats import extraire_dependances
 

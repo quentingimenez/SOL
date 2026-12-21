@@ -7,6 +7,7 @@ description 'SOL PVP : base commune (modes, spawn, armes, morts, anti friendly-f
 version '1.0.0'
 
 shared_script 'config.lua'
+server_script 'config_serveur.lua'
 server_script 'config_degats.lua'
 server_script 'validation.lua'
 server_script 'rate_limit.lua'

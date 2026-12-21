@@ -241,7 +241,8 @@ Nouvelle ressource autonome :
 ```
 server-data/resources/[sol]/gf_lobby/
 ├── fxmanifest.lua
-├── config.lua                 # partagé client/serveur (scène, escouade, modes)
+├── config.lua                 # partagé (scène, modèles et apparence)
+├── config_serveur.lua         # stockage, escouades, file et modes
 ├── appearance.lua             # client : génération/applica. apparence déterministe
 ├── scene.lua                  # module pur : refaire ou non la scène (GFLobbyScene)
 ├── weather.lua                # météo et heure fixes, pluie masquée dans la scène (GFLobbyWeather)
@@ -1060,7 +1061,7 @@ sont ajoutés par `addEventListener`, pas par attribut HTML.
 
 Statique (CI) :
 
-- `luac -p` sur `config.lua`, `appearance_schema.lua`, `appearance.lua`,
+- `luac -p` sur `config.lua`, `config_serveur.lua`, `appearance_schema.lua`, `appearance.lua`,
   `scene.lua`, `client.lua`, `maintien.lua`, `file_client.lua`, `queue.lua`, `diffusion.lua`, `server.lua` ;
 - `tests/lua/lobby_scene_test.lua` : décisions de `scene.lua`, puis vrais scripts
   client dans un faux FiveM (état sans changement, place, escouade, nouveau ped,

@@ -22,3 +22,9 @@ restauration/
 *.sql.gz
 *.tar.gz
 *.age
+# Archives, lots Escrow et téléchargements incomplets hors distribution.
+*.zip
+*.rar
+*.7z
+*.crdownload
+.fxap

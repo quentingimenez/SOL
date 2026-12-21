@@ -27,6 +27,7 @@ client_scripts {
 mysql_option 'return_callback_errors'
 
 server_scripts {
+    'config_serveur.lua',
   '@oxmysql/lib/MySQL.lua',
   'queue.lua',
   'diffusion.lua',

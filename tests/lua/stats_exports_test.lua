@@ -254,7 +254,7 @@ local menu = F.sandbox({
         GetResourceState = function(nom) return nom == 'gf_stats' and 'started' or 'stopped' end,
     },
 })
-for _, fichier in ipairs({ 'config.lua', 'menu_state.lua', 'server.lua' }) do
+for _, fichier in ipairs({ 'config_serveur.lua', 'menu_state.lua', 'server.lua' }) do
     menu:load(SOL .. 'gf_menu/' .. fichier)
 end
 

@@ -52,7 +52,7 @@ local function finalizeMap(m)
     m.center, m.radius = c, r
     return m
 end
--- Zone de secours (config.lua, cercle) -> polygone à 16 côtés
+-- Zone de secours (config_serveur.lua, cercle) -> polygone à 16 côtés
 local function fallbackMap(z)
     local c = z.center
     local points = {}
@@ -86,7 +86,7 @@ local function loadMap(index)
     currentMap = finalizeMap(list[zoneIndex])
 end
 -- Identifiant stable d'une carte pour le vote du lobby : les maps de gf_maps
--- ont un id, les zones de secours de config.lua n'en ont pas (secours_N).
+-- ont un id, les zones de secours de config_serveur.lua n'en ont pas (secours_N).
 local function choiceId(m, i)
     if type(m) == 'table' and type(m.id) == 'string' and m.id ~= '' then return m.id end
     return 'secours_' .. i

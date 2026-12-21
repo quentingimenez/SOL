@@ -52,6 +52,7 @@ Le [tableau des tests](tests.md) recense les contrôles et les commandes associ�
 | [`debug-test.md`](debug-test.md) | tu veux les accès (ports, logs, console, admin) et les scénarios de test local |
 | [`pieges-fivem.md`](pieges-fivem.md) | tu touches au rendu, à la caméra, au ped ou à un natif, ou tu dois tester en jeu vite (outils d'essai, pièges mesurés) |
 | [`ajouter-un-modele.md`](ajouter-un-modele.md) | tu ajoutes un véhicule (ou une autre famille de modèles) et sa photo dans les menus |
+| [`protection-addons.md`](protection-addons.md) | tu veux limiter ce que les joueurs téléchargent ou contrôler une livraison privée traitée par Cfx.re |
 | [`protection-branche.md`](protection-branche.md) | tu dois configurer ou vérifier les règles de la branche `main` |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | tu ouvres ta première pull request |
 | [`../SECURITY.md`](../SECURITY.md) | tu manipules des secrets, ou tu constates une fuite |
@@ -95,6 +96,7 @@ Quand écrire un ADR, et son modèle : [`adr/README.md`](adr/README.md).
 | [`adr/0024-ecran-admin-direct.md`](adr/0024-ecran-admin-direct.md) | transport vidéo du direct admin et partage du débit avec la killcam |
 | [`adr/0026-killcam-binaire.md`](adr/0026-killcam-binaire.md) | transfert binaire de la killcam et contrôle des lectures |
 | [`adr/0027-fluidite-ecran-admin.md`](adr/0027-fluidite-ecran-admin.md) | reprise du direct admin et fermeture de la visionneuse |
+| [`adr/0028-protection-addons.md`](adr/0028-protection-addons.md) | limiter les fichiers transmis et refuser les armes sans attribution |
 
 ## Règles en une ligne
 

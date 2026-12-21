@@ -79,9 +79,11 @@ local function ouvrir(reglages, dansZone)
     end })
 
     assert(loadfile(base .. 'gf_attack/config.lua', 't', env))()
-    for cle, valeur in pairs(reglages or {}) do env.Config[cle] = valeur end
     for _, f in ipairs(scriptsDuManifeste()) do
         assert(loadfile(base .. 'gf_attack/' .. f, 't', env))()
+        if f == 'config_serveur.lua' then
+            for cle, valeur in pairs(reglages or {}) do env.Config[cle] = valeur end
+        end
     end
     s.config = env.Config
 

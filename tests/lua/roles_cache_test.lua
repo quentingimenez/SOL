@@ -125,14 +125,14 @@ env.MySQL = {
 }
 
 reinitialiser()
-for _, fichier in ipairs({ 'config.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua' }) do
+for _, fichier in ipairs({ 'config.lua', 'config_serveur.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua' }) do
     assert(loadfile(GF .. fichier, 't', env))()
 end
 
 local function peut(...) return registre.provided.Peut(...) end
 local function definir(...) return registre.provided.DefinirRole(...) end
 
-verifier('réglage : durée du cache lue dans config.lua (5 s)', function()
+verifier('réglage : durée du cache lue dans config_serveur.lua (5 s)', function()
     egal(5000, env.Config.RoleCacheMs, 'Config.RoleCacheMs')
 end)
 

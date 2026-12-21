@@ -393,7 +393,7 @@ local function newServer()
     setmetatable(env, { __index = _G })
 
     for _, file in ipairs({
-        'config.lua',
+        'config.lua', 'config_serveur.lua',
         'queue.lua',
         'diffusion.lua',
         'etat.lua',

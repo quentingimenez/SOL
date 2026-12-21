@@ -25,7 +25,7 @@ procédures de production.
 | Console du serveur | `console.bat` ou `docker attach sol-fxserver` | `stdin_open`/`tty` du service | `Ctrl+P` puis `Ctrl+Q` pour se détacher sans arrêter |
 | MariaDB | `docker compose ... exec mariadb mariadb -u sol -p sol` | `.env` (`MARIADB_*`) | aucun port exposé sur l'hôte ; tables du jeu créées par les migrations de `gf_db` |
 | Fichiers montés | `server-data/` | `docker-compose.dev.yml` | les modifications Lua/NUI sont prises en compte sans reconstruire l'image |
-| Personnages | table `gf_characters` de MariaDB | `gf_lobby/config.lua` (`Config.CharacterStore`) | `resetchar` dans la console F8 pour repartir de zéro ; l'ancien `gf_lobby/data/characters.json` (ignoré par Git) ne sert qu'à l'import |
+| Personnages | table `gf_characters` de MariaDB | `gf_lobby/config_serveur.lua` (`Config.CharacterStore`) | `resetchar` dans la console F8 pour repartir de zéro ; l'ancien `gf_lobby/data/characters.json` (ignoré par Git) ne sert qu'à l'import |
 | Maps | `server-data/resources/[sol]/gf_maps/data/maps.json` | `gf_maps/server.lua` | suivi par Git ; sauvegarde-le après une création volontaire |
 | Console de jeu | **F8** (client) | client FiveM | `connect`, `quit`, `reconnect` ; commandes sans barre oblique (`lobbyui`, `attack`, `redzone`, `lobby`) ; la touche **T** n'ouvre plus rien (chat retiré) |
 | Éditeur de maps | `editor` (admin, console F8) | `gf_maps` | voir [jouer.md](jouer.md#créer-des-maps-en-jeu-editor) |
@@ -222,8 +222,8 @@ la documentation et les exemples.
    suivante), `nextmap` relance sur la map suivante.
 
 Valeurs par défaut : `GameDuration=600` (10 min), `RespawnDelay=3`, véhicule
-de base `gbbisonhf`, le Bison HF en noir intégral (`gf_vehicles/config.lua` :
-`Config.DefaultModel` et `Config.DefaultCustom`). Un ancien choix enregistré
+de base `gbbisonhf`, le Bison HF en noir intégral (`Config.DefaultModel` dans `gf_vehicles/config.lua`
+et `Config.DefaultCustom` dans `gf_vehicles/config_serveur.lua`). Un ancien choix enregistré
 dans `gf_vehicles/custom/custom.json` l'emporte ; la commande `/customveh` est
 retirée.
 
@@ -241,7 +241,7 @@ retirée.
    `nextzone` (zone suivante hors match), `setteam [id] [A|B]`,
    `setmode [id] [lobby|attack|redzone]`.
 4. Un match normal démarre à **20 joueurs** et en prend **30** au plus
-   (`gf_lobby/config.lua`, `gf_attack/config.lua`). `startround` dans la console
+   (`gf_lobby/config_serveur.lua`, `gf_attack/config_serveur.lua`). `startround` dans la console
    F8 est le contournement prévu pour tester seul.
 
 ### Cartes et éditeur

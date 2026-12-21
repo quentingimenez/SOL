@@ -76,6 +76,19 @@ Règles générales :
 - **Préproduction** : 30121 TCP/UDP et 40121 sur la boucle locale uniquement,
   mêmes secrets que la production mais volumes et projet Compose distincts.
 
+## Fichiers remis aux joueurs
+
+Les scripts serveur, les données de travail et les clés restent privés.
+Les chemins `client_script`, `shared_script`, `files` et `stream/` exposent
+des fichiers au joueur. Les originaux dans un dépôt, un artefact ou une
+image publics sont également récupérables. Le [guide de protection des
+ajouts](docs/protection-addons.md) décrit le contrôle des copies et les
+limites d'Asset Escrow. Un ZIP de préparation contient des sources en clair.
+Ne jamais le publier, y compris dans un rapport de bug.
+
+En développement, les ports du jeu et de gestion sont limités à la boucle
+locale IPv4. La passerelle de test et ses secrets restent réservés au poste.
+
 ## Accès au dépôt
 
 Deux collaborateurs disposent du droit d'écriture : `WardenPro` (propriétaire)

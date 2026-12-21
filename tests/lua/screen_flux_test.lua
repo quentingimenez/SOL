@@ -7,6 +7,7 @@ local sol = 'server-data/resources/[sol]/'
 local screen = F.sandbox({ resource = 'gf_screen' })
 local clip = F.sandbox({ resource = 'gf_killcam' })
 screen:load(sol .. 'gf_screen/config.lua')
+screen:load(sol .. 'gf_screen/config_serveur.lua')
 clip:load(sol .. 'gf_killcam/config.lua')
 clip:load(sol .. 'gf_killcam/debit.lua')
 local cfg = screen.env.Config

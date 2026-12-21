@@ -46,7 +46,7 @@ licence serveur créée sur le [portail Cfx.re](https://portal.cfx.re).
 1. Double-clique sur `start.bat` : il crée le fichier `.env` et l'ouvre.
 2. Dans `.env`, mets ta clé après `LICENSE_KEY=` et change les deux mots de passe `MARIADB_…`.
 3. Relance `start.bat` et attends la ligne `Started resource gf_redzone`.
-4. Dans FiveM, appuie sur **F8** et tape `connect localhost`.
+4. Dans FiveM, appuie sur **F8** et tape `connect 127.0.0.1:30120`.
 
 La suite (devenir administrateur, txAdmin, base de données, réglages) est dans
 le [guide d'installation](docs/installation.md). Un blocage ? Regarde le
@@ -129,6 +129,7 @@ Dépendances et ordre de démarrage : [docs/architecture.md](docs/architecture.m
 | [0024](docs/adr/0024-ecran-admin-direct.md) | direct admin en VP8 et budget réseau partagé avec la killcam |
 | [0026](docs/adr/0026-killcam-binaire.md) | transfert binaire de la killcam et relecture des archives |
 | [0027](docs/adr/0027-fluidite-ecran-admin.md) | reprise du direct admin et fermeture de la visionneuse |
+| [0028](docs/adr/0028-protection-addons.md) | limiter les fichiers transmis et refuser les armes sans attribution |
 
 Statut de chaque décision et modèle d'ADR : [docs/adr/README.md](docs/adr/README.md).
 
