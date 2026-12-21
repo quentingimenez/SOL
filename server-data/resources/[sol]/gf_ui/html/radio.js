@@ -1,3 +1,10 @@
+function anchorRadio(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const hint = $('#radio-hint');
+    hint.style.setProperty('--radar-right', (100 * x) + 'vw');
+    hint.style.setProperty('--radar-bottom', Math.max(0, 100 * (1 - y)) + 'vh');
+}
+
 // Les quatre places sont visuelles uniquement : toutes les voix restent audibles.
 function renderRadio(data) {
     const panel = $('#team-radio');

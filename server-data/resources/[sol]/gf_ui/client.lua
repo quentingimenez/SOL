@@ -109,7 +109,33 @@ local function afficher(msg)
     TriggerEvent('gf_ui:hudMessage', msg)
 end
 
+-- Coin bas droit du radar standard (frontend.xml). Les coordonnées normalisées
+-- suivent le ratio choisi dans GTA et la zone de sécurité, même en 4:3 étiré.
+local suiviRadio
+
+local function ancrerRadio()
+    if not suiviRadio then return end
+    SetScriptGfxAlign(string.byte('L'), string.byte('B'))
+    local x, y = GetScriptGfxPosition(-0.0045 + 0.150, 0.002)
+    ResetScriptGfxAlign()
+    if x ~= suiviRadio.x or y ~= suiviRadio.y then
+        suiviRadio.x, suiviRadio.y = x, y
+        SendNUIMessage({ type = 'radio_anchor', x = x, y = y })
+    end
+    SetTimeout(500, suiviRadio.rappel)
+end
+
 AddEventHandler('gf_ui:radio', function(data)
+    if data.team ~= 'A' and data.team ~= 'B' then
+        suiviRadio = nil
+    elseif not suiviRadio then
+        local session = {}
+        suiviRadio = session
+        session.rappel = function()
+            if suiviRadio == session then ancrerRadio() end
+        end
+        ancrerRadio()
+    end
     SendNUIMessage({ type = 'radio', data = data })
 end)
 

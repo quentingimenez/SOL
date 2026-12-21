@@ -1072,8 +1072,8 @@ body:has(#loadout:not(.hidden), #match-results:not(.hidden)) :is(#team-radio, #r
 
 #radio-hint {
   position: absolute;
-  left: calc(2.5vw + 27vh);
-  bottom: 4vh;
+  left: calc(var(--radar-right) + clamp(5px, .7vh, 10px));
+  bottom: var(--radar-bottom);
   display: flex;
   align-items: center;
   gap: .55em;
@@ -1094,5 +1094,5 @@ body:has(#loadout:not(.hidden), #match-results:not(.hidden)) :is(#team-radio, #r
 }
 #radio-hint.transmitting kbd { color: #0c2215; background: #8dffae; }
 @media (max-aspect-ratio: 3/2), (max-width: 1000px) {
-  #radio-hint { left: 2.5vw; bottom: 23vh; }
+  #radio-hint { font-size: clamp(12px, 1.03vw, 16px); gap: .34em; padding-inline: .22em .4em; }
 }
