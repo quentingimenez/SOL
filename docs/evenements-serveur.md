@@ -91,7 +91,7 @@ même s'ils sont normalement émis par son script.
 | `gf_admin:panelJournal` | panneau `gf_admin` (onglet JOURNAL, pages) | page entière 1 à 10000 ; droit `journal.voir` vérifié côté serveur | 500 ms par joueur | oui | réponse `gf_admin:panelJournalData` sans identifiant d'administrateur ni de cible |
 | `gf_admin:panelErase` | panneau `gf_admin` (onglet JOURNAL, EFFACER LE JOURNAL, deux clics) | aucun argument ; droit `journal.effacer` vérifié côté serveur | 1 par seconde et par joueur | oui | fondateur seul ; une ligne de trace `journal_efface` reste après l'effacement |
 | `gf_admin:spectateEnded` | `gf_admin/client.lua` (arrêt local de la caméra : respawn de l'admin, cible introuvable après 5 s) | `source` joueur ; arguments ignorés ; retire uniquement l'état de son émetteur | 1 / 500 ms par joueur | non | Réconciliation d'un arrêt décidé par le client : restaure le monde d'origine et vide l'état, sans renvoyer `gf_admin:spectateStop` ni message. Sans vue en cours, aucun effet. |
-| `gf_screen:frame` | joueur regardé (client `gf_screen`) | table `{ image, meta }` : `source` présent dans `Viewer`, image WebP (`data:image/webp;base64,`) ou JPEG (`data:image/jpeg;base64,`) de longueur ≤ `Config.MaxFrameChars`, `meta` validée champ par champ (types et bornes, chaînes tronquées ; méta invalide → `nil`) | débit `Config.Presets[preset].fps` + 1 par seconde et par joueur, fenêtre fixe de 1000 ms (les images invalides ne consomment pas) | non | Relais latent à 1500000 octets (`Config.ForwardBps`), transmis uniquement à l'admin qui regarde. Aucune notification, aucun stockage ; émetteur = joueur regardé. |
+| `gf_screen:frame` | joueur regardé (client `gf_screen`) | `{ session, revision, seq, frames, meta }`, vue et révision actives pour `source`, 1 à 3 images VP8 horodatées, au plus `Config.MaxFrameBytes` octets au total, méta validée | réserves par cible pour les images, les fragments et les accusés | non | Le serveur accuse réception auprès de la cible et relaie le lot accepté au seul admin de cette vue, sans le stocker. |
 | `gf_testbridge:clientPret` | `gf_testbridge/client.lua` (boucle de disponibilité) | aucun argument ; réservé au développement, le serveur imprime seulement l'`id` de l'émetteur (aucun état de jeu modifié) | aucun | non | Passerelle de test NUI : ressource jamais `ensure` dans `server.cfg`, arrêtée si `gf_dev_testbridge` ne vaut pas `"true"`. |
 | `gf_testbridge:rapport` | `gf_testbridge/client.lua` (après `gf_bridge open`, `close` ou `status`) | rapport normalisé par `GfTestbridge.ligne` (page, action, état, calques, sommet, détail) ; rapport invalide ignoré ; réservé au développement | aucun | non | Ligne de journal consommée par `scripts/verifier_nui.py` ; aucune donnée de jeu modifiée. |
 | `baseevents:onPlayerKilled` | `[cfx-default] baseevents/deathevents.lua` (client) | killerId client ignoré ; tueur dérivé de `lastDamager` (< `Config.KillCreditWindow` = 10 s, même mode), victime réellement morte si `Config.ValidateDeathHealth`, anti-doublon 1,5 s, distance max `Config.MaxKillDistance` | aucun dédié ; anti-doublon 1,5 s et refus journalisé au plus 1/min/joueur | non | Le tueur vient exclusivement de `weaponDamageEvent` côté serveur ; l'arme du client ne sert, à défaut, que si elle est connue du serveur. Sans dégât serveur récent, aucun kill n'est crédité. |
@@ -104,45 +104,57 @@ même s'ils sont normalement émis par son script.
 
 ## Détail : payload de `gf_screen:frame`
 
-Le joueur regardé envoie l'image et ses données d'état au serveur avec
-`TriggerLatentServerEvent('gf_screen:frame', Config.UploadBps, { image = image, meta = meta })`
-: l'envoi latent utilise `Config.UploadBps`, soit 1000000 octets par seconde.
+Le serveur attribue un numéro de vue `session` et une `revision` qui change à
+chaque préréglage. Il transmet à la cible ces deux entiers, `preset` et
+`bps` par `gf_screen:captureStart`. L'admin reçoit `gf_screen:viewStart`
+avec `session`, `target`, `name` et `preset`. Seul le serveur choisit les deux
+joueurs. Les arrêts `captureStop` et `viewStop` portent la session à fermer.
 
-L'image est une chaîne qui commence par `data:image/webp;base64,` ou par
-`data:image/jpeg;base64,`. Sa longueur, préfixe compris, ne dépasse pas
-`Config.MaxFrameChars` (600000 caractères). Tout autre préfixe ou toute image
-plus longue est écartée avant tout relais.
+Chaque envoi latent `gf_screen:frame` porte ces deux numéros, une séquence
+`seq` croissante depuis 1 et une liste dense `frames` de 1 à 3 images. Chaque
+entrée contient `ts` (ms depuis le début de la capture), `key` (booléen) et
+`data` (octets VP8). Seules les pages NUI échangent du base64 avec le client
+Lua. Les temps sont strictement croissants dans le lot. La somme des longueurs
+est plafonnée à 130 496 octets. Le type et les dimensions de chaque image clé
+sont contrôlés dans l'en-tête VP8 avant le relais et avant le décodage.
+Les champs étrangers aux images sont écartés. Les images d'une vue fermée
+ou d'un ancien réglage ne sont jamais relayées à un autre admin.
 
 La table `meta` contient dix champs, validés un par un :
 
 - `hp` : entier entre 0 et 100 ;
 - `armour` : entier entre 0 et 100 ;
-- `weapon` : chaîne de 32 caractères au plus, vide si le joueur a les mains
+- `weapon` : chaîne de 32 octets au plus, vide si le joueur a les mains
   nues ;
 - `clip` : entier entre 0 et 9999 ;
 - `ammo` : entier entre 0 et 9999 ;
-- `mode` : chaîne de 16 caractères au plus ;
+- `mode` : chaîne de 16 octets au plus ;
 - `vehicle` : booléen ;
 - `speed` : nombre entre 0 et 999, en km/h ;
 - `w` : entier entre 1 et 4096 ;
 - `h` : entier entre 1 et 4096.
 
 Les chaînes `weapon` et `mode` sont tronquées respectivement à 32 et 16
-caractères. Si la méta est invalide, l'image est tout de même relayée avec
-`meta = nil` : la visionneuse affiche alors l'image sans barre d'informations.
+octets. Si la méta est invalide, le serveur relaie les images avec
+`meta = nil`. La visionneuse efface alors les données du joueur.
 
-Le débit est limité à `Config.Presets[preset].fps` + 1 images par seconde et par
-joueur, dans une fenêtre fixe de 1000 ms. Les images invalides sont rejetées
-avant le comptage et ne consomment aucun quota. En `ultra`, le plafond est ainsi
-de 16 images par seconde (15 i/s de capture + 1).
+Le client espace les lots selon leur coût en fragments, avec une seule
+attente locale et au plus 64 fragments sans accusé. L'accusé
+`gf_screen:ack` revient à la cible avec `session`, `revision` et `seq`, sans
+données vidéo. Il confirme l'arrivée d'un lot valide même si le serveur limite
+le relais. À la fermeture ou au changement de qualité, les envois en vol
+restent décomptés jusqu'à leur accusé ou la fin du délai de garde de deux
+secondes prévu par `Config.DrainMs`. Le serveur limite les accusés à 64 par
+seconde avec une réserve de 64. Il limite séparément les images (réserve
+égale à la cadence + 1, rechargée à la cadence du préréglage) et le volume
+en fragments.
+Le débit de montée tient compte de `rateLimiter_latentEventFlood_rate`.
+Il utilise au plus un tiers des fragments autorisés, à 409 400 octets/s au maximum.
+Le détail du calcul figure dans [l'ADR 0024](adr/0024-ecran-admin-direct.md).
 
-Le serveur relaie alors l'image à l'administrateur qui regarde avec
-`TriggerLatentClientEvent('gf_screen:frame', admin, Config.ForwardBps, { image, meta, preset })`,
-où `Config.ForwardBps` vaut 1500000 octets par seconde. La page NUI reçoit
-ensuite `SendNUIMessage` avec `{ type = 'viewStart', name, preset }` au début de
-la vue, puis `{ type = 'frame', data = image, meta = meta, preset = preset }`
-pour chaque image. L'émetteur de l'événement serveur est le joueur regardé :
-aucune notification n'est envoyée et aucune image n'est stockée.
+Le serveur relaie `gf_screen:frame` par `TriggerLatentClientEvent` à
+`Config.ForwardBps` (1 500 000 octets/s), avec le préréglage qu'il a retenu.
+Le client admin vérifie la session avant de transmettre le lot à sa page.
 
 ## Détail : validation du véhicule de mode
 

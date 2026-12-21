@@ -39,18 +39,18 @@ local USAGE = 'Usage : screen <id> (ex. screen 12) ; screen seul pour arrêter.'
 local REFUS = 'Réservé aux administrateurs.'
 local CONSOLE = '[gf_screen] Commande à utiliser en jeu.'
 local QUALITE_INCONNUE = 'Qualité inconnue : basse, moyenne, haute ou ultra.'
-local PREFIXE_WEBP = 'data:image/webp;base64,'
-local PREFIXE_JPEG = 'data:image/jpeg;base64,'
 local DEFAUT = 'haute'
 local PRESETS = {
-    basse = { width = 640, fps = 3, quality = 0.5 },
-    moyenne = { width = 960, fps = 5, quality = 0.6 },
-    haute = { width = 1280, fps = 8, quality = 0.7 },
-    ultra = { width = 1280, fps = 15, quality = 0.6 },
+    basse = { width = 640, fps = 15, bitrate = 500000 },
+    moyenne = { width = 960, fps = 24, bitrate = 1000000 },
+    haute = { width = 1280, fps = 30, bitrate = 1400000 },
+    ultra = { width = 1280, fps = 30, bitrate = 2000000 },
 }
-local UPLOAD_BPS = 1000000
+local UPLOAD_BPS = 409400
 local LATENT_OCTETS = 1500000
-local MAX_CHARS = 600000
+local MAX_BYTES = 130496
+local CLE = '\16\0\0\157\1\42\0\5\208\2'
+local DELTA = '\17\0\0'
 local MAX_SECONDS = 600
 
 -- Ids distincts pour éviter tout état résiduel : 1 et 2 administrateurs,
@@ -75,6 +75,7 @@ local commands = {}      -- RegisterCommand : commands[nom] = handler
 local handlers = {}      -- RegisterNetEvent
 local eventHandlers = {} -- AddEventHandler
 
+local captures, attendus, limiteServeur = {}, {}, '600'
 local now = 1000
 local sequence = 0
 local function prochainOrdre()
@@ -121,8 +122,13 @@ local env = setmetatable({
     GetPlayerName = function(id) return names[id] end,
     GetPlayers = function() return { '1', '2', '3', '4', '5', '6' } end,
     GetGameTimer = function() return now end,
+    GetConvar = function(nom, defaut)
+        assert(nom == 'rateLimiter_latentEventFlood_rate' and defaut == '150')
+        return limiteServeur
+    end,
     GetResourceState = function() return 'started' end,
     TriggerClientEvent = function(name, target, data)
+        if name == 'gf_screen:captureStart' then captures[target] = { params = data, seq = 0 } end
         journaliser('client', name, target, data)
     end,
     -- Signature du contrat : name, target, bytes, data.
@@ -144,6 +150,8 @@ env._G = env
 local chunkConfig = assert(loadfile(base .. 'config.lua', 't', env),
     'gf_screen/config.lua introuvable')
 chunkConfig()
+check(env.Config.Presets.haute.fps >= 30, 'la qualité de départ doit pouvoir relayer 30 images/s')
+assert(loadfile(base .. 'flux.lua', 't', env))()
 local chunkServer = assert(loadfile(base .. 'server.lua', 't', env),
     'gf_screen/server.lua introuvable')
 chunkServer()
@@ -167,15 +175,26 @@ local function appeler(src, args)
     handler(src, args)
 end
 
--- L'événement client lit `source` dans env et reçoit une table { image, meta }.
+-- L'événement client lit `source` dans env et reçoit un lot horodaté identifié.
 local function envoyerPayload(src, payload)
     env.source = src
     local handler = assert(handlers['gf_screen:frame'], 'event gf_screen:frame absent')
     handler(payload)
 end
 
-local function envoyerImage(src, image, meta)
-    envoyerPayload(src, { image = image, meta = meta })
+local function envoyerImage(src, image, meta, delta, brut)
+    local octets = brut and image or (delta and DELTA or CLE) .. image
+    local c = captures[src]
+    c.seq = c.seq + 1
+    local charge = {
+        session = c.params.session, revision = c.params.revision, seq = c.seq,
+        frames = { { ts = c.seq * 33, key = not delta, data = octets } }, meta = meta,
+    }
+    attendus[image] = {
+        session = c.params.session, revision = c.params.revision, seq = c.seq,
+        frames = { { ts = c.seq * 33, key = not delta, data = octets } }, meta = meta,
+    }
+    envoyerPayload(src, charge)
 end
 
 local function depart(src)
@@ -264,22 +283,17 @@ local function metaExact(meta, attendu)
     return compte == 10
 end
 
--- Donnée latente exacte : image, preset et, seulement si elle est valide, meta.
--- Quand meta est nil, la clé `meta` doit être ABSENTE (data a deux clés).
+-- Aucune donnée arbitraire transmise. Le serveur fixe le préréglage.
 local function frameDataExact(e, image, preset, meta)
-    if type(e) ~= 'table' or type(e.data) ~= 'table' then return false end
-    local compte = 0
-    for cle, valeur in pairs(e.data) do
-        compte = compte + 1
-        if cle ~= 'image' and cle ~= 'meta' and cle ~= 'preset' then return false end
-        if cle == 'image' and valeur ~= image then return false end
-        if cle == 'preset' and valeur ~= preset then return false end
-        if cle == 'meta' then
-            if meta == nil or not metaExact(valeur, meta) then return false end
-        end
-    end
-    if meta == nil then return compte == 2 end
-    return compte == 3
+    local attendu = attendus[image]
+    if not attendu or not e or not e.data or type(e.data.frames) ~= 'table' then return false end
+    local d = e.data
+    if not dataExact(e, meta and 6 or 5, {
+        session = attendu.session, revision = attendu.revision, seq = attendu.seq,
+        frames = d.frames, preset = preset, meta = d.meta,
+    }) then return false end
+    return #d.frames == 1 and dataExact({ data = d.frames[1] }, 3, attendu.frames[1])
+        and ((meta == nil and d.meta == nil) or metaExact(d.meta, meta))
 end
 
 -- Suite ordonnée des seuls effets observables (envois, notifications, audits).
@@ -365,13 +379,13 @@ for _, nom in ipairs({ 'basse', 'moyenne', 'haute', 'ultra' }) do
     end
     check(type(preset) == 'table' and compte == 3
         and preset.width == attendu.width and preset.fps == attendu.fps
-        and preset.quality == attendu.quality,
-        ('Config.Presets.%s exact (3 clés : width, fps, quality)'):format(nom))
+        and preset.bitrate == attendu.bitrate,
+        ('Config.Presets.%s exact (3 clés : width, fps, bitrate)'):format(nom))
 end
 check(Config.DefaultPreset == DEFAUT, 'Config.DefaultPreset = haute')
 check(Config.UploadBps == UPLOAD_BPS, 'Config.UploadBps exact')
 check(Config.ForwardBps == LATENT_OCTETS, 'Config.ForwardBps exact')
-check(Config.MaxFrameChars == MAX_CHARS, 'Config.MaxFrameChars exact')
+check(Config.MaxFrameBytes == MAX_BYTES, 'Config.MaxFrameBytes exact')
 check(Config.MaxSeconds == MAX_SECONDS, 'Config.MaxSeconds exact')
 
 -- ---------------------------------------------------------------------------
@@ -412,6 +426,12 @@ check(#notices == 1 and notice(1, USAGE) ~= nil, 'usage sans vue : message exact
 check(aucunAutreEffet(), 'usage sans vue : aucun événement, print ni audit')
 
 -- ---------------------------------------------------------------------------
+for _, invalide in ipairs({ '0', '-1', '3.2', 'inconnu', '2147483648' }) do
+    reinitialiser()
+    appeler(1, { invalide })
+    check(aucunAutreEffet() and notice(1, 'Joueur ' .. invalide .. ' introuvable.'), 'identifiant refusé ' .. invalide)
+end
+
 -- 6. Cible introuvable : l'id demandé apparaît dans le message.
 -- ---------------------------------------------------------------------------
 reinitialiser()
@@ -453,14 +473,14 @@ verifierSuite({
 local capture = entry('client', 'gf_screen:captureStart')
 check(capture ~= nil and capture.target == 3
     and dataExact(capture, 4, {
-        fps = PRESETS[DEFAUT].fps, width = PRESETS[DEFAUT].width,
-        quality = PRESETS[DEFAUT].quality, format = 'webp',
+        session = capture.data.session, revision = 1, preset = DEFAUT, bps = UPLOAD_BPS,
     }),
-    'départ réussi : captureStart exact (4 clés, format webp) vers la cible')
+    'départ réussi : captureStart exact (4 clés, session et budget) vers la cible')
+check(math.type(capture.data.session) == 'integer' and capture.data.session > 0, 'session entière positive')
 local vue = entry('client', 'gf_screen:viewStart')
 check(vue ~= nil and vue.target == 1
-    and dataExact(vue, 3, { target = 3, name = names[3], preset = DEFAUT }),
-    'départ réussi : viewStart exact (3 clés) vers l’admin')
+    and dataExact(vue, 4, { session = capture.data.session, target = 3, name = names[3], preset = DEFAUT }),
+    'départ réussi : viewStart exact (4 clés) vers l’admin')
 check(#audits == 1 and audits[1] ~= nil and audits[1].src == 1
     and audits[1].action == 'screen' and audits[1].cible == 3
     and audits[1].details == ('qualite=%s'):format(DEFAUT),
@@ -484,7 +504,7 @@ check(#notices == 1 and notice(2,
 check(aucunAutreEffet(), 'cible déjà regardée : aucun événement ni audit')
 
 reinitialiser()
-local imageH = PREFIXE_WEBP .. 'AAAABBBB'
+local imageH = 'AAAABBBB'
 envoyerImage(3, imageH)
 local transH = entries('latent', 'gf_screen:frame')
 check(#transH == 1 and transH[1] ~= nil and transH[1].target == 1
@@ -504,7 +524,7 @@ appeler(1, { '3', 'turbo' })
 check(#notices == 1 and notice(1, QUALITE_INCONNUE) ~= nil,
     'préréglage inconnu pendant une vue : message exact')
 check(aucunAutreEffet(), 'préréglage inconnu pendant une vue : aucun autre effet')
-local imageInconnue = PREFIXE_WEBP .. 'VUEINTACTE'
+local imageInconnue = 'VUEINTACTEXX'
 envoyerImage(3, imageInconnue)
 local transInconnue = entries('latent', 'gf_screen:frame')
 check(#transInconnue == 1
@@ -544,26 +564,25 @@ check(aucunAutreEffet(), 'arrêt : aucun événement ni audit résiduel')
 local function verifierPreset(preset, admin, cible)
     reinitialiser()
     appeler(admin, { tostring(cible), preset })
-    local p = PRESETS[preset]
     local capturePreset = entry('client', 'gf_screen:captureStart')
     check(capturePreset ~= nil and capturePreset.target == cible
         and dataExact(capturePreset, 4, {
-            fps = p.fps, width = p.width, quality = p.quality, format = 'webp',
+            session = capturePreset.data.session, revision = 1, preset = preset, bps = UPLOAD_BPS,
         }),
         ('préréglage %s : captureStart exact (4 clés)'):format(preset))
     local vuePreset = entry('client', 'gf_screen:viewStart')
     check(vuePreset ~= nil and vuePreset.target == admin
-        and dataExact(vuePreset, 3, {
-            target = cible, name = names[cible], preset = preset,
+        and dataExact(vuePreset, 4, {
+            session = capturePreset.data.session, target = cible, name = names[cible], preset = preset,
         }),
-        ('préréglage %s : viewStart exact (3 clés)'):format(preset))
+        ('préréglage %s : viewStart exact (4 clés)'):format(preset))
     check(notice(admin,
             ('Écran de %s (%s). Tape screen pour arrêter.'):format(names[cible], preset)) ~= nil,
         ('préréglage %s : notification exacte avec le préréglage'):format(preset))
     check(#audits == 1 and audits[1].details == ('qualite=%s'):format(preset),
         ('préréglage %s : audit avec details'):format(preset))
     reinitialiser()
-    local imagePreset = PREFIXE_JPEG .. ('PRESET%s'):format(preset)
+    local imagePreset = 'QUJDREVGRw=='
     envoyerImage(cible, imagePreset)
     local transPreset = entries('latent', 'gf_screen:frame')
     check(#transPreset == 1 and transPreset[1].target == admin
@@ -587,7 +606,7 @@ check(entry('client', 'gf_screen:captureStart') ~= nil,
     'changement de préréglage : vue initiale basse')
 reinitialiser()
 for i = 1, PRESETS.basse.fps + 1 do
-    envoyerImage(3, PREFIXE_JPEG .. ('VIEUX%02d'):format(i))
+    envoyerImage(3, ('VIEUXX%02d'):format(i))
 end
 check(#entries('latent', 'gf_screen:frame') == PRESETS.basse.fps + 1,
     'changement de préréglage : quota basse consommé')
@@ -597,14 +616,14 @@ check(#entries('client', 'gf_screen:captureStop') == 0
     and #entries('client', 'gf_screen:viewStart') == 0
     and #notices == 0 and #audits == 0 and #prints == 0,
     'changement de préréglage : aucun arrêt, notification ni audit')
+local transInitial = entries('latent', 'gf_screen:frame')
 local nouveaux = entries('client', 'gf_screen:captureStart')
 check(#nouveaux == 1 and dataExact(nouveaux[1], 4, {
-        fps = PRESETS.haute.fps, width = PRESETS.haute.width,
-        quality = PRESETS.haute.quality, format = 'webp',
+        session = transInitial[1].data.session, revision = 2, preset = 'haute', bps = UPLOAD_BPS,
     }),
     'changement de préréglage : un seul nouveau captureStart aux valeurs haute')
 for i = 1, PRESETS.haute.fps + 1 do
-    envoyerImage(3, PREFIXE_JPEG .. ('NOUVEAU%02d'):format(i))
+    envoyerImage(3, ('NEUFXX%02d'):format(i))
 end
 local transChangement = entries('latent', 'gf_screen:frame')
 local totalAttendu = (PRESETS.basse.fps + 1) + (PRESETS.haute.fps + 1)
@@ -614,10 +633,10 @@ check(#transChangement == totalAttendu,
 for i = PRESETS.basse.fps + 2, totalAttendu do
     check(transChangement[i] ~= nil
         and frameDataExact(transChangement[i],
-            PREFIXE_JPEG .. ('NOUVEAU%02d'):format(i - PRESETS.basse.fps - 1), 'haute', nil),
+            ('NEUFXX%02d'):format(i - PRESETS.basse.fps - 1), 'haute', nil),
         ('changement de préréglage : image %d relayée avec le nouveau preset'):format(i))
 end
-envoyerImage(3, PREFIXE_JPEG .. 'AUDELA')
+envoyerImage(3, 'AUDELAXX')
 check(#entries('latent', 'gf_screen:frame') == totalAttendu,
     'changement de préréglage : image au-delà du nouveau quota ignorée')
 reinitialiser()
@@ -647,7 +666,7 @@ check(notice(1, USAGE) ~= nil, 'durée conservée : nettoyage complet')
 -- 15. Image reçue sans vue en cours : aucun envoi.
 -- ---------------------------------------------------------------------------
 reinitialiser()
-envoyerImage(3, PREFIXE_JPEG .. 'SANSVIEWER', metaValide())
+envoyerImage(3, 'SANSVIEWERXX', metaValide())
 check(aucunEffet(), 'frame sans viewer : aucun événement, notification ni audit')
 
 -- ---------------------------------------------------------------------------
@@ -659,41 +678,43 @@ check(entry('client', 'gf_screen:captureStart') ~= nil,
     'formats : vue démarrée sur la cible 4 en moyenne')
 reinitialiser()
 
-local imageWebp = PREFIXE_WEBP .. 'WEBPACCEPTEE'
-envoyerImage(4, imageWebp)
-local transWebp = entries('latent', 'gf_screen:frame')
-check(#transWebp == 1 and transWebp[1].target == 1
-    and transWebp[1].bytes == LATENT_OCTETS
-    and frameDataExact(transWebp[1], imageWebp, 'moyenne', nil),
-    'image webp : acceptée et relayée')
+local imageCle = 'AQABAQ=='
+envoyerImage(4, imageCle)
+local transCle = entries('latent', 'gf_screen:frame')
+check(#transCle == 1 and transCle[1].target == 1
+    and transCle[1].bytes == LATENT_OCTETS
+    and frameDataExact(transCle[1], imageCle, 'moyenne', nil),
+    'image clé VP8 : acceptée et relayée')
 
-local imageJpeg = PREFIXE_JPEG .. 'JPEGACCEPTEE'
-envoyerImage(4, imageJpeg)
-local transJpeg = entries('latent', 'gf_screen:frame')
-check(#transJpeg == 2 and frameDataExact(transJpeg[2], imageJpeg, 'moyenne', nil),
-    'image jpeg : acceptée et relayée')
+local imageDelta = 'AwQFAwQF'
+envoyerImage(4, imageDelta, nil, true)
+local transDelta = entries('latent', 'gf_screen:frame')
+check(#transDelta == 2 and frameDataExact(transDelta[2], imageDelta, 'moyenne', nil),
+    'image différentielle VP8 : acceptée et relayée')
 
 local avantRefus = #entries('latent', 'gf_screen:frame')
-envoyerImage(4, 'data:image/png;base64,AAAA')
+for _, invalide in ipairs({ 'data:image/png;base64,AAAA', 'data:image/webp;base64,AAAA', 'data:image/jpeg;base64,AAAA' }) do
+    envoyerImage(4, invalide, nil, false, true)
+end
 check(#entries('latent', 'gf_screen:frame') == avantRefus,
     'autre préfixe : aucun envoi')
-envoyerPayload(4, PREFIXE_JPEG .. 'CHAINESEULE')
+envoyerPayload(4, 'CHAINESEULE')
 check(#entries('latent', 'gf_screen:frame') == avantRefus,
     'payload chaîne seule : aucun envoi')
-local imageGrande = PREFIXE_JPEG .. string.rep('A', MAX_CHARS)
-check(#imageGrande > MAX_CHARS,
+local imageGrande = string.rep('A', MAX_BYTES + 4)
+check(#imageGrande > MAX_BYTES,
     'image trop grande : charge utile construite au-delà de la limite')
-envoyerImage(4, imageGrande)
+envoyerImage(4, CLE .. imageGrande, nil, false, true)
 check(#entries('latent', 'gf_screen:frame') == avantRefus,
     'image trop longue : aucun envoi')
 
 -- Les images invalides ne consomment pas de quota : les images valides suivantes
--- passent encore après les trois refus, puis la suivante est bien bloquée.
+-- passent encore après les refus, puis la suivante est bien bloquée.
 local quota = PRESETS.moyenne.fps + 1
-for i = 3, quota do envoyerImage(4, PREFIXE_JPEG .. ('VALIDE%02d'):format(i)) end
+for i = 3, quota do envoyerImage(4, ('VALIDE%02d'):format(i)) end
 check(#entries('latent', 'gf_screen:frame') == quota,
     'images invalides : aucun quota consommé')
-envoyerImage(4, PREFIXE_JPEG .. 'EXCEDENT')
+envoyerImage(4, 'EXCEDENT')
 check(#entries('latent', 'gf_screen:frame') == quota,
     'images invalides : image suivante ignorée après épuisement du quota')
 reinitialiser()
@@ -709,7 +730,7 @@ local metaComplete = metaValide({
     hp = 100, armour = 0, weapon = 'WEAPON_SNSPISTOL', clip = 7, ammo = 1234,
     mode = 'lobby', vehicle = true, speed = 999, w = 4096, h = 1,
 })
-local imageMeta = PREFIXE_WEBP .. 'METACOMPLETE'
+local imageMeta = 'METACOMPLETE'
 envoyerImage(5, imageMeta, metaComplete)
 local transMeta = entries('latent', 'gf_screen:frame')
 check(#transMeta == 1 and transMeta[1].target == 1
@@ -745,13 +766,13 @@ for _, cas in ipairs(casMetaInvalides) do
     reinitialiser()
     appeler(1, { '3', 'basse' })
     reinitialiser()
-    local imageCas = PREFIXE_JPEG .. 'METAINVALIDE'
+    local imageCas = 'METAINVALIDE'
     envoyerImage(3, imageCas, cas[2])
     local transCas = entries('latent', 'gf_screen:frame')
     check(#transCas == 1 and transCas[1].bytes == LATENT_OCTETS
         and transCas[1].target == 1
         and frameDataExact(transCas[1], imageCas, 'basse', nil),
-        ('meta invalide (%s) : image relayée avec data à deux clés'):format(cas[1]))
+        ('meta invalide (%s) : image relayée sans meta'):format(cas[1]))
     check(transCas[1] == nil or transCas[1].data.meta == nil,
         ('meta invalide (%s) : clé meta absente'):format(cas[1]))
     reinitialiser()
@@ -764,7 +785,7 @@ end
 reinitialiser()
 appeler(1, { '3', 'haute' })
 reinitialiser()
-local imageLongue = PREFIXE_JPEG .. 'TRONCATURE'
+local imageLongue = 'TRONCATUREXX'
 envoyerImage(3, imageLongue, metaValide({
     weapon = string.rep('w', 40), mode = string.rep('m', 20),
 }))
@@ -790,7 +811,7 @@ local function verifierDebit(preset, admin, cible)
     local limite = PRESETS[preset].fps + 1
     local images = {}
     for i = 1, limite do
-        images[i] = PREFIXE_JPEG .. ('%s-%03d'):format(label, i)
+        images[i] = ('TEST%04d'):format(i)
         envoyerImage(cible, images[i])
     end
     local trans = entries('latent', 'gf_screen:frame')
@@ -802,11 +823,11 @@ local function verifierDebit(preset, admin, cible)
             and frameDataExact(trans[i], images[i], preset, nil),
             ('débit %s : image %d exacte vers le seul admin'):format(label, i))
     end
-    envoyerImage(cible, PREFIXE_JPEG .. label .. '-REFUSEE')
+    envoyerImage(cible, 'REFUSEEX')
     check(#entries('latent', 'gf_screen:frame') == limite,
         ('débit %s : image suivante ignorée'):format(label))
     now = now + 1000
-    local imagePlus = PREFIXE_JPEG .. label .. '-PLUS'
+    local imagePlus = 'PLUS'
     envoyerImage(cible, imagePlus)
     local transPlus = entries('latent', 'gf_screen:frame')
     check(#transPlus == limite + 1 and transPlus[limite + 1] ~= nil
@@ -821,7 +842,7 @@ verifierDebit('basse', 1, 3)
 verifierDebit('moyenne', 2, 4)
 verifierDebit('haute', 1, 5)
 verifierDebit('ultra', 2, 3)
-check(PRESETS.ultra.fps + 1 == 16, 'débit ultra : plafond explicite de 16 images/s')
+check(PRESETS.ultra.fps + 1 == 31, 'débit ultra : plafond explicite de 31 images/s')
 
 -- ---------------------------------------------------------------------------
 -- 21. Transmission au seul admin qui regarde.
@@ -831,7 +852,7 @@ appeler(2, { '5', 'basse' })
 check(entry('client', 'gf_screen:captureStart') ~= nil,
     'transmission : vue démarrée sur 5 par l’admin 2')
 reinitialiser()
-local imageN = PREFIXE_WEBP .. 'NSEUL'
+local imageN = 'NSEULXXX'
 envoyerImage(5, imageN, metaValide())
 local transN = entries('latent', 'gf_screen:frame')
 check(#transN == 1 and transN[1] ~= nil and transN[1].target == 2
@@ -840,8 +861,10 @@ check(#transN == 1 and transN[1] ~= nil and transN[1].target == 2
     'transmission : image envoyée au seul admin 2')
 check(#entriesVers('latent', 'gf_screen:frame', 1) == 0,
     'transmission : aucun envoi à l’admin 1')
-check(#entriesVers('client', nil, 5) == 0,
-    'transmission : aucun événement vers la cible')
+local ack = entriesVers('client', 'gf_screen:ack', 5)
+check(#entriesVers('client', nil, 5) == 1 and #ack == 1
+    and dataExact(ack[1], 3, { session = transN[1].data.session, revision = 1, seq = 1 }),
+    'transmission : seul un accusé sans image revient à la cible')
 reinitialiser()
 arret(2, 'transmission')
 
@@ -871,8 +894,8 @@ check(#audits == 1 and audits[1].cible == 4
 local captureChangement = entry('client', 'gf_screen:captureStart')
 check(captureChangement ~= nil
     and dataExact(captureChangement, 4, {
-        fps = PRESETS.moyenne.fps, width = PRESETS.moyenne.width,
-        quality = PRESETS.moyenne.quality, format = 'webp',
+        session = entry('client', 'gf_screen:viewStart').data.session,
+        revision = 1, preset = 'moyenne', bps = UPLOAD_BPS,
     }),
     'changement de cible : captureStart aux valeurs du nouveau préréglage')
 reinitialiser()
@@ -972,5 +995,121 @@ check(entry('client', 'gf_screen:captureStart') ~= nil
 logActionErreur = false
 reinitialiser()
 arret(1, 'LogAction protégé')
+
+-- Nettoyage immédiat par playerDropped, même si le nom figure encore
+-- dans les données du serveur au moment où le handler s'exécute.
+reinitialiser()
+appeler(1, { '3' })
+depart(1)
+reinitialiser()
+appeler(2, { '3' })
+check(#entriesVers('client', 'gf_screen:captureStart', 3) == 1, 'cible reprise dès le départ de l’admin')
+reinitialiser()
+envoyerPayload(3, false)
+envoyerPayload(3, nil)
+check(aucunEffet(), 'paquets invalides sur une vraie vue')
+depart(3)
+check(#entriesVers('client', 'gf_screen:viewStop', 2) == 1, 'départ de la cible traité sans attendre la boucle')
+
+-- Des transferts latents peuvent finir après un changement, même sur la même cible.
+reinitialiser()
+appeler(1, { '3' })
+envoyerImage(3, 'YWJj')
+local ancien = attendus.YWJj
+appeler(1, { '3', 'ultra' })
+reinitialiser()
+envoyerPayload(3, ancien)
+check(aucunEffet(), 'rejet du transfert de la qualité précédente')
+envoyerImage(3, 'ZGVm')
+local reste = attendus.ZGVm
+arret(1, 'ancienne session')
+appeler(2, { '3', 'ultra' })
+reinitialiser()
+envoyerPayload(3, ancien)
+envoyerPayload(3, reste)
+envoyerPayload(4, reste)
+check(aucunEffet(), 'aucune fuite après passage à un autre admin')
+local id = captures[3].params.session
+check(id ~= ancien.session, 'une vue rouverte possède un nouvel identifiant')
+local lot = { session = id, revision = 1, seq = 1, preset = 'basse', admin = 1,
+    frames = { { data = CLE .. 'YWJj', key = true, ts = 0 }, { data = DELTA .. 'YQ==', key = false, ts = 33 },
+        { data = DELTA .. 'Yg==', key = false, ts = 67 } } }
+for _, invalide in ipairs({ 0, -1, 0.1, '1', 0/0, math.huge, 999999999 }) do
+    lot.seq = invalide
+    envoyerPayload(3, lot)
+end
+check(aucunEffet(), 'les numéros invalides sont refusés')
+for i = 1, 11 do
+    lot.seq = i
+    envoyerPayload(3, lot)
+end
+local lots = entries('latent', 'gf_screen:frame')
+check(#lots == 10, 'quota de 31 images : dix lots de trois passent, le onzième est refusé')
+check(lots[1].target == 2 and lots[1].data.preset == 'ultra'
+    and lots[1].data.admin == nil and #lots[1].data.frames == 3, 'destinataire et qualité imposés par le serveur')
+arret(2, 'vérification des lots')
+
+-- Le plafond en fragments s'applique aussi aux gros lots, avant le relais.
+reinitialiser()
+limiteServeur = '150'
+appeler(1, { '3' })
+check(captures[3].params.bps == 102350, 'limite par défaut lue sous forme de chaîne')
+reinitialiser()
+local gros = ('A'):rep(MAX_BYTES - #CLE)
+envoyerImage(3, gros)
+envoyerImage(3, gros)
+check(#entries('latent', 'gf_screen:frame') == 1, 'pas de double rafale de gros lots')
+local retours = entriesVers('client', 'gf_screen:ack', 3)
+check(#retours == 2 and retours[2].data.seq == 2, 'même un lot freiné libère son crédit chez la cible')
+now = now + 1300
+envoyerImage(3, gros)
+check(#entries('latent', 'gf_screen:frame') == 2, 'les crédits de relais se reconstituent')
+for _ = 1, 200 do envoyerImage(3, 'YWJj') end
+check(#entriesVers('client', 'gf_screen:ack', 3) <= 66, 'réponses bornées sous une rafale anormale')
+arret(1, 'vérification du plafond réseau')
+
+-- Peut peut attendre la base. Le résultat de la vérification d'une
+-- ancienne vue ne doit jamais fermer celle qui l'a remplacée.
+reinitialiser()
+limiteServeur = '600'
+appeler(1, { '3' })
+local droitsAvant = core.Peut
+core.Peut = function(_, src, cmd, cible)
+    if src == 1 and cmd == 'screen' and cible == 3 then
+        core.Peut = droitsAvant
+        appeler(1, { '4' })
+        return false
+    end
+    return droitsAvant(nil, src, cmd, cible)
+end
+reinitialiser()
+unePasse('changement pendant la lecture du rôle')
+check(#entriesVers('client', 'gf_screen:captureStop', 4) == 0, 'le refus sur 3 ne ferme pas la nouvelle vue de 4')
+envoyerImage(4, 'test')
+check(#entriesVers('latent', 'gf_screen:frame', 1) == 1, 'nouvelle vue toujours utilisable')
+arret(1, 'changement pendant la vérification des droits')
+
+-- Refus de la hiérarchie, retrait à chaud et échéance entre deux contrôles.
+limiteServeur = '600'
+reinitialiser()
+local peut = core.Peut
+core.Peut = function(_, src, cmd, cible)
+    return src == 1 and cmd == 'screen' and cible ~= 3
+end
+appeler(1, { '3' })
+check(aucunAutreEffet() and notice(1, 'Tu ne peux pas agir sur ce joueur.'), 'un rôle protégé reste inaccessible')
+core.Peut = peut
+appeler(1, { '3' })
+reinitialiser()
+admins[1] = nil
+unePasse('perte des droits')
+check(entry('client', 'gf_screen:captureStop').target == 3 and entry('client', 'gf_screen:viewStop').target == 1,
+    'le retrait des droits ferme les deux côtés')
+admins[1] = true
+appeler(1, { '3' })
+reinitialiser()
+now = now + MAX_SECONDS * 1000
+envoyerImage(3, 'YWJj')
+check(aucunEffet(), 'aucun relais ni accusé après expiration, même avant le prochain contrôle')
 
 print(('%d test(s) réussi(s), 0 échec(s)'):format(ok))

@@ -126,14 +126,15 @@ de voir l'écran du joueur désigné, avec le préréglage de qualité choisi. T
 et utilisable **en jeu seulement**, comme `spectate`. Un préréglage inconnu est
 refusé avec le message « Qualité inconnue : basse, moyenne, haute ou ultra. ».
 
-Le préréglage par défaut est `haute`. Les quatre préréglages sont :
+Le préréglage par défaut est `haute`. Les valeurs indiquent les cibles de
+l'encodeur pour une connexion qui dispose du débit nécessaire.
 
-| Préréglage | Largeur | Images par seconde | Qualité |
+| Préréglage | Largeur | Cadence visée | Débit vidéo |
 |---|---|---|---|
-| `basse` | 640 px | 3 i/s | 0,5 |
-| `moyenne` | 960 px | 5 i/s | 0,6 |
-| `haute` | 1280 px | 8 i/s | 0,7 |
-| `ultra` | 1280 px | 15 i/s | 0,6 |
+| `basse` | 640 px | 15 i/s | 0,5 Mbit/s |
+| `moyenne` | 960 px | 24 i/s | 1 Mbit/s |
+| `haute` | 1 280 px | 30 i/s | 1,4 Mbit/s |
+| `ultra` | 1 280 px | 30 i/s | 2 Mbit/s |
 
 Relancer `screen` sur la même cible avec un autre préréglage change la qualité
 de la capture **sans interrompre la vue en cours**. Taper `screen <même id>`
@@ -141,28 +142,26 @@ sans préréglage arrête la vue. Changer de cible arrête silencieusement la vu
 précédente avant de démarrer la nouvelle. La vue s'arrête automatiquement après
 `Config.MaxSeconds` (600 secondes).
 
-Les images sont encodées en WebP. Chaque image tient dans un budget de
-`Config.MaxFrameChars`, soit 600 000 caractères de données d'image au maximum.
-La capture dure au plus 600 secondes.
-
-Le coût réseau chez le joueur regardé dépend du préréglage : environ 60 Ko/s en
-`basse`, 200 Ko/s en `moyenne`, 500 Ko/s en `haute` et environ 1 Mo/s en `ultra`
-(ordres de grandeur). Au-delà de 15 i/s en 1280 px, l'encodage dans la page
-dépasse le temps d'une image et le jeu du joueur ralentit.
+Le direct encode la texture du jeu en VP8. Le serveur fixe un débit de
+montée qui laisse de la place à l'envoi simultané d'une killcam. Si les
+accusés de réception tardent, Ultra réduit son débit jusqu'à celui de Haute
+en conservant sa cadence. Le débit remonte quand la liaison se stabilise.
+Une image clé trop grosse entraîne une baisse temporaire de résolution.
+La capture revient à la largeur choisie après plusieurs clés assez légères.
+En cas de retard, la visionneuse réordonne les lots puis reprend sur une
+image clé si nécessaire. À la fermeture, elle ignore les derniers lots en vol.
 
 Une barre d'informations est affichée sous l'image. Elle contient le nombre
-d'images par seconde, le préréglage, la vie, le kevlar, l'arme, le chargeur et
-les munitions, le mode, le véhicule et la vitesse. Ces informations ne font pas
-partie de l'image : le HUD NUI du joueur n'est pas capturé. Ses données sont
-envoyées à part avec chaque image et affichées par la visionneuse.
+d'images dessinées par seconde, la résolution, le préréglage, la vie, le kevlar,
+l'arme, le chargeur et les munitions, le mode, le véhicule et la vitesse.
+La capture ne voit pas le HUD NUI du joueur. Ses données sont
+envoyées à part avec chaque lot et affichées par la visionneuse.
 
 Ce qui apparaît dans l'image, ce sont les éléments que le jeu dessine dans son
 rendu : le monde, les armes, les véhicules et le HUD dessiné par le jeu. Les
 surcouches hors rendu du jeu, comme le HUD NUI, les menus ou les notifications
-NUI, n'apparaissent pas. Deux limites sont à connaître : la capture ne voit pas
-les triches qui ne s'affichent que chez le joueur (overlays, menus ESP…), qui
-restent donc invisibles ; il s'agit d'une capture périodique d'images, et non
-d'un flux vidéo continu.
+NUI, n'apparaissent pas. Une triche dessinée en surimpression hors du rendu
+du jeu peut donc rester invisible.
 
 **La cible n'est pas prévenue** et son image n'est ni enregistrée ni diffusée à
 d'autres joueurs. Le contrat réseau de `gf_screen` est décrit dans
@@ -216,8 +215,8 @@ est expulsé tout de suite. Un joueur absent se banit par son nom exact.
   (`kick`, `goto`, `bring`, `heal`, `freeze`, `announce`, `spectate`, `screen`)
   sont enregistrées avec `RegisterCommand` côté serveur : **aucun nouveau
   message client → serveur** n'est ajouté pour ces commandes. En revanche,
-  `gf_screen:frame` est le nouvel événement de la ressource `gf_screen`, envoyé
-  par le joueur regardé à l'admin qui le surveille ; il est documenté dans
+  le serveur vérifie et relaie les lots `gf_screen:frame` du joueur à l'admin
+  autorisé. Le protocole est documenté dans
   [les événements serveur](evenements-serveur.md).
 - `gf_admin:requestData` ne prend **aucun argument** : le serveur utilise
   uniquement `source`, vérifie que le joueur est connecté et répond en lecture

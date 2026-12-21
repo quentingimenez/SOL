@@ -148,6 +148,13 @@ essai**.
   retourné (`1.0 - uv.y`) sert à `readRenderTargetPixels` ; un canvas WebGL lu
   directement (`drawImage`, `VideoFrame`) veut `uv.y`, sinon l'image est à
   l'envers.
+- **La texture peut devenir noire pendant quelques images.** Sur le
+  build 3889, `gf_screen` garde le dernier rendu pendant trois captures
+  au plus. Cinq points prélevés sur la texture alimentent un témoin de 1 px
+  sur le GPU. La quatrième image noire passe, pour respecter les fondus.
+  Avec Three.js r101 embarqué, passer la cible de ce témoin en troisième
+  argument de `render(scene, camera, cible)`. Un simple `setRenderTarget`
+  avant `render(scene, camera)` a laissé le témoin vide pendant les essais.
 - **Un gros événement latent peut éjecter le joueur** : 1,7 Mo envoyés au
   serveur à 2 Mio/s donnent `latent event packet overflow` et la déconnexion ;
   une quantité proche à 250 Ko/s passe (limite détaillée au § 12).
@@ -239,6 +246,9 @@ essai**.
 - **Lancer le client par l'explorateur** :
   `Start-Process explorer.exe 'fivem://connect/127.0.0.1:30120'`. Un
   lancement direct de `FiveM.exe` depuis un autre programme peut être refusé.
+- **Après ajout d'un fichier au manifeste**, lancer `refresh` avant
+  `restart gf_screen`. Au premier essai, le client avait repris le script
+  modifié sans télécharger le nouveau fichier `base64.lua`.
 - **Lancé depuis WSL, FiveM refuse de démarrer** : `powershell.exe
   -Command "Start-Process ..."` lancé par WSL meurt avec « This application
   should be launched directly from the shell or a web browser ». Le même

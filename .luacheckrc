@@ -38,6 +38,8 @@ globals = {
   -- Débit d'envoi latent de la killcam (gf_killcam/debit.lua) : module pur, chargé
   -- côté client et côté serveur (shared_scripts).
   "GFKillcamDebit",
+  -- Validation et budgets du direct admin (gf_screen/flux.lua).
+  "GFScreenFlux",
   -- Magasin mémoire des clips de la killcam (gf_killcam/store.lua) : serveur.
   "GFKillcamStore",
   -- Dégâts de chute coupés (gf_core/chute.lua).

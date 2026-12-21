@@ -10,7 +10,7 @@
   <div id="viewer" class="hidden" aria-hidden="true">
     <h1 id="viewer-title"></h1>
     <div id="viewer-frame">
-      <img id="viewer-image" alt="">
+      <canvas id="viewer-image" aria-label="Écran du joueur en direct"></canvas>
     </div>
     <div id="viewer-info">
       <div id="info-stream"></div>
@@ -21,6 +21,8 @@
   </div>
 
   <script src="vendor/three.min.js"></script>
+  <script src="capture.js"></script>
+  <script src="lecteur.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
