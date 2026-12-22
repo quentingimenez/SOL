@@ -190,7 +190,7 @@ RegisterCommand('screen', function(src, args)
         reply(src, 'Tu ne peux pas regarder ton propre écran.')
         return
     end
-    -- Hiérarchie : jamais sur un rôle égal ou supérieur (Peut, avec la cible).
+    -- Peut vérifie le rang, y compris l'exception entre deux fondateurs.
     if not estAdmin(src, cible) then
         reply(src, 'Tu ne peux pas agir sur ce joueur.')
         return

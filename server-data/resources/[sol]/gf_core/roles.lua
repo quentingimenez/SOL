@@ -201,7 +201,7 @@ end
 
 --- Droit d'exécuter `action`. Action inconnue, src absent ou invalide : refus.
 --- Si `cible` est donné pour une action ciblant un joueur (Droits.CIBLES) :
---- refus de l'auto-ciblage, et refus si le rôle de la cible est égal ou supérieur.
+--- Droits.peutCibler applique les règles de rang et d'auto-ciblage de l'action.
 function GfRoles.peut(src, action, cible)
     if type(action) ~= 'string' or Droits.MINIMUM[action] == nil then return false end
     if src == 0 then return true end

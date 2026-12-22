@@ -113,6 +113,7 @@ end
 function Droits.peutCibler(action, roleActeur, roleCible, estSoi)
     if not Droits.estCible(action) then return true end
     if estSoi then return Droits.SOI_AUTORISE[action] == true end
+    if action == 'screen' and roleActeur == 'fondateur' and roleCible == 'fondateur' then return true end
     if Droits.SANS_RANG[action] then return true end
     return Droits.peutAgirSur(roleActeur, roleCible)
 end

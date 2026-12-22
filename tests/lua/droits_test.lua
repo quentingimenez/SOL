@@ -204,7 +204,14 @@ verifier('soi-même : setmode, setteam, soin, resetchar et freeze permis ; kick,
     end
 end)
 
-verifier('autre joueur : rang strictement inférieur, sauf mp et goto (sans condition de rang)', function()
+verifier('screen : seuls deux fondateurs distincts peuvent se voir à rang égal', function()
+    egal(true, Droits.peutCibler('screen', 'fondateur', 'fondateur', false), 'entre fondateurs')
+    egal(false, Droits.peutCibler('screen', 'admin', 'admin', false), 'entre admins')
+    egal(false, Droits.peutCibler('screen', 'moderateur', 'moderateur', false), 'entre modérateurs')
+    egal(false, Droits.peutCibler('spectate', 'fondateur', 'fondateur', false), 'spectateur inchangé')
+end)
+
+verifier('autre joueur : rang strict pour les sanctions, mp et goto sans condition de rang', function()
     egal(true, Droits.peutCibler('kick', 'moderateur', 'helper', false), 'kick sur un helper')
     egal(false, Droits.peutCibler('kick', 'moderateur', 'moderateur', false), 'kick sur un collègue')
     egal(false, Droits.peutCibler('freeze', 'moderateur', 'moderateur', false), 'freeze sur un collègue')
