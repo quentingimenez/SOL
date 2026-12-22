@@ -209,7 +209,15 @@ verifier('auto-ciblage : refusé pour une action ciblant un joueur, même fondat
     egal(true, peut(3, 'kick'), 'sans cible, l’action seule est permise')
 end)
 
-verifier('hiérarchie : jamais sur un rôle égal ou supérieur, un fondateur ne se fait pas expulser', function()
+verifier('screen entre fondateurs connectés', function()
+    egal(true, peut(1, 'screen', 6), 'premier vers second')
+    egal(true, peut(6, 'screen', 1), 'second vers premier')
+    egal(false, peut(1, 'screen', 1), 'propre écran')
+    egal(false, peut(4, 'screen', 1), 'admin sur fondateur')
+    egal(true, peut(4, 'screen', 3), 'admin sur modérateur')
+end)
+
+verifier('kick : jamais sur un rôle égal ou supérieur, un fondateur ne se fait pas expulser', function()
     egal(true, peut(3, 'kick', 2), 'modérateur sur helper')
     egal(false, peut(3, 'kick', 4), 'modérateur sur admin')
     egal(false, peut(3, 'kick', 3), 'modérateur sur modérateur (soi-même déjà couvert)')

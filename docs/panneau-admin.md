@@ -212,7 +212,8 @@ retrait fait directement en base prend effet à l'expiration de ce cache.
 Les règles de cible : `mp` et `goto` n'ont pas de condition de rang (un
 modérateur écrit à un collègue ou le rejoint). `setmode`, `setteam`, `soin`,
 `resetchar` et `freeze` peuvent viser le fondateur lui-même (outils de test).
-Le reste (`kick`, `ban`, `spectate`, `screen`, `bring`) exige un rang strictement
+`screen` exige un rang inférieur, sauf entre deux fondateurs distincts.
+Le reste (`kick`, `ban`, `spectate`, `bring`) exige un rang strictement
 inférieur et ne vise jamais soi-même. La règle de chaque action est
 dans `gf_core/droits.lua`, et la décision de `gf_core` (`Peut`). Voir
 [l'ADR 0018](adr/0018-roles-et-bannissements.md).
