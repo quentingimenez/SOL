@@ -77,6 +77,8 @@ Tous les documents sont listés dans l'[index de la documentation](docs/README.m
 | `gf_db` | migrations du schéma MariaDB au démarrage |
 | `gf_lobby` | création de personnage, escouade, invitations, choix du mode |
 | `gf_attack` | mode Attaque de zone |
+| `gf_nuketown` | Carte de Domination, à recharger uniquement sans joueur connecté |
+| `gf_domination` | Domination sur Nuketown, dès 12 joueurs |
 | `gf_redzone` | mode Redzone |
 | `gf_maps` | éditeur de maps en jeu (`/editor`) |
 | `gf_ui` | HUD, kill feed, dégâts, multi-kills, sons, classement |

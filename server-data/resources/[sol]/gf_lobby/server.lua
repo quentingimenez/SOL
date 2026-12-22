@@ -224,7 +224,7 @@ RegisterNetEvent('gf_lobby:requestState', function()
             -- Mode lobby explicite : recovery idempotent.
             joinLobby(src)
         elseif not ok or not mode then
-            log(('requestState %s : gf_core sans mode, état sans join'):format(src))
+            print(('[gf_lobby] requestState %s : gf_core sans mode, état sans join'):format(src))
         end
     end
     sendState(src)
@@ -436,7 +436,7 @@ RegisterNetEvent('gf_lobby:voteMap', function(payload)
         local known = type(id) == 'string' and id ~= '' and #id <= 64
         if known then
             known = false
-            for _, choice in ipairs(mapChoices()) do
+            for _, choice in ipairs(mapChoices(Queue.entries[party.id].mode)) do
                 if choice.id == id then known = true break end
             end
         end

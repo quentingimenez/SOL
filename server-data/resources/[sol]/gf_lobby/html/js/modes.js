@@ -224,7 +224,7 @@
     meta.appendChild(icon('users', 'mode-meta-icon'));
     var players = el('span', 'mode-card-players', '');
     meta.appendChild(players);
-    var waiting = id === 'attack' ? el('span', 'mode-card-waiting', '') : null;
+    var waiting = (id === 'attack' || id === 'domination') ? el('span', 'mode-card-waiting', '') : null;
     if (waiting) meta.appendChild(waiting);
 
     body.appendChild(el('span', 'mode-kind', id === 'redzone' ? 'CHACUN POUR SOI' : 'EN ÉQUIPE'));
@@ -272,7 +272,7 @@
     setText(record.players, window.GFPlaces.libelle(mode));
     if (record.waiting) {
       var queue = currentQueue();
-      setText(record.waiting, queue ? (Number(queue.size) || 0) + ' en file' : '');
+      setText(record.waiting, queue ? (Number(queue[mode.id + 'Size'] ?? queue.size) || 0) + (mode.id === 'domination' ? '/' + Math.max(12, queue.dominationSize || 0) + ' en file' : ' en file') : '');
     }
 
     var iconName = mode.id === 'redzone' ? 'skull' : mode.icon || 'target';
@@ -387,13 +387,13 @@
       if (leader) {
         ui.play.classList.add('in-queue');
         setText(ui.playLabel, 'QUITTER LA FILE');
-        setText(ui.playSub, 'Attaque de zone');
+        setText(ui.playSub, currentQueue().mode === 'domination' ? 'Domination' : 'Attaque de zone');
         ui.play.setAttribute('aria-label', 'Quitter la file');
         ui.play.title = 'Quitter la file';
         setText(ui.hint, '');
       } else {
         setText(ui.playLabel, 'EN FILE');
-        setText(ui.playSub, 'Attaque de zone');
+        setText(ui.playSub, currentQueue().mode === 'domination' ? 'Domination' : 'Attaque de zone');
         ui.play.setAttribute('aria-label', 'En file');
         ui.play.title = 'Le chef gère la file';
         setText(ui.hint, 'Le chef gère la file');
@@ -634,7 +634,7 @@
       /* Annulation de la file par le chef : le serveur n'applique aucun
          cooldown au retrait. */
       callback = 'selectMode';
-      payload = { mode: 'attack', cancel: true };
+      payload = { mode: currentQueue().mode || 'attack', cancel: true };
       ui.playCancel = true;
     }
 

@@ -1235,6 +1235,51 @@ check('personnage sans nom : le pseudo FiveM est affiché partout', function()
     equal('Joueur1', s.env.GfLobbyEtat.displayNameOf(1), 'profil sans pseudo : pseudo FiveM')
 end)
 
+check('Domination : file indépendante, douze confirmations et vote Nuketown',function()
+    local s=newServer()
+    s.env.Config.Matchmaking.readySeconds=10
+    local resultat
+    s.env.exports.gf_domination={PrepareMatch=function(_,groupes,carte)
+        assert(#groupes==12)
+        resultat=carte
+        return true
+    end}
+    for i=1,31 do s.makePlayer(i) end
+    for i=1,19 do s.play(i,'attack') end
+    for i=20,30 do s.play(i,'domination') end
+    s.tick()
+    s.play(31,'domination')
+    s.tick()
+    for i=20,31 do s.callNet('gf_lobby:acceptMatch',i,1) end
+    s.tick()
+    s.callNet('gf_lobby:voteMap',20,{token=1,id='nuketown'})
+    equal('nuketown',s.env.GfLobbyEtat.Votes[20],'vote Domination')
+    s.advance(10000)
+    s.tick()
+    equal('nuketown',resultat,'carte choisie')
+    equal(12,s.setModeCount(),'seuls les joueurs Domination sont transférés')
+end)
+
+check('Domination : lancement solo du staff depuis la bonne file',function()
+    local s=newServer()
+    s.env.Config.Matchmaking.readySeconds=10
+    s.makePlayer(1)
+    s.play(1,'domination')
+    local resultat
+    s.env.exports.gf_domination={PrepareMatch=function(_,groupes,carte,force)
+        assert(force and groupes[1][1]==1)
+        resultat=carte
+        return true
+    end}
+    equal(1,s.forceLaunch(30,1),'un joueur en test')
+    s.callNet('gf_lobby:acceptMatch',1,1)
+    s.advance(10000)
+    s.tick()
+    s.advance(10000)
+    s.tick()
+    equal('nuketown',resultat,'test staff')
+end)
+
 check('confirmation, retardataire, vote isolé et majorité', function()
     local s = newServer()
     s.env.Config.Matchmaking.readySeconds = 10

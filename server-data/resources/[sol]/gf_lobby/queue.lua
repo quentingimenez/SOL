@@ -65,7 +65,7 @@ end
 -- si elle existe, a au moins un membre, n'est pas en train de lancer, et si
 -- tous ses membres sont éligibles. Une entrée dont l'escouade a disparu de
 -- parties est retirée de la file.
-function Q.ready(q, parties, isEligible)
+function Q.ready(q, parties, isEligible, mode)
     local ready = {}
 
     if not q or not q.entries or type(parties) ~= 'table' then return ready end
@@ -79,7 +79,7 @@ function Q.ready(q, parties, isEligible)
         if type(party) ~= 'table' then
             stale[#stale + 1] = partyId
         else
-            if isReady(party, isEligible) then
+            if (not mode or entry.mode == mode) and isReady(party, isEligible) then
                 local copied = {}
                 for i, src in ipairs(party.members) do copied[i] = src end
                 ready[#ready + 1] = {
@@ -205,11 +205,17 @@ end
 -- Renvoie le nombre de joueurs prêts, le nombre d'escouades prêtes et les voix
 -- par carte. Votent les membres éligibles de toutes les escouades inscrites,
 -- même si un coéquipier absent empêche l'escouade d'être prête.
-function Q.summary(q, parties, isEligible, votes, choices)
+function Q.summary(q, parties, isEligible, votes, choices, mode)
     local size, squads, voters = 0, 0, {}
-    for partyId in pairs(q.entries) do
+    local other = {size=0, parties=0, maps={}, connues={}}
+    for partyId, entry in pairs(q.entries) do
         local party = parties[partyId]
-        if type(party) == 'table' then
+        if mode and entry.mode ~= mode then
+            if type(party)=='table' and isReady(party,isEligible) then
+                other.size=other.size+#party.members
+                other.parties=other.parties+1
+            end
+        elseif type(party) == 'table' then
             if isReady(party, isEligible) then
                 size = size + #party.members
                 squads = squads + 1
@@ -220,5 +226,5 @@ function Q.summary(q, parties, isEligible, votes, choices)
         end
     end
     local _, counts = Q.tally(votes, voters, choices)
-    return size, squads, counts
+    return size, squads, counts, other
 end

@@ -184,6 +184,19 @@ def fichiers_sous(racine: Path) -> dict[str, bytes]:
 class CasNominal(unittest.TestCase):
     """Une archive valide produit exactement les mêmes fichiers qu'avant."""
 
+    def test_entete_rsc7_restauree_depuis_la_table(self) -> None:
+        c = ConstructeurRpf()
+        c.ressource_taille_speciale("test.ytd", b"pixels")
+        archive = bytearray(c.construire())
+        flags = bytes.fromhex("00000605870848d2")
+        archive[40:48] = flags
+        archive[512:514] = b"RS"
+        archive[515] = ord("7")
+        with tempfile.TemporaryDirectory() as tmp:
+            sortie = Path(tmp) / "sortie"
+            M.extraire_rpf(ecrire_archive(Path(tmp), bytes(archive)), sortie)
+            self.assertEqual((sortie / "dlc/test.ytd").read_bytes(), b"RSC7" + u32(13) + flags + b"pixels")
+
     def test_archive_valide_avec_sous_dossier_ressource_et_imbrication(self) -> None:
         archive = archive_nominale()
         with tempfile.TemporaryDirectory() as tmp:

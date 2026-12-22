@@ -29,6 +29,7 @@ Config.Matchmaking = {
   readySeconds = 10, -- zéro désactive la confirmation et conserve le lancement direct
   voteSeconds = 10,
   attackMin = 20, -- seuil de lancement (montée jusqu'à 2 équipes de 15)
+  dominationMin = 12, dominationMax = 20,
   attackMax = 30, -- plafond d'inscription, configuration documentaire
 }
 
@@ -53,6 +54,11 @@ Config.Modes = {
     resource = 'gf_redzone',
     minPlayers = 1,
     placeholder = false,
+  },
+  {
+    id = 'domination', label = 'Domination', short = 'DOMINATION',
+    description = 'Capture A, B et C. Première équipe à 200 points.',
+    icon = 'target', resource = 'gf_domination', minPlayers = 1, placeholder = false,
   },
   {
     id = 'gungame',

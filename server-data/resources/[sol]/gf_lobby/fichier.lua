@@ -22,11 +22,13 @@ local choicesCacheAt = -math.huge
 --  File de recherche par escouade (Attaque de zone)
 -- ---------------------------------------------------------------------------
 
-local function queueMin()
+local function queueMin(mode)
+    if mode == 'domination' then return Config.Matchmaking.dominationMin end
     return (Config.Matchmaking and Config.Matchmaking.attackMin) or 20
 end
 
-local function queueMax()
+local function queueMax(mode)
+    if mode == 'domination' then return Config.Matchmaking.dominationMax end
     return (Config.Matchmaking and Config.Matchmaking.attackMax) or 30
 end
 
@@ -38,7 +40,8 @@ end
 
 -- Choix de carte proposés par gf_attack, dans l'ordre de la rotation. Le cache
 -- couvre 3 s et mémorise aussi une liste vide ; toute erreur d'export donne [].
-local function mapChoices()
+local function mapChoices(mode)
+    if mode == 'domination' then return {{id='nuketown',name='Nuketown',district='Île de Nuketown'}} end
     local now = GetGameTimer()
     if now - choicesCacheAt < 3000 then
         return choicesCache
@@ -71,18 +74,18 @@ end
 
 -- Partie de la file commune à tout le lobby, inscrit ou non ; nil si le mode est
 -- indisponible.
-local function fileCommune()
-    if not isModeAvailable(findMode('attack')) then return nil end
+local function fileCommune(mode)
+    local disponible = isModeAvailable(findMode(mode))
     -- Un seul appel pour éviter qu'un rafraîchissement du cache au milieu du
     -- calcul ne donne des votes et des cartes incohérents.
-    local choices = mapChoices()
-    local size, parties, counts = LobbyQueue.summary(Queue, Parties, isEligible, Votes, choices)
+    local choices = mapChoices(mode)
+    local size, parties, counts, other = LobbyQueue.summary(Queue, Parties, isEligible, Votes, choices, mode)
     local maps, connues = {}, {}
     for _, choice in ipairs(choices) do
         connues[choice.id] = true
         maps[#maps + 1] = { id = choice.id, name = choice.name, votes = counts[choice.id] or 0 }
     end
-    return { size = size, parties = parties, maps = maps, connues = connues }
+    return disponible and { size = size, parties = parties, maps = maps, connues = connues } or nil, other
 end
 
 -- ---------------------------------------------------------------------------
@@ -102,12 +105,13 @@ local function resumeCourant()
     if perime or age < 0 or age >= Config.QueueBroadcastMs then
         perime = false
         local modes, places = Etat.compterModes()
+        local attaque, domination = fileCommune('attack')
         resume = {
             a = now,
             online = GetNumPlayerIndices(),
             modes = modes,
             places = places, -- plafonds, pour l'état complet seulement
-            file = fileCommune(),
+            file = attaque, domination = domination,
             messages = {}, -- [carte votée, sinon inscrit ou non] = message déjà prêt
         }
     end
@@ -115,22 +119,27 @@ local function resumeCourant()
 end
 
 local function messagePour(commun, src)
-    local file = commun.file
     local party = findParty(src)
     local inscrit = party ~= nil and LobbyQueue.has(Queue, party.id)
+    local mode = inscrit and Queue.entries[party.id].mode or 'attack'
+    local file = commun.file
+    if mode == 'domination' then file = commun.domination end
+    if not file and not inscrit and commun.modes.domination then mode,file='domination',commun.domination end
     local vote = Votes[src]
     if not (file and inscrit and vote and isEligible(src) and file.connues[vote]) then vote = nil end
 
-    local cle = vote or inscrit
+    local cle = mode .. ':' .. tostring(vote or inscrit)
     if not commun.messages[cle] then
         commun.messages[cle] = {
             online = commun.online,
             modes = commun.modes,
             queue = file and {
-                mode = 'attack',
+                mode = mode,
+                attackSize = commun.file and commun.file.size or 0,
+                dominationSize = commun.domination and commun.domination.size or 0,
                 size = file.size,
-                min = queueMin(),
-                max = queueMax(),
+                min = queueMin(mode),
+                max = queueMax(mode),
                 joined = inscrit,
                 parties = file.parties,
                 maps = Config.Matchmaking.readySeconds > 0 and {} or file.maps,

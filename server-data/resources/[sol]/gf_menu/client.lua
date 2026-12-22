@@ -82,7 +82,7 @@ end
 
 local function casierAutorise()
     local mode = modeCourant()
-    if mode == '' or mode == 'lobby' then return true end
+    if mode == '' or mode == 'lobby' or mode == 'domination' then return true end
     if mode ~= 'redzone' or GetResourceState('gf_redzone') ~= 'started' then return false end
     local ok, autorise = pcall(function() return exports.gf_redzone:CasierAutorise() end)
     return ok and autorise == true
@@ -90,7 +90,7 @@ end
 
 local function ouvrirApercu(id, choices)
     fermerApercu()
-    if not casierAutorise() then return false end
+    if modeCourant() == 'domination' or not casierAutorise() then return false end
     local weapon = armesCasier[id]
     if not menuOuvert or not weapon or type(weapon.name) ~= 'string'
         or not weapon.name:match('^[%w_]+$') then return false end

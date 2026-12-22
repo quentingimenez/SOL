@@ -287,7 +287,7 @@ do
     T.equal(#s.envois('gf_lobby:queue', 1), 0, 'lancement : rien pour un joueur parti en match')
     T.equal(s.appels.GetPlayers or 0, 0, 'lancement : la liste des joueurs n est jamais copiée')
     T.equal(s.appels.GetPlayersInMode or 0, 0, 'lancement : la liste des joueurs par mode non plus')
-    T.check((s.appels.CountPlayersInMode or 99) <= 2, 'lancement : un comptage par mode')
+    T.check((s.appels.CountPlayersInMode or 99) <= 3, 'lancement : un comptage par mode')
     T.check((s.appels.parcours or 99) <= 1, 'lancement : la file est parcourue une seule fois')
 
     local message = s.dernier('gf_lobby:queue', 300) or { queue = {}, modes = {} }
@@ -488,7 +488,7 @@ do
     s.avancer(1000)
     T.equal(s.dernier('gf_lobby:queue', 1).modes.attack, false, 'mode arrêté : indisponible')
     T.equal(s.dernier('gf_lobby:queue', 1).queue, false, 'mode arrêté : plus de file')
-    T.equal(s.dernier('gf_lobby:state', 62).queue, nil, 'mode arrêté : pas de file dans l état')
+    T.equal(s.dernier('gf_lobby:state', 62).queue.mode, 'domination', 'la file Domination reste disponible')
     for _, mode in ipairs(s.dernier('gf_lobby:state', 62).modes) do
         if mode.id == 'attack' then
             T.equal(mode.available, false, 'mode arrêté : indisponible dans l état')

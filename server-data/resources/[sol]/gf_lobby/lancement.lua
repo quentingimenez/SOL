@@ -54,11 +54,11 @@ local function launchQueuedSquads(picked, mode, carte, force)
     end
 
     log(('lancement file %s : %d joueur(s), %d escouade(s), seuil=%d'):format(
-        mode.id, total, #affected, queueMin()
+        mode.id, total, #affected, queueMin(mode.id)
     ))
 
     local function transferer()
-        if mode.id == 'attack' and GetResourceState('gf_attack') == 'started' then
+        if mode.id == 'domination' or mode.id == 'attack' then
             local escouades = {}
             for _, squad in ipairs(affected) do
                 if Parties[squad.partyId] then
@@ -73,7 +73,13 @@ local function launchQueuedSquads(picked, mode, carte, force)
             end
 
             if carte then
-                local ok, reserve = pcall(function() return exports.gf_attack:PrepareMatch(escouades, carte, force) end)
+                local ok, reserve = pcall(function()
+                    if mode.id == 'domination' then
+                        return GetResourceState('gf_domination') == 'started'
+                            and exports.gf_domination:PrepareMatch(escouades, carte, force)
+                    end
+                    return exports.gf_attack:PrepareMatch(escouades, carte, force)
+                end)
                 if not ok or not reserve then
                     for _, squad in ipairs(affected) do
                         Parties[squad.partyId].launching = false
@@ -213,7 +219,7 @@ local function launchParty(src, modeId)
     end
 
     -- Attaque de zone : inscription de l'escouade dans la file d'attente.
-    if mode.id == 'attack' then
+    if mode.id == 'attack' or mode.id == 'domination' then
         joinQueue(src, mode, party)
         return
     end
@@ -346,10 +352,15 @@ local function launchParty(src, modeId)
     end)
 end
 -- Une confirmation en cours, indépendamment des matchs déjà en jeu.
-local session, numero, historique = nil, 0, {}
-local function proposer()
+local sessions, numero, historique = {}, 0, {}
+local function sessionPour(id)
+    local party = findParty(id)
+    local entree = party and Queue.entries[party.id]
+    return entree and sessions[entree.mode]
+end
+local function proposer(mode)
     local liste = {}
-    for _, m in ipairs(mapChoices()) do liste[#liste+1] = m end
+    for _, m in ipairs(mapChoices(mode)) do liste[#liste+1] = m end
     for i = #liste, 2, -1 do
         local j = math.random(i)
         liste[i], liste[j] = liste[j], liste[i]
@@ -369,7 +380,7 @@ local function envoyer(s)
     end
     for _, id in ipairs(s.ids) do
         TriggerClientEvent('gf_lobby:matchPrompt', id, {
-            token = s.token, phase = s.phase, ms = math.max(0, s.fin - GetGameTimer()),
+            mode = s.mode, token = s.token, phase = s.phase, ms = math.max(0, s.fin - GetGameTimer()),
             total = #s.ids, ready = prets, accepted = s.prets[id] == true,
             maps = not s.cartesEnvoyees and s.cartes or nil, counts = compte, mine = Votes[id],
         })
@@ -379,7 +390,7 @@ local function envoyer(s)
 end
 
 local function terminer(s, afk)
-    session = nil
+    sessions[s.mode] = nil
     for _, id in ipairs(s.ids) do
         Votes[id] = nil
         local exclu = afk and not s.prets[id]
@@ -389,7 +400,7 @@ local function terminer(s, afk)
             else LobbyQueue.leave(Queue, party.id) end
         end
         if isEligible(id) then
-            TriggerClientEvent('gf_lobby:matchPrompt', id, {phase = exclu and 'afk' or 'retry'})
+            TriggerClientEvent('gf_lobby:matchPrompt', id, {mode = s.mode, phase = exclu and 'afk' or 'retry'})
         end
     end
     broadcastQueueState()
@@ -397,7 +408,7 @@ end
 
 local function votePossible(id, payload)
     if Config.Matchmaking.readySeconds == 0 then return true end
-    local s = session
+    local s = sessionPour(id)
     if not s or s.phase ~= 'vote' or not s.prets[id] or GetGameTimer() >= s.fin
         or type(payload) ~= 'table' or payload.token ~= s.token then return false end
     for _, m in ipairs(s.cartes) do
@@ -407,7 +418,7 @@ local function votePossible(id, payload)
 end
 
 RegisterNetEvent('gf_lobby:acceptMatch', function(token)
-    local s, id = session, source
+    local s, id = sessionPour(source), source
     if not s or s.token ~= token or s.phase ~= 'found' or not s.groupe[id]
         or s.prets[id] or not isEligible(id) or GetGameTimer() >= s.fin then return end
     s.prets[id], s.sale = true, true
@@ -415,24 +426,24 @@ end)
 
 local function actualiser(mode, force)
     local now = GetGameTimer()
-    local s = session
+    local s = sessions[mode.id]
     force = force or (s and s.force)
-    local ready = LobbyQueue.ready(Queue, Parties, isEligible)
+    local ready = LobbyQueue.ready(Queue, Parties, isEligible, mode.id)
     if force and force.partyId then
         for i, g in ipairs(ready) do
             if g.partyId == force.partyId then table.insert(ready, 1, table.remove(ready, i)) break end
         end
     end
-    local groupes = LobbyQueue.pick(ready, force and 1 or queueMin(), force and force.max or queueMax())
+    local groupes = LobbyQueue.pick(ready, force and 1 or queueMin(mode.id), force and force.max or queueMax(mode.id))
     if not groupes then
         if s then terminer(s, false) end
         return
     end
     if not s then
         numero = numero + 1
-        s = { token = numero, force = force, phase = 'found', fin = now + Config.Matchmaking.readySeconds * 1000,
+        s = { mode = mode.id, token = numero, force = force, phase = 'found', fin = now + Config.Matchmaking.readySeconds * 1000,
             ids = {}, groupe = {}, prets = {}, groupes = {} }
-        session = s
+        sessions[mode.id] = s
     end
     local presents = {}
     for _, g in ipairs(groupes) do
@@ -465,7 +476,7 @@ local function actualiser(mode, force)
             if s.sale then envoyer(s) end
             return
         end
-        s.cartes = proposer()
+        s.cartes = proposer(mode.id)
         if #s.cartes == 0 then return terminer(s, false) end
         s.phase, s.fin, s.sale = 'vote', now + Config.Matchmaking.voteSeconds * 1000, true
     elseif now >= s.fin then
@@ -474,7 +485,7 @@ local function actualiser(mode, force)
         end
         local gagnant = LobbyQueue.tally(Votes, s.ids, s.cartes, math.random)
         gagnant = gagnant or s.cartes[math.random(#s.cartes)].id
-        session = nil
+        sessions[s.mode] = nil
         local nom
         for _, m in ipairs(s.cartes) do if m.id == gagnant then nom = m.name end end
         for _, id in ipairs(s.ids) do
@@ -491,11 +502,20 @@ end
 CreateThread(function()
     while true do
         Wait(500)
-        if session and not isModeAvailable(findMode('attack')) then terminer(session, false) end
         if not launchPending and Config.Matchmaking.readySeconds > 0 then
-            local mode = findMode('attack')
-            if isModeAvailable(mode) then actualiser(mode) end
+            for _, nom in ipairs({'attack','domination'}) do
+                local mode = findMode(nom)
+                if mode and isModeAvailable(mode) then
+                    if not launchPending then actualiser(mode) end
+                elseif sessions[nom] then terminer(sessions[nom],false) end
+            end
         elseif not launchPending then
+            local dom = findMode('domination')
+            if dom and isModeAvailable(dom) then
+                local ready = LobbyQueue.ready(Queue, Parties, isEligible, dom.id)
+                local picked = LobbyQueue.pick(ready, queueMin(dom.id), queueMax(dom.id))
+                if picked then launchQueuedSquads(picked,dom,'nuketown') end
+            end
             local blocked = false
             if GetResourceState('gf_attack') == 'started' then
                 local ok, canJoin = pcall(function() return exports.gf_attack:CanJoin() end)
@@ -504,7 +524,7 @@ CreateThread(function()
             if not blocked then
                 local mode = findMode('attack')
                 if mode and isModeAvailable(mode) then
-                    local ready = LobbyQueue.ready(Queue, Parties, isEligible)
+                    local ready = LobbyQueue.ready(Queue, Parties, isEligible, mode.id)
                     local picked = LobbyQueue.pick(ready, queueMin(), queueMax())
                     if picked then launchQueuedSquads(picked, mode) end
                 end
@@ -519,8 +539,11 @@ end)
 -- est invalide, -1 si un lancement est déjà en cours ou si le mode est absent.
 exports('ForceLaunchQueue', function(maxPlayers, admin)
     local confirmer = Config.Matchmaking.readySeconds > 0 and admin ~= nil
-    if launchPending or session then return -1, confirmer end
-    local mode = findMode('attack')
+    local partyAdmin = admin and admin > 0 and findParty(admin)
+    local entree = partyAdmin and Queue.entries[partyAdmin.id]
+    local nom = entree and entree.mode or 'attack'
+    if launchPending or sessions[nom] then return -1, confirmer end
+    local mode = findMode(nom)
     if not mode or not isModeAvailable(mode) then return -1, confirmer end
 
     local limite = tonumber(maxPlayers)
@@ -537,14 +560,14 @@ exports('ForceLaunchQueue', function(maxPlayers, admin)
             LobbyQueue.join(Queue, party.id, mode.id)
             changementFile(party.members)
         end
-        actualiser(mode, { max = math.min(queueMax(), limite), partyId = party and party.id })
-        return session and #session.ids or 0, true
+        actualiser(mode, { max = math.min(queueMax(nom), limite), partyId = party and party.id })
+        return sessions[nom] and #sessions[nom].ids or 0, true
     end
-    local ready = LobbyQueue.ready(Queue, Parties, isEligible)
-    local picked = LobbyQueue.pick(ready, 1, math.min(queueMax(), limite))
+    local ready = LobbyQueue.ready(Queue, Parties, isEligible, mode.id)
+    local picked = LobbyQueue.pick(ready, 1, math.min(queueMax(nom), limite))
     if not picked then return 0 end
 
-    launchQueuedSquads(picked, mode)
+    launchQueuedSquads(picked, mode, nom == 'domination' and 'nuketown' or nil, true)
 
     local total = 0
     for _, squad in ipairs(picked) do

@@ -265,6 +265,34 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Dette
   - Aucun.
 
+## gf_domination
+
+- Exports fournis
+  - AllowDamage
+  - PrepareMatch
+- Exports consommés
+  - Aucun.
+- Événements émis
+  - gf:matchEnded
+  - gf:modeKill
+- Événements écoutés
+  - gf:modeJoined
+  - gf:modeLeft
+  - gf:playerKilled
+  - gf_core:modeChanged
+  - gf_inventory:selectionChanged
+- State bags écrits
+  - Aucun.
+- State bags lus
+  - Aucun.
+- Dépendances dures
+  - gf_core
+  - gf_nuketown
+- Dépendances optionnelles
+  - Aucun.
+- Dette
+  - Aucun.
+
 ## gf_inventory
 
 - Exports fournis
@@ -414,6 +442,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:SetMode
   - gf_db:Pret
   - gf_discord:ProfilMembre
+  - gf_domination:PrepareMatch
   - gf_stats:GetPlayerStats
   - gf_thumbs:Get
   - gf_ui:GetLayers
@@ -463,6 +492,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_attack
   - gf_db
   - gf_discord
+  - gf_domination
   - gf_menu
   - gf_stats
   - gf_thumbs
@@ -538,6 +568,27 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_screen
   - gf_stats
   - gf_thumbs
+- Dette
+  - Aucun.
+
+## gf_nuketown
+
+- Exports fournis
+  - Aucun.
+- Exports consommés
+  - Aucun.
+- Événements émis
+  - Aucun.
+- Événements écoutés
+  - Aucun.
+- State bags écrits
+  - Aucun.
+- State bags lus
+  - Aucun.
+- Dépendances dures
+  - Aucun.
+- Dépendances optionnelles
+  - Aucun.
 - Dette
   - Aucun.
 
@@ -803,14 +854,14 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 | gf:itemUsed | gf_attack | gf_audit |
 | gf:loadoutChosen | gf_ui | gf_attack |
 | gf:matchAborted | gf_attack | gf_journal |
-| gf:matchEnded | gf_attack, gf_redzone | gf_journal, gf_pass, gf_stats |
+| gf:matchEnded | gf_attack, gf_domination, gf_redzone | gf_journal, gf_pass, gf_stats |
 | gf:matchResults | gf_attack, gf_redzone | gf_journal |
 | gf:matchStarted | gf_attack, gf_redzone | gf_journal |
-| gf:modeJoined | gf_core | gf_attack, gf_audit, gf_inventory, gf_journal, gf_lobby, gf_redzone |
-| gf:modeKill | gf_attack, gf_redzone | gf_journal, gf_pass, gf_stats |
-| gf:modeLeft | gf_core | gf_admin, gf_attack, gf_audit, gf_inventory, gf_journal, gf_lobby, gf_redzone |
+| gf:modeJoined | gf_core | gf_attack, gf_audit, gf_domination, gf_inventory, gf_journal, gf_lobby, gf_redzone |
+| gf:modeKill | gf_attack, gf_domination, gf_redzone | gf_journal, gf_pass, gf_stats |
+| gf:modeLeft | gf_core | gf_admin, gf_attack, gf_audit, gf_domination, gf_inventory, gf_journal, gf_lobby, gf_redzone |
 | gf:phase | gf_attack, gf_redzone | gf_journal |
-| gf:playerKilled | gf_core | gf_attack, gf_audit, gf_journal, gf_killcam, gf_redzone |
+| gf:playerKilled | gf_core | gf_attack, gf_audit, gf_domination, gf_journal, gf_killcam, gf_redzone |
 | gf:roundEnded | gf_attack | gf_journal |
 | gf:spawned | gf_core | gf_audit |
 | gf:spectating | gf_admin, gf_attack | gf_audit |
