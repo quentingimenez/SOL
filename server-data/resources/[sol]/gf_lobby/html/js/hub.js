@@ -226,6 +226,15 @@
       actions.appendChild(b);
     });
     card.appendChild(actions);
+    if (weapon.accessories && Object.keys(weapon.accessories).some(function (kind) {
+      return !weapon.accessories[kind].hidden;
+    })) {
+      var extra = el('div', 'hub-card-actions');
+      extra.appendChild(button('btn small ghost', 'ACCESSOIRES', function () {
+        Lobby.send('hubAccessories', { id: weapon.id });
+      }));
+      card.appendChild(extra);
+    }
     return card;
   }
 

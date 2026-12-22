@@ -48,7 +48,10 @@ local function load(src)
     if selection then entry.slots = { selection.slot1, selection.slot2 } end
     for _, row in ipairs(accessories or {}) do
         local ok, decoded = pcall(json.decode, row.selections or '')
-        if ok and type(decoded) == 'table' then entry.accessories[row.weapon_id] = decoded end
+        -- Les anciens choix restent en base mais ne remplacent plus l'équipement du pack.
+        if ok and type(decoded) == 'table' and decoded.version == 2 and type(decoded.choices) == 'table' then
+            entry.accessories[row.weapon_id] = decoded.choices
+        end
     end
     -- Rattrapage : un coloris déjà possédé donne aussi les autres de sa famille.
     completerColoris(entry)
@@ -76,10 +79,23 @@ local function withInventory(src, action)
     end
 end
 
+-- Même catalogue serveur pour l'aperçu, la sauvegarde et les deux modes.
+local catalogues, raretes = {}, nil
+local function catalogue(name)
+    if not raretes then
+        raretes = {}
+        for _, w in ipairs(core:GetWeaponCatalog()) do raretes[w.name] = w.rarete or 'commun' end
+    end
+    if raretes[name] and not catalogues[name] then
+        catalogues[name] = WeaponAccessories.catalog(name, raretes[name])
+    end
+    return catalogues[name] or {}
+end
+
 local function lockerData(src, entry)
     local weapons = core:GetOwnedWeapons(src)
     for _, weapon in ipairs(weapons) do
-        weapon.accessories = WeaponAccessories.catalog(weapon.name)
+        weapon.accessories = catalogue(weapon.name)
         weapon.selections = WeaponAccessories.validate(weapon.accessories, entry.accessories[weapon.id] or {}) or {}
     end
     -- Onglet VOITURES du casier : véhicules du garage (garage.lua).
@@ -89,9 +105,8 @@ end
 
 exports('GetWeaponAccessories', function(src, weaponId, weaponName)
     local entry = cache[src]
-    if not entry then return {}, {} end
-    local catalog = WeaponAccessories.catalog(weaponName)
-    local selected = WeaponAccessories.validate(catalog, entry.accessories[weaponId] or {}) or {}
+    local catalog = catalogue(weaponName)
+    local selected = WeaponAccessories.validate(catalog, entry and entry.accessories[weaponId] or {}) or {}
     local remove, add = {}, {}
     for kind, group in pairs(catalog) do
         local value = selected[kind]
@@ -371,10 +386,10 @@ RegisterNetEvent('gf_inventory:setAccessories', function(weaponId, choices)
         local weapon
         for _, item in ipairs(core:GetOwnedWeapons(src)) do if item.id == weaponId then weapon = item break end end
         if not weapon then return end
-        local selected = WeaponAccessories.validate(WeaponAccessories.catalog(weapon.name), choices)
+        local selected = WeaponAccessories.validate(catalogue(weapon.name), choices)
         if not selected then return end
         MySQL.prepare.await('INSERT INTO gf_weapon_accessories (identifier, weapon_id, selections) VALUES (?, ?, ?) '
-            .. 'ON DUPLICATE KEY UPDATE selections = VALUES(selections)', { entry.id, weaponId, json.encode(selected) })
+            .. 'ON DUPLICATE KEY UPDATE selections = VALUES(selections)', { entry.id, weaponId, json.encode({ version = 2, choices = selected }) })
         if not GetPlayerName(src) or identifierOf(src) ~= entry.id then return end
         entry.accessories[weaponId] = selected
         TriggerEvent('gf_inventory:selectionChanged', src)

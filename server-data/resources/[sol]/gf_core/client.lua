@@ -173,6 +173,16 @@ local function componentSignature(weapon)
     return table.concat(values, '|')
 end
 
+local function monterComposants(ped, hash, arme, precedent)
+    for _, comp in ipairs(arme.removeComponents or {}) do RemoveWeaponComponentFromPed(ped, hash, joaat(comp)) end
+    for _, comp in ipairs(arme.components or {}) do
+        GiveWeaponComponentToPed(ped, hash, joaat(comp))
+        if comp:match('^GF_.*_CLIP_60$') and not (precedent or ''):find('+' .. comp, 1, true) then
+            SetAmmoInClip(ped, hash, 60)
+        end
+    end
+end
+
 -- Armes au choix : list = { { name, ammo, components = {}, tint }, ... }
 local function applyWeapons(ped, list, armour)
     RemoveAllPedWeapons(ped, true)
@@ -182,10 +192,7 @@ local function applyWeapons(ped, list, armour)
         local hash = joaat(w.name)
         GiveWeaponToPed(ped, hash, w.ammo or 250, false, false)
         SetPedInfiniteAmmo(ped, true, hash) -- réserve illimitée, il faut quand même recharger
-        for _, comp in ipairs(w.removeComponents or {}) do RemoveWeaponComponentFromPed(ped, hash, joaat(comp)) end
-        for _, comp in ipairs(w.components or {}) do
-            GiveWeaponComponentToPed(ped, hash, joaat(comp))
-        end
+        monterComposants(ped, hash, w)
         componentsApplied[hash] = componentSignature(w)
         if w.tint then SetPedWeaponTintIndex(ped, hash, w.tint) end
         slots[#slots + 1] = hash
@@ -436,8 +443,7 @@ RegisterNetEvent('gf_core:updateWeapons', function(list)
         end
         local signature = componentSignature(weapon)
         if missing or componentsApplied[hash] ~= signature then
-            for _, comp in ipairs(weapon.removeComponents or {}) do RemoveWeaponComponentFromPed(ped, hash, joaat(comp)) end
-            for _, comp in ipairs(weapon.components or {}) do GiveWeaponComponentToPed(ped, hash, joaat(comp)) end
+            monterComposants(ped, hash, weapon, not missing and componentsApplied[hash])
             componentsApplied[hash] = signature
         end
     end

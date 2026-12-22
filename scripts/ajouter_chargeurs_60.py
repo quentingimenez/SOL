@@ -2,7 +2,7 @@
 """Ajoute un chargeur 60 aux armes personnalisées ayant un chargeur initial plus petit.
 
 Le composant reprend le modèle et les propriétés du chargeur initial. Seuls
-les fusils d'assaut (catégorie de Config.Weapons dans gf_core) en reçoivent un ;
+les fusils d'assaut et les mitraillettes légendaires ou mythiques en reçoivent un,
 les capacités initiales >= 60 sont conservées.
 Lancer depuis le dépôt : py scripts/ajouter_chargeurs_60.py [--essai]
 """
@@ -54,6 +54,10 @@ def main() -> int:
                     components[name] = item
 
     categories = categories_armes()
+    profils = CONFIG.with_name('config_degats.lua').read_text(encoding='utf-8')
+    premium = set(re.findall(r"^    (\w+) = \{ rarete = '(?:legendaire|mythique)'", profils, re.M))
+    noms = re.findall(r"^    (\w+) = \{ name = '(WEAPON_\w+)'", CONFIG.read_text(encoding='utf-8'), re.M)
+    exceptions = {nom for ident, nom in noms if ident in premium and categories.get(nom) == 'Mitraillette'}
     manifest_path = RESOURCE / 'fxmanifest.lua'
     manifest = manifest_path.read_text(encoding='utf-8')
     planned: list[tuple[Path, str, Path, str, str]] = []
@@ -65,7 +69,7 @@ def main() -> int:
         info = xml(path).find('.//Item[@type="CWeaponInfo"]')
         if info is None:
             raise ValueError(f'Arme introuvable : {path}')
-        if categories.get(weapon.name) != CATEGORIE:
+        if categories.get(weapon.name) != CATEGORIE and weapon.name not in exceptions:
             continue
         points = info.findall('./AttachPoints/Item')
         clips = [pt for pt in points if (pt.findtext('AttachBone') or '').lower() in ('wapclip', 'aapclip')]

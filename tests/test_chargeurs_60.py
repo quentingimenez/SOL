@@ -16,6 +16,15 @@ def read_meta(path: Path) -> ET.Element:
 
 
 class ChargeursAjoutes(unittest.TestCase):
+    def test_pompes_a_tambour(self) -> None:
+        for name in ('SUNCHASER', 'SUNCHASEREASTER', 'WINTERDRUMRED'):
+            base = DATA / ('WEAPON_' + name)
+            with self.subTest(weapon=name):
+                self.assertEqual(read_meta(base / 'weapons.meta').find('.//ClipSize').get('value'), '24')
+                clips = [c.get('value') for p in base.glob('components/*/weaponcomponents.meta')
+                         for c in read_meta(p).findall('.//ClipSize')]
+                self.assertEqual(clips, ['24'])
+
     def test_armes_gta_composants_de_60_et_modeles_origine(self) -> None:
         base = DATA / 'GF_VANILLA_60'
         weapons = read_meta(base / 'vanilla60.patch.meta')
@@ -77,8 +86,9 @@ class ChargeursAjoutes(unittest.TestCase):
                 generated = [e for e in entries if (e.findtext('Name') or '').startswith('GF_')
                              and (e.findtext('Name') or '').endswith('_CLIP_60')]
                 capacity = int(original.find('ClipSize').get('value', '0'))
-                if categories.get(weapon.name) != "Fusil d'assaut":
-                    self.assertFalse(generated, f'{weapon.name} : chargeur 60 réservé aux fusils d’assaut')
+                if categories.get(weapon.name) != "Fusil d'assaut" and weapon.name not in (
+                        'WEAPON_GHOSTFAIR', 'WEAPON_RRC3_ACHROMIC'):
+                    self.assertFalse(generated, f'{weapon.name} : chargeur 60 hors catégorie')
                 elif capacity >= 60:
                     self.assertFalse(generated, f'{weapon.name} possède déjà {capacity} balles')
                 else:

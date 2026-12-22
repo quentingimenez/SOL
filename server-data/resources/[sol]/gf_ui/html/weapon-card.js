@@ -79,7 +79,9 @@
         return line.lastChild;
       }
       const clip = (w.selections && w.selections.clip) || w.clipComponent;
-      const capacity = p.clips[clip] || p.clip;
+      const premium = p.rarity === 'legendaire' || p.rarity === 'mythique';
+      const defaut = premium && p.clips['GF_' + p.name.slice(7) + '_CLIP_60'];
+      const capacity = (clip ? p.clips[clip.toUpperCase()] : defaut) || p.clip;
       row('Chargeur', capacity);
       row('Tirs au torse', p.pellets > 1 ? '2 à 3' : p.shots);
       row('Dégâts', p.pellets > 1 ? p.pellets + ' × ' + p.damage : p.damage);

@@ -196,7 +196,7 @@
     return (kind === 'sight' ? 'Viseur' : kind === 'grip' ? 'Poignée' : kind === 'light' ? 'Lampe' : kind === 'laser' ? 'Laser' : 'Silencieux') + (index ? ' ' + (index + 1) : '');
   }
 
-  function showAccessories(data, photos) {
+  function showAccessories(data, photos, fromLobby) {
     var stage = $('stage');
     var weapon = (data.weapons || []).find(function (item) { return item.id === accessoryWeaponId; });
     if (!weapon) { accessoryWeaponId = null; showWeapons('locker', data, photos); return; }
@@ -235,6 +235,7 @@
     var actions = el('div', 'accessory-actions');
     var back = el('button', 'btn', 'RETOUR'); back.type = 'button';
     back.addEventListener('click', function () {
+      if (fromLobby) { send('close', {}); hide(); return; }
       send('closeAccessoryPreview', {});
       document.body.classList.remove('accessory-preview-active');
       accessoryWeaponId = null;
@@ -573,6 +574,13 @@
     if (message.type === 'open') {
       show();
       resetStage();
+      if (data.accessoire) {
+        accessoryWeaponId = data.accessoire.id;
+        accessoryPreviewRevision = 0;
+        send('previewAccessories', { id: accessoryWeaponId, choices: data.accessoire.selections || {} });
+        showAccessories({ weapons: [data.accessoire] }, {}, true);
+        return;
+      }
       window.GFMenuNav.ouvrir(navItems, data.onglet, setFocus, activate);
       return;
     }
