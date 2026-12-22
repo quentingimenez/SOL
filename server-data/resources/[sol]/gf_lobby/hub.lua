@@ -79,46 +79,58 @@ RegisterNUICallback('hubCustomVehicle', function(data, cb)
     repondre(cb)
 end)
 
+local function manquantes(liste, champ, envoyees)
+    if type(liste) ~= 'table' then return end
+    local noms
+    for _, objet in ipairs(liste) do
+        local nom = type(objet) == 'table' and objet[champ]
+        if type(nom) == 'string' and not envoyees[nom] then
+            noms = noms or {}
+            noms[#noms + 1] = nom
+        end
+    end
+    return noms
+end
+
+local function lirePhotos(famille, noms)
+    if not noms then return {} end
+    local ok, resultat = pcall(function() return exports.gf_thumbs:Get(famille, noms) end)
+    if not ok then
+        print(('[gf_lobby] photos %s : %s'):format(famille, tostring(resultat)))
+        return {}
+    end
+    return type(resultat) == 'table' and resultat or {}
+end
+
+local function afficherCasier(data, photos, voitures)
+    local message = { locker = data, photos = photos, vehiclePhotos = voitures }
+    if not colorisEnvoyes then message.coloris = lireColoris() end
+    SendNUIMessage({ type = 'hubLocker', data = message })
+    -- Un chargement interrompu n'a rien livré à la page.
+    colorisEnvoyes = true
+    for nom in pairs(photos) do photosEnvoyees[nom] = true end
+    for modele in pairs(voitures) do photosVoitures[modele] = true end
+end
+
+-- Seule une nouvelle réponse remplace la précédente. Le serveur peut ignorer
+-- un deuxième clic rapproché, auquel cas la première reste nécessaire.
+local versionCasier = 0
 RegisterNetEvent('gf_inventory:locker', function(data)
     if not lockerOuvert or type(data) ~= 'table' then return end
+    versionCasier = versionCasier + 1
+    local noms = manquantes(data.weapons, 'name', photosEnvoyees)
+    local modeles = manquantes(data.vehicles, 'model', photosVoitures)
+    if not (noms or modeles) or GetResourceState('gf_thumbs') ~= 'started' then
+        afficherCasier(data, {}, {})
+        return
+    end
+    local version = versionCasier
     CreateThread(function()
-        local noms = {}
-        for _, weapon in ipairs(type(data.weapons) == 'table' and data.weapons or {}) do
-            if type(weapon) == 'table' and type(weapon.name) == 'string' and not photosEnvoyees[weapon.name] then
-                noms[#noms + 1] = weapon.name
-            end
-        end
-        local photos = {}
-        if #noms > 0 and GetResourceState('gf_thumbs') == 'started' then
-            local ok, resultat = pcall(function() return exports.gf_thumbs:Get('weapons', noms) end)
-            if ok and type(resultat) == 'table' then
-                photos = resultat
-                for nom in pairs(resultat) do photosEnvoyees[nom] = true end
-            end
-        end
-        -- Photos des voitures du garage (famille « vehicles » de gf_thumbs).
-        local modeles = {}
-        for _, car in ipairs(type(data.vehicles) == 'table' and data.vehicles or {}) do
-            if type(car) == 'table' and type(car.model) == 'string' and not photosVoitures[car.model] then
-                modeles[#modeles + 1] = car.model
-            end
-        end
-        local vehiclePhotos = {}
-        if #modeles > 0 and GetResourceState('gf_thumbs') == 'started' then
-            local ok, resultat = pcall(function() return exports.gf_thumbs:Get('vehicles', modeles) end)
-            if ok and type(resultat) == 'table' then
-                vehiclePhotos = resultat
-                for modele in pairs(resultat) do photosVoitures[modele] = true end
-            end
-        end
-        if lockerOuvert then
-            local message = { locker = data, photos = photos, vehiclePhotos = vehiclePhotos }
-            if not colorisEnvoyes then
-                message.coloris = lireColoris()
-                colorisEnvoyes = true -- la page garde les familles
-            end
-            SendNUIMessage({ type = 'hubLocker', data = message })
-        end
+        if not lockerOuvert or version ~= versionCasier then return end
+        local photos = lirePhotos('weapons', noms)
+        if not lockerOuvert or version ~= versionCasier then return end
+        local voitures = lirePhotos('vehicles', modeles)
+        if lockerOuvert and version == versionCasier then afficherCasier(data, photos, voitures) end
     end)
 end)
 

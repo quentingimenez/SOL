@@ -252,6 +252,21 @@ function Validation.suiteAnnonce(attente, morte, raison, maintenant, regles)
     return 'non-vue'
 end
 
+--- Seuls les identifiants du catalogue peuvent être transmis au casier.
+--- Une liste plus longue que les emplacements peut contenir des doublons
+--- ou des refus. On garde alors le contrôle sur l'inventaire entier, sans
+--- recopier une liste client arbitrairement longue entre deux ressources.
+function Validation.filtreSelection(choix, config)
+    local filtre = {}
+    for _, liste in ipairs(choix) do
+        for i, id in ipairs(liste) do
+            if i > config.SelectionCount then return nil end
+            if type(id) == 'string' and config.Weapons[id] then filtre[id] = true end
+        end
+    end
+    return filtre
+end
+
 --- Hash des seules armes acceptées quand l'arme d'un kill vient du client :
 --- catalogue du serveur, poings, et morts du jeu (explosion, véhicule).
 function Validation.armesConnues(config, joaat)

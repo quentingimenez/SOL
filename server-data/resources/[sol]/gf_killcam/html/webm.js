@@ -149,60 +149,48 @@
       throw new Error('webm: aucun chunk a muxer');
     }
     var liste = [];
+    var ordonnee = true;
+    var precedent = 0;
     for (var i = 0; i < chunks.length; i++) {
       var chunk = chunks[i];
       if (!chunk || typeof chunk !== 'object') {
         throw new Error('webm: chunk invalide a l index ' + i);
       }
-      if (!estNombre(chunk.timestampUs) || chunk.timestampUs < 0) {
+      var instant = chunk.timestampUs;
+      if (!estNombre(instant) || instant < 0) {
         throw new Error('webm: horodatage invalide a l index ' + i);
       }
-      if (!chunk.data || typeof chunk.data.length !== 'number' || chunk.data.length === 0) {
+      var data = chunk.data;
+      if (!data || typeof data.length !== 'number' || data.length === 0) {
         throw new Error('webm: donnees absentes a l index ' + i);
       }
-      liste.push({
-        timestampUs: chunk.timestampUs,
-        keyFrame: chunk.keyFrame === true,
-        data: chunk.data
-      });
+      if (instant < precedent) ordonnee = false;
+      precedent = instant;
+      liste.push({ timestampUs: instant, keyFrame: chunk.keyFrame === true, data: data, relatif: 0 });
     }
-    liste.sort(function (a, b) { return a.timestampUs - b.timestampUs; });
+    // L'anneau fournit déjà les images dans l'ordre. Trier seulement les autres entrées en désordre.
+    if (!ordonnee) liste.sort(function (a, b) { return a.timestampUs - b.timestampUs; });
     return liste;
   }
 
-  function blocsRelatifs(liste) {
+  // Les temps croissants restent croissants après arrondi. Chaque cluster
+  // réutilise les descripteurs privés du muxeur, sans modifier l'anneau.
+  function regrouper(liste) {
     var base = liste[0].timestampUs;
-    var blocs = [];
-    var dernier = 0;
-    for (var i = 0; i < liste.length; i++) {
-      var ms = Math.round((liste[i].timestampUs - base) / 1000);
-      if (ms < 0) ms = 0;
-      if (ms < dernier) ms = dernier;
-      dernier = ms;
-      blocs.push({ ms: ms, keyFrame: liste[i].keyFrame, data: liste[i].data });
-    }
-    return blocs;
-  }
-
-  function regrouper(blocs) {
     var clusters = [];
     var courant = null;
-    for (var i = 0; i < blocs.length; i++) {
-      var bloc = blocs[i];
-      var nouveau = courant === null ||
-        (bloc.keyFrame && courant.blocks.length > 0) ||
-        (bloc.ms - courant.ms > MAX_RELATIVE_MS);
-      if (nouveau) {
-        courant = { ms: bloc.ms, blocks: [] };
+    var ms = 0;
+    for (var i = 0; i < liste.length; i++) {
+      var bloc = liste[i];
+      ms = Math.round((bloc.timestampUs - base) / 1000);
+      if (courant === null || bloc.keyFrame || ms - courant.ms > MAX_RELATIVE_MS) {
+        courant = { ms: ms, blocks: [] };
         clusters.push(courant);
       }
-      courant.blocks.push({
-        relatif: bloc.ms - courant.ms,
-        keyFrame: bloc.keyFrame,
-        data: bloc.data
-      });
+      bloc.relatif = ms - courant.ms;
+      courant.blocks.push(bloc);
     }
-    return clusters;
+    return { clusters: clusters, dernierMs: ms };
   }
 
   /* Seuls les petits en-têtes sont construits en tableaux JavaScript.
@@ -274,9 +262,9 @@
     var hauteur = estEntierPositif(opts.height) ? Math.round(opts.height) : 480;
     var fps = estEntierPositif(opts.fps) ? Math.round(opts.fps) : 24;
 
-    var blocs = blocsRelatifs(liste);
-    var clusters = regrouper(blocs);
-    var dureeMs = blocs[blocs.length - 1].ms + Math.round(1000 / fps);
+    var groupes = regrouper(liste);
+    var clusters = groupes.clusters;
+    var dureeMs = groupes.dernierMs + Math.round(1000 / fps);
 
     var segment = enteteEbml();
     ecrireId(segment, ID.segment);

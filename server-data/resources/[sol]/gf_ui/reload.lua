@@ -14,20 +14,18 @@ CreateThread(function()
     local pending
     while true do
         local ped = PlayerPedId()
-        local hash = GetSelectedPedWeapon(ped)
         local loading = IsPedReloading(ped)
-        if IsEntityDead(ped) or (pending and (pending.hash ~= hash or pending.ped ~= ped)) then
+        local hash = (pending or loading) and GetSelectedPedWeapon(ped)
+        if (pending or loading) and (IsEntityDead(ped) or (pending and (pending.hash ~= hash or pending.ped ~= ped))) then
             pending = nil
-        elseif pending then
+        elseif pending and not loading then
             local elapsed = GetGameTimer() - pending.start
-            if not loading then
-                local ok, count = GetAmmoInClip(ped, hash)
-                if ok and count == pending.capacity and elapsed >= 200 and elapsed <= 15000 then
-                    SetResourceKvpInt(key(hash, count), elapsed)
-                end
-                pending = nil
+            local ok, count = GetAmmoInClip(ped, hash)
+            if ok and count == pending.capacity and elapsed >= 200 and elapsed <= 15000 then
+                SetResourceKvpInt(key(hash, count), elapsed)
             end
-        elseif loading then
+            pending = nil
+        elseif loading and not pending then
             local ok, count = GetAmmoInClip(ped, hash)
             local capacity = GetMaxAmmoInClip(ped, hash, true)
             if ok and count == 0 and capacity > 0 then

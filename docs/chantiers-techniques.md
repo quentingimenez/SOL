@@ -33,7 +33,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C5 | Verrous FXServer et véhicules créés par le serveur | haute | 🟡 | — | S5, S8 |
 | C6 | Équilibrage tiré des fichiers du jeu | moyenne | 🟡 | C2 | A3, V8 |
 | C7 | Manche d'Attaque en machine à états testée | moyenne | 🧪 | — | A1, V5 |
-| C8 | Charge et réseau mesurés | moyenne | ⬜ | C2 | P5, V7 |
+| C8 | Charge et réseau mesurés | moyenne | 🟡 | C2 | P5, V7 |
 | C9 | Playtests et équilibre des maps | moyenne | ⬜ | C2 | V8 |
 | C10 | Une seule commande de vérification | moyenne | ✅ | — | V1 |
 | C11 | Mutation, propriétés et fuzzing | moyenne | 🟡 | C10 | V4, U2, U3 |
@@ -57,7 +57,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C29 | Suite du pass de combat : quêtes et menu pause | basse | ⬜ | — | — |
 | C30 | Pile modale morte de la personnalisation du lobby (`customization.js`) | basse | ⬜ | — | — |
 | C31 | Motifs de débit de `gf_stats/trefles.lua` (verrou sans délai de garde, remboursement sans contrôle) | haute | ⬜ | — | — |
-| C32 | Scène du lobby refaite à chaque état, côté page et créateur | basse | ⬜ | — | P5 |
+| C32 | Scène du lobby refaite à chaque état, côté page et créateur | basse | 🟡 | — | P5 |
 | C33 | Armes trop lourdes en mémoire | haute | 🟡 | — | P1, V8 |
 | C34 | Modèles d'armes en double | moyenne | 🟡 | — | P1, V6 |
 | C35 | Contrôle de position et plafond de pause côté serveur (SEC-07, SEC-10) | haute | 🟡 | C3 | S1, S9, P5 |
@@ -67,6 +67,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C39 | Table des codes de touches `b_<n>` non documentée par Cfx.re | basse | ⬜ | — | — |
 | C40 | Éditeur de personnage : le panneau couvre le ped sous 1732 px de large | basse | ⬜ | — | — |
 | C41 | Sécurité opérationnelle : secrets, image et conteneur | moyenne | 🟡 | — | E1, E2 |
+| C42 | Réponses tardives du casier et du créateur | moyenne | ⬜ | — | P5, V2 |
 
 Les chantiers C17 à C24 viennent de la [méthode de développement](methode/README.md)
 (ADR [0003](adr/0003-methode-de-developpement.md) et
@@ -318,6 +319,11 @@ couvre le retour au lobby et la réattribution. Les seuils restent à mesurer.
 
 ## C8 — Charge et réseau mesurés
 
+Les [mesures par mode](performances.md) couvrent les scripts avec des
+joueurs simulés. Dans FXServer, les deux instances de Domination livrent les
+mêmes états sur les 500 pas comparés. La capacité en match réel, la latence
+et la perte de paquets restent à mesurer sur des clients distincts.
+
 - **Constat** : les matchs d'Attaque visent 16 à 40 joueurs, le serveur a
   48 places. Le smoke de la CI prouve que les ressources démarrent, sans aucun
   client connecté ; aucun temps de tick n'est mesuré.
@@ -425,6 +431,11 @@ couvre le retour au lobby et la réattribution. Les seuils restent à mesurer.
 
 ## C16 — Délais, boucles par image et taille des fichiers
 
+Les [tests de performance](performances.md) couvrent désormais les parcours
+de joueurs, de zones et de véhicules, les drapeaux, les murs, le viseur,
+le rechargement et les caméras. Le relevé comparable de `resmon` en partie
+complète et le découpage des grands fichiers restent ouverts.
+
 - **Constat** :
   - `gf_attack` mesure ses délais avec `os.time()`, à la seconde près ;
   - 24 appels `Wait(0)` dans les ressources `gf_*`, à justifier un par un ;
@@ -485,18 +496,19 @@ couvre le retour au lobby et la réattribution. Les seuils restent à mesurer.
 
 ## C19 — Démarrage sans erreur de script et scénarios console
 
-- **Constat** : le job `smoke` vérifie que chaque ressource atteint
-  « Started resource », mais ne cherche pas `SCRIPT ERROR` ni
-  `Error loading script` dans le journal : une ressource peut démarrer et
-  planter à la première exécution. Aucun scénario console n'est rejoué
-  automatiquement.
-- **Faire** : `scripts/verifier-journal-serveur.sh <journal>` (code 1 et
-  lignes fautives sur erreur de script, code 2 sur journal absent ou vide),
-  testé sur des journaux de fixture et appelé par le job `smoke` ;
-  `scripts/scenario.py` qui rejoue un scénario JSON (commandes rcon par
-  `scripts/fivem_rcon.py`, lignes de journal attendues, délais) ; deux
-  scénarios de référence (lancement d'une manche, redémarrage de
-  `gf_attack` sans erreur).
+Les [scénarios de refus de lancement](tests.md#scénarios-console-dattaque)
+distinguent les deux configurations du vote. Sur un serveur vide, utiliser
+`manche-attaque-confirmation.json` avec le réglage par défaut. Le scénario
+`manche-attaque.json` vise le lancement direct sans confirmation.
+
+- **Contrôle du démarrage**. Une ressource peut démarrer puis échouer
+  à la première exécution. Le job `smoke` appelle désormais
+  `scripts/verifier-journal-serveur.sh <journal>`. Le code 1 signale une
+  erreur de script et le code 2 un journal absent ou vide.
+- **Essais de développement**. `scripts/scenario.py` envoie les commandes
+  par `scripts/fivem_rcon.py` et vérifie les nouvelles lignes du journal.
+  Les trois scénarios couvrent le redémarrage de `gf_attack` et les deux
+  refus de lancement sur serveur vide.
 - **Matière brute** : journaux du serveur de développement et de la CI.
 - **Outils** : `scripts/fivem_rcon.py`, Docker Compose de développement.
 - **Preuve** : le script sort en code 1 sur la fixture fautive et 0 sur la
@@ -746,22 +758,21 @@ couvre le retour au lobby et la réattribution. Les seuils restent à mesurer.
   délai, et qu'aucun trèfle n'est perdu ni dupliqué ; en jeu, une caisse
   ouverte pendant une coupure de base ne fait ni perdre ni dupliquer de
   trèfles.
+
 ## C32 — Scène du lobby refaite à chaque état, côté page et créateur
 
-- **Constat** : depuis la correction PC-05 (`gf_lobby/scene.lua`), le personnage
-  et la caméra du lobby ne sont plus refaits quand un état ne change ni la place,
-  ni l'escouade, ni l'apparence. Restent deux chemins qui refont la scène à
-  chaque état : la page (`html/app.js`, vers les lignes 317 à 331, et
-  `html/squad.js:165`, qui reconstruisent le profil, l'escouade et les modes
-  même quand rien n'a changé) et le créateur de personnage (`presentCreator`,
-  appelé à chaque état tant que le joueur n'a pas de personnage : remise en
-  place du ped, apparence, catalogue et page `creator`).
-- **Faire** : côté page, ne reconstruire un bloc que si ses données ont changé.
-  Côté créateur, ne renvoyer la page `creator` que lorsqu'elle doit changer
-  (entrée, aperçu, édition) et laisser les états ordinaires à la NUI, après avoir
-  vérifié que la saisie en cours n'est pas perdue.
-- **Matière brute** : `audit-perf-client.md` (PC-05), `gf_lobby/client.lua`
-  (`presentCreator`, `applyState`), `html/app.js`, `html/squad.js`.
+Les états identiques ne replacent plus le créateur et ne reconstruisent plus
+les cartes de l'escouade. Les contrôles Lua et JavaScript sont décrits dans
+[les mesures du lobby](performances.md). Il reste à observer le formulaire
+pendant une vraie évolution de file avec plusieurs joueurs.
+
+- Avant cette optimisation, chaque état réinitialisait le formulaire du
+  créateur et reconstruisait le profil, l'escouade et les modes. Les essais
+  suivants couvrent les chargements de modèle en cours et les changements
+  de file avec des joueurs simulés.
+- `tests/lua/lobby_scene_test.lua` exerce `gf_lobby/client.lua` et le
+  maintien de la scène. `tests/js/lobby_file.test.js` vérifie le formulaire,
+  les cartes et leurs actions lors d'un changement d'état.
 - **Outils** : `scripts/verifier_nui.py` (capture avant/après), `resmon` au lobby.
 - **Preuve** : trente états reçus au lobby sans à-coup (`resmon` avant et
   après) ; un créateur ouvert pendant un changement de file garde son formulaire.
@@ -1021,3 +1032,21 @@ la fermeture du direct pendant le transfert.
   `openssl rand -hex 32`. Test : `MotDePasseBase` de `tests/test_runtime.py`,
   qui lance l'entrypoint avec `sh`. Restent le `chmod`, `.dockerignore`,
   `read_only`, la signature d'image et `.env.example`.
+
+## C42 — Réponses tardives du casier et du créateur
+
+Trois parcours à reproduire indépendamment des économies de calcul du
+[casier](performances.md) restent à contrôler.
+
+- Dans le créateur, changer de modèle puis valider immédiatement avant
+  l'application de l'aperçu différé. Vérifier dans `creator.js` et
+  `gf_lobby/client.lua` que le modèle sauvegardé est celui du dernier choix.
+- Dans le hub, laisser le casier ouvert pendant la prise d'une nouvelle
+  photo par un administrateur. Vérifier son rafraîchissement sans reconnexion.
+  Dans le menu, quitter l'onglet de `/armes` avant la fin des miniatures et
+  vérifier que le panneau sélectionné garde le focus. Tester les deux ordres
+  de réponse avec une lecture de photos suspendue.
+- Dans `gf_inventory/server.lua`, simuler une déconnexion puis une réutilisation
+  de l'identifiant de session pendant l'écriture SQL de rattrapage des coloris.
+  Vérifier l'identité avant la mise en cache après la dernière attente et
+  tester qu'aucun équipement de l'ancien joueur ne passe au nouveau.

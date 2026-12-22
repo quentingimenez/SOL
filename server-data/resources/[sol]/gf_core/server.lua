@@ -34,7 +34,7 @@ local Vies = {}         -- [src] = vie en cours (Validation.nouvelleVie)
 local Multi = {}        -- [src] = { count, last } pour les multi-kills
 local Vehicles = {}     -- [src] = netId du véhicule de mode (redzone)
 local lastDamager = {}  -- [victime] = { src = tireur, at, weapon } (dégât serveur autorisé)
-local Armes = {}        -- [src] = ensemble de hash d'armes autorisées (loadout)
+local ReglesTireurs = {} -- [src] = règles communes complétées par les armes attribuées
 local etatTirs = {}     -- [src] = historique des tirs (cadence), géré par ShotValidation
 local ADMIN_REQUIS = 'Réservé aux administrateurs. Ouvre la console (F8) et tape whoami pour voir ton identifiant.'
 
@@ -72,6 +72,12 @@ local REGLES_TIRS = {
     exigerLoadout = Config.ShotValidation.requireLoadout, actions = Config.ShotValidation.actions,
 }
 local ARMES_CONNUES = Validation.armesConnues(Config, ShotValidation.joaat)
+
+-- Les règles sont en lecture seule. Les préparer quand le serveur attribue
+-- les armes évite de copier toute la configuration à chaque touche.
+local function attribuerArmes(src, noms)
+    ReglesTireurs[src] = ShotValidation.reglesTireur(REGLES_TIRS, ShotValidation.ensembleArmes(noms))
+end
 
 -- Rate-limits par joueur (voir rate_limit.lua et config_serveur.lua)
 local rateVehicle = {}
@@ -184,16 +190,9 @@ end
 ---          keepVehicle = bool (ne pas supprimer le véhicule précédent),
 ---          weapons = liste de BuildWeaponList (armes au choix), armour = 0..100 }
 local function spawn(src, opts)
-    -- Armes autorisées pour ce spawn : un spectateur n'a aucune arme, sinon
-    -- on reprend le loadout du mode et/ou les armes au choix fournies.
-    if opts.spectator then
-        Armes[src] = {}
-    else
-        -- Équipement du mode + armes fournies ; toujours transmis au client,
-        -- même vide, pour retirer les armes de l'apparition précédente.
-        local noms = GfModeRegistre.equiper(opts)
-        Armes[src] = ShotValidation.ensembleArmes(noms)
-    end
+    -- Un spectateur n'a aucune arme. Pour les autres, équiper prépare aussi
+    -- la liste à transmettre au client, même vide, pour retirer l'ancienne.
+    attribuerArmes(src, opts.spectator and {} or GfModeRegistre.equiper(opts))
     ShotValidation.oublier(etatTirs, src)
 
     -- L'ancien véhicule disparaît à chaque réapparition, sauf si keepVehicle
@@ -260,7 +259,7 @@ local function setMode(src, mode, raison)
     deleteVehicle(src)
     Multi[src] = nil
     -- Le spawn éventuel ci-dessous reprend la main sur les armes autorisées.
-    Armes[src] = nil
+    ReglesTireurs[src] = nil
     ShotValidation.oublier(etatTirs, src)
 
     Modes[src] = mode
@@ -368,27 +367,27 @@ exports('DeleteVehicle', deleteVehicle)
 local function inventory()
     return GetResourceState('gf_inventory') == 'started' and exports.gf_inventory or nil
 end
-local function ownedWeapons(src)
-    local list, seen = {}, {}
+local function ownedWeapons(src, indexOnly, filtre)
+    local list, seen = not indexOnly and {}, {}
     local function add(id)
         local w = Config.Weapons[id]
         if w and not seen[id] then
             seen[id] = true
-            list[#list + 1] = { id = id, label = w.label, category = w.category, name = w.name }
+            if list then list[#list + 1] = { id = id, label = w.label, category = w.category, name = w.name } end
         end
     end
     for _, id in ipairs(Config.StarterWeapons) do add(id) end
     local inv = inventory()
     if inv then
-        local ok, ids, clips = pcall(function() return inv:GetObtained(src) end)
+        local ok, ids, clips = pcall(function() return inv:GetObtained(src, filtre) end)
         if ok and type(ids) == 'table' then
             for _, id in ipairs(ids) do add(id) end
-            if type(clips) == 'table' then
+            if list and type(clips) == 'table' then
                 for _, w in ipairs(list) do w.clipComponent = clips[w.id] end
             end
         end
     end
-    return list
+    return list or seen
 end
 
 local function equippedWeapons(src)
@@ -399,29 +398,24 @@ local function equippedWeapons(src)
 end
 
 local function owns(src, id)
-    for _, w in ipairs(ownedWeapons(src)) do
-        if w.id == id then return true end
-    end
-    return false
+    if not Config.Weapons[id] then return false end
+    for _, starter in ipairs(Config.StarterWeapons) do if id == starter then return true end end
+    return ownedWeapons(src, true, { [id] = true })[id] == true
 end
 
 -- Compléter le choix du joueur avec les armes de départ.
 local function resolveSelection(src, ids)
     local result, seen = {}, {}
     if type(ids) ~= 'table' or #ids == 0 then ids = equippedWeapons(src) end
-    if type(ids) == 'table' then
-        for _, id in ipairs(ids) do
-            if type(id) == 'string' and not seen[id] and owns(src, id) and #result < Config.SelectionCount then
+    local listes = { ids, Config.DefaultSelection }
+    local owned = ownedWeapons(src, true, Validation.filtreSelection(listes, Config))
+    for _, choix in ipairs(listes) do
+        for _, id in ipairs(choix) do
+            if #result >= Config.SelectionCount then return result end
+            if type(id) == 'string' and not seen[id] and owned[id] then
                 seen[id] = true
                 result[#result + 1] = id
             end
-        end
-    end
-    for _, id in ipairs(Config.DefaultSelection) do
-        if #result >= Config.SelectionCount then break end
-        if not seen[id] and owns(src, id) then
-            seen[id] = true
-            result[#result + 1] = id
         end
     end
     return result
@@ -430,11 +424,11 @@ end
 -- Liste d'armes prête à donner (accessoires et couleur compris)
 local function buildWeaponList(ids, src)
     local list = {}
+    local inv = src and inventory()
     for _, id in ipairs(ids or {}) do
         local w = Config.Weapons[id]
         if w then
             local remove, selected = {}, {}
-            local inv = src and inventory()
             if inv then
                 local ok, a, b = pcall(function() return inv:GetWeaponAccessories(src, id, w.name) end)
                 if ok and type(a) == 'table' and type(b) == 'table' then remove, selected = a, b end
@@ -448,43 +442,44 @@ local function buildWeaponList(ids, src)
     return list
 end
 
--- Donne les armes choisies (ids) à un joueur déjà apparu
-local function giveWeapons(src, ids, armour)
+local function equipWeapons(src, ids, armour)
     local liste = buildWeaponList(ids, src)
     local noms = {}
-    for _, entree in ipairs(liste) do
-        if entree.name then noms[#noms + 1] = entree.name end
-    end
-    Armes[src] = ShotValidation.ensembleArmes(noms)
-    GfApparition.actualiser(src, { weapons = liste, armour = armour or Config.SelectionArmour })
-    TriggerClientEvent('gf_core:giveWeapons', src, liste, armour or Config.SelectionArmour)
+    for _, entree in ipairs(liste) do noms[#noms + 1] = entree.name end
+    attribuerArmes(src, noms)
+    GfApparition.actualiser(src, { weapons = liste, armour = armour })
+    return liste
+end
+
+local function giveWeapons(src, ids, armour)
+    armour = armour or Config.SelectionArmour
+    TriggerClientEvent('gf_core:giveWeapons', src, equipWeapons(src, ids, armour), armour)
     TriggerEvent('gf:armourGranted', src)
 end
 
 -- Change les armes d'un joueur déjà apparu (liste d'ids envoyée par le mode).
 local function updateWeapons(src, ids)
-    local liste = buildWeaponList(resolveSelection(src, ids), src)
-    local noms = {}
-    for _, entree in ipairs(liste) do noms[#noms + 1] = entree.name end
-    Armes[src] = ShotValidation.ensembleArmes(noms)
-    GfApparition.actualiser(src, { weapons = liste })
-    TriggerClientEvent('gf_core:updateWeapons', src, liste)
+    TriggerClientEvent('gf_core:updateWeapons', src, equipWeapons(src, resolveSelection(src, ids)))
 end
 
-exports('GetOwnedWeapons', ownedWeapons)
+exports('GetOwnedWeapons', function(src) return ownedWeapons(src) end)
 exports('GetEquippedWeapons', equippedWeapons)
 exports('OwnsWeapon', owns)
+-- Seul l'ordre est commun. Le casier enrichit chaque liste avec les droits du joueur.
+local ordreArmes = {}
+for id in pairs(Config.Weapons) do ordreArmes[#ordreArmes + 1] = id end
+table.sort(ordreArmes, function(i, j)
+    local a, b = Config.Weapons[i], Config.Weapons[j]
+    if a.category ~= b.category then return a.category < b.category end
+    return a.label < b.label
+end)
 exports('GetWeaponCatalog', function()
-    local list = {}
-    for id, w in pairs(Config.Weapons) do
-        local profil = (Config.Profils or {})[id] or {}
+    local list, profils = {}, Config.Profils or {}
+    for _, id in ipairs(ordreArmes) do
+        local w, profil = Config.Weapons[id], profils[id] or {}
         list[#list + 1] = { id = id, name = w.name, label = w.label, category = w.category,
             rarete = profil.rarete, famille = profil.famille }
     end
-    table.sort(list, function(a, b)
-        if a.category ~= b.category then return a.category < b.category end
-        return a.label < b.label
-    end)
     return list
 end)
 exports('GetStarterWeapons', function() return Config.StarterWeapons end)
@@ -563,7 +558,7 @@ AddEventHandler('playerDropped', function()
     end
     Multi[src] = nil
     deleteVehicle(src)
-    Armes[src] = nil
+    ReglesTireurs[src] = nil
     ShotValidation.oublier(etatTirs, src)
     RateLimit.oublier(rateVehicle, src)
     RateLimit.oublier(rateVehicleGone, src)
@@ -610,22 +605,26 @@ local function traiterMort(victim, mode, tueur, armeDegat, armeClient, constatee
 
     -- Multi-kills (DOUBLÉ, TRIPLÉ, ...) : kills enchaînés sans mourir
     Multi[victim] = nil
+    local victimName = GetPlayerName(victim)
     if killer then
         local serie = Validation.compterSerie(Multi, killer, now, Config.MultiKillWindow * 1000)
-        TriggerClientEvent('gf_ui:kill', killer, { victim = GetPlayerName(victim), count = serie })
+        TriggerClientEvent('gf_ui:kill', killer, { victim = victimName, count = serie })
     end
 
     -- Kill feed pour tous les joueurs du même mode : équipes lues dans la
     -- table serveur, pas dans un state bag que le client peut réécrire.
     local entry = {
-        victim = GetPlayerName(victim),
-        victimTeam = Equipes[victim],
+        victim = victimName, victimTeam = Equipes[victim],
         killer = killer and GetPlayerName(killer) or nil,
         killerTeam = killer and Equipes[killer] or nil,
         weapon = weapon,
     }
-    for _, p in ipairs(playersInMode(mode)) do
-        if (mode ~= 'attack' and mode ~= 'domination') or GetPlayerRoutingBucket(p) == GetPlayerRoutingBucket(victim) then TriggerClientEvent('gf_ui:killfeed', p, entry) end
+    local instance = mode == 'attack' or mode == 'domination'
+    local bucket = instance and GetPlayerRoutingBucket(victim)
+    for p, m in pairs(Modes) do
+        if m == mode and (not instance or p == victim or GetPlayerRoutingBucket(p) == bucket) then
+            TriggerClientEvent('gf_ui:killfeed', p, entry)
+        end
     end
 end
 
@@ -734,9 +733,10 @@ local function raisonDuTir(sender, data)
     local typeArme = ShotValidation.normaliserHash(data.weaponType)
     if typeArme and REGLES_TIRS.interdites[typeArme] then return 'arme-interdite' end
     if not Config.ShotValidation.enabled then return nil end
+    local maintenant = GetGameTimer()
     local touche = { arme = data.weaponType, degat = data.weaponDamage, composant = data.hitComponent,
-        instant = data.damageTime or GetGameTimer(), maintenant = GetGameTimer() }
-    local regles = ShotValidation.reglesTireur(REGLES_TIRS, Armes[sender])
+        instant = data.damageTime or maintenant, maintenant = maintenant }
+    local regles = ReglesTireurs[sender] or REGLES_TIRS
     local ok, raison = ShotValidation.verifierTouche(etatTirs, sender, touche, regles)
     if not ok then return raison end
     return nil, raison ~= 'ok' and raison or nil

@@ -4,7 +4,14 @@ local origine, pilote, opacite
 local vitesses, cran = { 4, 12, 25, 45, 70 }, 3
 local identites, prochain = {}, 0
 RegisterNetEvent('gf_admin:identites', function(ids)
-    if tonumber(source) == 65535 and noms then identites = ids end
+    if tonumber(source) ~= 65535 or not noms then return end
+    -- Les clés du message sont des chaînes. Les convertir à la réception,
+    -- puis lire l'identité par numéro serveur à chaque projection.
+    identites = {}
+    for cle, profil in pairs(ids) do
+        local id = tonumber(cle)
+        if id then identites[id] = profil end
+    end
 end)
 local touches = {}
 local actions = { vol = true, noms = true, sortie = true }
@@ -19,10 +26,12 @@ for action in pairs(actions) do
 end
 
 local dui, texture, cases, rappel
+local parUid, libre
 local function etat()
     if not noms and dui then
         DestroyDui(dui)
         dui, texture, cases, identites = nil, nil, nil, {}
+        parUid, libre = nil, nil
     end
     SendNUIMessage({ type = 'raccourcis', touches = touches, vol = vol, noms = noms })
 end
@@ -86,25 +95,32 @@ RegisterNUICallback('raccourcis', function(d, cb)
     cb({ ok = true })
 end)
 
+local controlesVol = {21,22,24,25,32,33,34,35,36,37,14,15}
+local function axe(i,j)
+    return (IsDisabledControlPressed(0,i) and 1 or 0) - (IsDisabledControlPressed(0,j) and 1 or 0)
+end
 local function mouvement()
-    local ped = PlayerPedId()
-    local pos = GetEntityCoords(ped)
+    local ped = pilote
     local cam = GetGameplayCamRot(2)
-    local a, b = math.rad(cam.z), math.rad(cam.x)
-    local avant = vector3(-math.sin(a)*math.cos(b), math.cos(a)*math.cos(b), math.sin(b))
-    local droite = vector3(math.cos(a), math.sin(a), 0.0)
-    for _, key in ipairs({21,22,24,25,32,33,34,35,36,37,14,15}) do DisableControlAction(0,key,true) end
-    local function axe(i,j)
-        return (IsDisabledControlPressed(0,i) and 1 or 0) - (IsDisabledControlPressed(0,j) and 1 or 0)
-    end
+    for _, key in ipairs(controlesVol) do DisableControlAction(0,key,true) end
     if IsDisabledControlJustPressed(0,15) then cran = math.min(#vitesses,cran+1) end
     if IsDisabledControlJustPressed(0,14) then cran = math.max(1,cran-1) end
-    local vitesse = vitesses[cran] * (IsDisabledControlPressed(0,21) and 3 or 1)
-    local direction = avant*axe(32,33) + droite*axe(35,34) + vector3(0,0,axe(22,36))
-    local p = pos + direction * (math.min(GetFrameTime(),0.1)*vitesse/math.max(1,#direction))
     SetEntityHeading(ped, cam.z)
+    local av, dr, haut = axe(32,33), axe(35,34), axe(22,36)
+    local mobile = av ~= 0 or dr ~= 0 or haut ~= 0
+    if surPlace and not mobile then return end
+    local p = GetEntityCoords(ped)
+    if mobile then
+        local a, b = math.rad(cam.z), math.rad(cam.x)
+        local sinA, cosA, cosB = math.sin(a), math.cos(a), math.cos(b)
+        local avant = vector3(-sinA*cosB, cosA*cosB, math.sin(b))
+        local droite = vector3(cosA, sinA, 0.0)
+        local vitesse = vitesses[cran] * (IsDisabledControlPressed(0,21) and 3 or 1)
+        local direction = avant*av + droite*dr + vector3(0,0,haut)
+        p = p + direction * (math.min(GetFrameTime(),0.1)*vitesse/math.max(1,#direction))
+    end
     if surPlace then
-        if #direction > 0 then SetEntityCoordsNoOffset(ped,p.x,p.y,p.z,true,true,false) end
+        SetEntityCoordsNoOffset(ped,p.x,p.y,p.z,true,true,false)
         return
     end
     -- Le périmètre et l'altitude de la terrasse ne concernent que son instance.
@@ -114,19 +130,23 @@ end
 
 -- Une texture de 4 x 16 fiches. La projection reste dans la boucle du jeu.
 local function etiquette(joueur,u,updates,refresh)
+    local profil = identites[GetPlayerServerId(joueur)]
+    if not profil then return end
     local ped = GetPlayerPed(joueur)
     if not DoesEntityExist(ped) then return end
     local p = GetPedBoneCoords(ped,31086,0.0,0.0,0.0)
     local visible,x,y = GetScreenCoordFromWorldCoord(p.x,p.y,p.z+0.29)
     if not visible then return end
-    local profil = identites[tostring(GetPlayerServerId(joueur))]
-    if not profil then return end
-    local slot
-    for i=1,64 do
-        if cases[i] and cases[i].uid==profil.uid then slot=i break end
-        if not cases[i] and not slot then slot=i end
+    local uid = profil.uid
+    if not uid then return end
+    local slot = parUid[uid]
+    if not slot then
+        -- La première case libre avance seulement à l'arrivée d'une fiche.
+        -- Une fiche disparue libère sa place en fin d'image.
+        while cases[libre] do libre=libre+1 end
+        if libre>64 then return end
+        slot, parUid[uid], libre = libre, libre, libre+1
     end
-    if not slot then return end
     local max = math.max(1,GetEntityMaxHealth(ped)-100)
     local pv = IsEntityDead(ped) and 0 or math.floor((GetEntityHealth(ped)-100)*100/max+0.5)
     pv = math.max(0,math.min(100,pv))
@@ -134,7 +154,7 @@ local function etiquette(joueur,u,updates,refresh)
     local old = cases[slot]
     if refresh or not old or old.nom~=profil.nom or old.avatar~=profil.avatar
         or old.vie~=pv or old.armure~=armure then
-        local v = {slot=slot-1, nom=profil.nom, uid=profil.uid, avatar=profil.avatar, vie=pv, armure=armure}
+        local v = {slot=slot-1, nom=profil.nom, uid=uid, avatar=profil.avatar, vie=pv, armure=armure}
         updates[#updates+1] = v
         cases[slot]=v
     end
@@ -145,6 +165,7 @@ local function etiquette(joueur,u,updates,refresh)
     DrawSpriteUv('sol_staff_tags','profils',x,y-0.032,0.256*u,0.064,a,b,a+0.25,b+0.0625,0.0,255,255,255,255)
 end
 
+local updates = {}
 local function afficherNoms()
     local now = GetGameTimer()
     if now >= prochain then
@@ -152,7 +173,7 @@ local function afficherNoms()
         TriggerServerEvent('gf_admin:demandeIdentites')
     end
     if not dui then
-        cases, rappel = {}, 0
+        cases, rappel, parUid, libre = {}, 0, {}, 1
         dui = CreateDui('https://cfx-nui-gf_admin/html/etiquettes.html',1536,1536)
     end
     if not IsDuiAvailable(dui) then return end
@@ -160,7 +181,7 @@ local function afficherNoms()
         texture = CreateRuntimeTxd('sol_staff_tags')
         CreateRuntimeTextureFromDuiHandle(texture,'profils',GetDuiHandle(dui))
     end
-    local updates, refresh = {}, now>=rappel
+    local refresh = now>=rappel
     if refresh then rappel=now+1000 end
     local moi, u = PlayerId(), 1/math.max(1,GetAspectRatio(false))
     etiquette(moi,u,updates,refresh)
@@ -168,9 +189,17 @@ local function afficherNoms()
         if joueur ~= moi then etiquette(joueur,u,updates,refresh) end
     end
     for i,v in pairs(cases) do
-        if v.visible then v.visible=false else cases[i]=nil end
+        if v.visible then
+            v.visible=false
+        else
+            cases[i], parUid[v.uid] = nil, nil
+            libre=math.min(i,libre)
+        end
     end
-    if #updates>0 then SendDuiMessage(dui,json.encode(updates)) end
+    if #updates>0 then
+        SendDuiMessage(dui,json.encode(updates))
+        for i=1,#updates do updates[i]=nil end
+    end
 end
 
 local function quitter()

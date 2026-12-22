@@ -26,6 +26,78 @@ end
 local FREEMODE_MALE = joaat(Config.PedModels.male)
 local FREEMODE_FEMALE = joaat(Config.PedModels.female)
 
+local catalogCache = {}
+
+-- Clé de cache de l'apparence : seed/genre/carnation pour les personnages v1,
+-- plus une empreinte complète pour propager vêtements et tatouages.
+function GFLobbyAppearance.key(character)
+    if type(character) ~= 'table' then return 'none' end
+    local key = ('%s:%s:%s'):format(
+        tostring(character.gender), tostring(character.seed), tostring(character.skin)
+    )
+    if type(Schema) == 'table'
+        and type(Schema.key) == 'function' then
+        key = key .. ':' .. Schema.key(character.appearance)
+    end
+    return key
+end
+
+-- Catalogue des variations réellement installées sur le modèle courant. La NUI
+-- ne devine jamais les maxima : elle reçoit les comptes de drawables, de
+-- textures et d'overlays, sinon elle proposerait des choix invisibles ou
+-- invalides selon les DLC présents sur le serveur.
+function GFLobbyAppearance.catalog(gender)
+    if catalogCache[gender] then return catalogCache[gender] end
+    local ped = PlayerPedId()
+    if not ped or ped == 0 or not DoesEntityExist(ped) then return nil end
+
+    local catalog = {
+        components = {},
+        props = {},
+        overlays = {},
+        hairColors = 64,
+        makeupColors = 64,
+        features = 20,
+    }
+    for component = 1, 11 do
+        local count = GetNumberOfPedDrawableVariations(ped, component) or 0
+        local textures = {}
+        for drawable = 0, count - 1 do
+            textures[#textures + 1] = GetNumberOfPedTextureVariations(ped, component, drawable) or 0
+        end
+        catalog.components[tostring(component)] = { count = count, textures = textures }
+    end
+    for _, prop in ipairs({ 0, 1, 2, 6, 7 }) do
+        local count = GetNumberOfPedPropDrawableVariations(ped, prop) or 0
+        local textures = {}
+        for drawable = 0, count - 1 do
+            textures[#textures + 1] = GetNumberOfPedPropTextureVariations(ped, prop, drawable) or 0
+        end
+        catalog.props[tostring(prop)] = { count = count, textures = textures }
+    end
+    for overlay = 0, 12 do
+        catalog.overlays[tostring(overlay)] = GetNumHeadOverlayValues(overlay) or 0
+    end
+    catalogCache[gender] = catalog
+    return catalog
+end
+
+function GFLobbyAppearance.preview(preview)
+    local character = {
+        name = preview.name or '',
+        gender = preview.gender,
+        seed = preview.seed,
+        skin = preview.skin,
+        appearance = preview.appearance,
+    }
+    if type(Schema) == 'table' and type(Schema.normalize) == 'function' then
+        character.appearance = Schema.normalize(
+            preview.appearance, character.gender, character.seed, character.skin
+        )
+    end
+    return character
+end
+
 local function clampNumber(value, minimum, maximum, fallback)
     local number = tonumber(value)
     if not number or number ~= number then return fallback end

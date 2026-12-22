@@ -161,20 +161,17 @@ for mode, actif in pairs(Config.Audit.modes) do
     end
 end
 
--- Dépendances natives injectées dans le module pur validation.lua.
+-- Les deux audits partagent les mêmes lectures, sans attente entre la mesure
+-- et la validation. Le module pur protège déjà l'appel facultatif à IsEntityDead.
+local releve = {}
 local DEPS_MORT = {
-    ped = GetPlayerPed,
-    health = GetEntityHealth,
-    dead = function(p)
-        local okDead, dead = pcall(IsEntityDead, p)
-        return okDead and dead == true
-    end,
+    ped = function() return releve.ped end,
+    health = function() return releve.vie end,
+    dead = IsEntityDead,
 }
 
-local function auditerVie(src, ped, mort)
-    local okMesure, vie, armure = pcall(function()
-        return GetEntityHealth(ped), GetPedArmour(ped)
-    end)
+local function auditerVie(src, ped, mort, vie)
+    local okMesure, armure = pcall(GetPedArmour, ped)
     if not okMesure then return end
     local maintenant = GetGameTimer()
     local anomalies = AuditVie.mesure(etat, src, vie, armure, mort, maintenant, regles)
@@ -188,8 +185,6 @@ local function auditerVie(src, ped, mort)
         end
     end
 end
-
-local releve = {} -- réutilisé d'un joueur à l'autre
 
 -- Position vue par le serveur. Dans un véhicule, GetEntityCoords(ped) rend déjà
 -- la position du véhicule, qui dépend du réseau de son propriétaire.
@@ -235,11 +230,15 @@ CreateThread(function()
         Wait(Config.Audit.intervalleMs)
         if Config.Audit.enabled then
             for src in pairs(Audites) do
-                local ped = GetPlayerPed(src)
-                if ped and ped ~= 0 then
+                local okPed, ped = pcall(GetPlayerPed, src)
+                if okPed and ped and ped ~= 0 then
+                    local okVie, vie = pcall(GetEntityHealth, ped)
+                    releve.ped, releve.vie = ped, okVie and vie or nil
                     local mort = Validation.mortConfirmee(src, DEPS_MORT)
-                    auditerVie(src, ped, mort)
-                    if reglesPosition.enabled then auditerPosition(src, ped, mort) end
+                    if okVie then auditerVie(src, ped, mort, vie) end
+                    -- Une lecture de vie en échec ne prouve pas que le joueur
+                    -- est vivant. Une mort déjà confirmée reste utilisable.
+                    if reglesPosition.enabled and (okVie or mort) then auditerPosition(src, ped, mort) end
                 end
             end
         end

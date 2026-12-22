@@ -114,14 +114,17 @@ local env = setmetatable({
     GetGameTimer = function() clock = clock + 1000; return clock end,
     GetPlayers = function() return {} end,
     GetCurrentResourceName = function() return 'gf_inventory' end,
-    -- Familles de coloris lues comme dans FXServer : une seule famille (WEAPON_CARBINE),
-    -- donc completerColoris est appelé sans jamais ajouter de coloris dans ces tests.
+    -- Les variantes de la carabine entrent dans le catalogue au cas 17.
     LoadResourceFile = function(_, chemin)
         if chemin == 'html/data/coloris.json' then return '{"WEAPON_CARBINE":{"famille":"carabine"}}' end
         return nil
     end,
     json = {
-        decode = function() return { WEAPON_CARBINE = { famille = 'carabine' } } end,
+        decode = function() return {
+            WEAPON_CARBINE = { famille = 'carabine' },
+            WEAPON_CARBINE_RED = { famille = 'carabine' },
+            WEAPON_CARBINE_BLUE = { famille = 'carabine' },
+        } end,
         encode = function() return '{}' end,
     },
     CreateThread = function() end,
@@ -386,6 +389,30 @@ do
     local w = writes[#writes]
     check(w.params[1] == 'license:neuf' and w.params[2] == 'carbine' and w.params[3] == 'boutique',
         'cas 16 : origine boutique conservée (pas admin)')
+    ok = ok + 1
+end
+
+-- 17. Une lecture concurrente peut trier les armes avant le retour de chacune
+-- des écritures de coloris. Elle ne doit pas figer un ordre incomplet.
+licenses[10], names[10] = 'license:dix', 'Dix'
+do
+    local catalogue = core.GetWeaponCatalog()
+    catalogue[3] = { id = 'red', name = 'WEAPON_CARBINE_RED' }
+    catalogue[4] = { id = 'blue', name = 'WEAPON_CARBINE_BLUE' }
+    core.GetWeaponCatalog = function() return catalogue end
+    local pendantBleu, pendantRouge
+    hooks.apresEcriture = function()
+        hooks.apresEcriture = function()
+            pendantBleu = exported.GetObtained(10)
+            hooks.apresEcriture = function() pendantRouge = exported.GetObtained(10) end
+        end
+    end
+    local result, status = exported.GiveWeaponToLocker(10, 'carbine', 'crate')
+    check(result and status == 'granted', 'cas 17 : arme remise')
+    check(table.concat(pendantBleu, ',') == 'carbine', 'cas 17 : arme visible pendant le premier coloris')
+    check(table.concat(pendantRouge, ',') == 'blue,carbine', 'cas 17 : premier coloris visible pendant le suivant')
+    local ids = exported.GetObtained(10)
+    check(table.concat(ids, ',') == 'blue,carbine,red', 'cas 17 : ordre complet après les écritures')
     ok = ok + 1
 end
 

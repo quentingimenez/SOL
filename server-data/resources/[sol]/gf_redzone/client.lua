@@ -5,6 +5,7 @@
 -- =============================================================================
 
 local map = nil       -- { name, center{x,y,z}, radius, spawns{} }
+local centre, garages
 local blips = {}
 local myVehicle = nil -- véhicule donné au départ
 
@@ -51,8 +52,9 @@ local lastVehicleRequest = 0
 
 -- Point véhicule : prend la voiture (touche E)
 local function takeVehicle(g)
-    if GetGameTimer() - lastVehicleRequest < 2000 then return end
-    lastVehicleRequest = GetGameTimer()
+    local now = GetGameTimer()
+    if now - lastVehicleRequest < 2000 then return end
+    lastVehicleRequest = now
     CreateThread(function()
         local veh = exports.gf_core:GiveModeVehicle(map.vehicle or Config.Vehicle, g.x, g.y, g.z + 0.5, g.h or 0.0)
         if veh and veh ~= 0 then myVehicle = veh end
@@ -64,7 +66,7 @@ local mortTraitee = false -- mort courante déjà nettoyée (voiture et corps)
 local CORPS_DELAI_MS = 1500 -- le tueur voit la chute avant que le corps disparaisse
 
 local function clear()
-    map = nil
+    map, centre, garages = nil, nil, nil
     myVehicle = nil
     removeBlips()
     -- Hors redzone, les autres joueurs redeviennent touchables sur ce jeu.
@@ -79,19 +81,26 @@ local function clear()
 end
 
 local function distToZone(pos)
-    local c = map.center
-    return #(vector2(pos.x, pos.y) - vector2(c.x, c.y)) - map.radius
+    centre = centre or vector2(map.center.x, map.center.y)
+    return #(vector2(pos.x, pos.y) - centre) - map.radius
 end
 
 --- Vitesse radiale (m/s) d'un ped : positive quand il s'éloigne du centre de
 --- la zone. La position vue par un client retarde ; cette vitesse donne le
 --- sens du déplacement (franchissement, regles.lua).
-local function vitesseRadiale(pos, vel)
+local function vitesseRadiale(ped, pos)
     local c = map.center
     local dx, dy = pos.x - c.x, pos.y - c.y
     local d = math.sqrt(dx * dx + dy * dy)
     if d < 1.0 then return 0.0 end -- au centre : direction indéfinie
+    local vel = GetEntityVelocity(ped)
     return (vel.x * dx + vel.y * dy) / d
+end
+
+-- Au-delà du seuil d'une cible immobile, aucune vitesse ne permet de la toucher.
+local limiteVictime = GFRedzoneRegles.franchissement(0)
+local function touchable(ped, pos, distance)
+    return distance <= limiteVictime and GFRedzoneRegles.victimeTouchable(distance, vitesseRadiale(ped, pos))
 end
 
 -- Hauteur des textes : au-dessus de la vie et du kevlar de gf_ui (bas de l'écran,
@@ -112,6 +121,8 @@ end
 
 RegisterNetEvent('gf_redzone:map', function(m)
     map = m
+    centre, garages = nil, {}
+    for i, g in ipairs(m.garages or {}) do garages[i] = vector3(g.x, g.y, g.z) end
     createBlips()
 end)
 
@@ -176,8 +187,10 @@ CreateThread(function()
             local ped = PlayerPedId()
             local pid = PlayerId()
             local pos = GetEntityCoords(ped)
-            local outside = distToZone(pos) > 0.0
-            if not mortTraitee and IsEntityDead(ped) then nettoyerMort() end
+            local maDist = distToZone(pos)
+            local outside = maDist > 0.0
+            local mort = IsEntityDead(ped)
+            if not mortTraitee and mort then nettoyerMort() end
 
             -- Cercle rouge au sol
             local c = map.center
@@ -186,10 +199,12 @@ CreateThread(function()
                 false, false, 2, false, nil, nil, false)
 
             -- Points véhicule (marqueur bleu au sol + icône voiture)
-            if not IsPedInAnyVehicle(ped, false) and not IsEntityDead(ped) then
-                for _, g in ipairs(map.garages or {}) do
-                    local d = #(vector3(pos.x, pos.y, pos.z) - vector3(g.x, g.y, g.z))
+            local enVoiture = IsPedInAnyVehicle(ped, false)
+            if not enVoiture and not mort then
+                for i, point in ipairs(garages) do
+                    local d = #(pos - point)
                     if d < 60.0 then
+                        local g = map.garages[i]
                         DrawMarker(1, g.x, g.y, g.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                             GARAGE_RADIUS * 2.0, GARAGE_RADIUS * 2.0, 0.8, 70, 150, 255, 120,
                             false, false, 2, false, nil, nil, false)
@@ -216,6 +231,7 @@ CreateThread(function()
                         myVehicle = nil
                         SetEntityCoords(ped, vpos.x, vpos.y, vpos.z + 0.3, false, false, false, false)
                         exports.gf_core:DeleteModeVehicle()
+                        enVoiture = IsPedInAnyVehicle(ped, false)
                         -- on garde un peu d'élan pour que ce soit fluide
                         if speed > 3.0 then SetEntityVelocity(ped, vel.x * 0.3, vel.y * 0.3, 0.0) end
                     else
@@ -223,7 +239,7 @@ CreateThread(function()
                         -- comment descendre (la sortie normale du véhicule est bloquée).
                         drawText('Appuie sur ~r~F~w~ pour sortir du véhicule', TEXTE_ACTION_Y, 255, 255, 255)
                     end
-                elseif not IsEntityDead(ped) then
+                elseif not mort then
                     -- le joueur est sorti autrement (accident...) : on retire la voiture
                     myVehicle = nil
                     exports.gf_core:DeleteModeVehicle()
@@ -237,16 +253,16 @@ CreateThread(function()
             -- allowDamage, plus stricte d'un mètre au bord). Sans cela, le jeu
             -- du tireur jouait la mort, que le serveur annulait ensuite : le
             -- tireur voyait un corps, la victime restait vivante.
-            local monVeh = GetVehiclePedIsIn(ped, false) ~= 0
-            local maDist = distToZone(pos)
-            local maVitesse = vitesseRadiale(pos, GetEntityVelocity(ped))
+            local tirPossible = GFRedzoneRegles.tireurDansZone(maDist, GFRedzoneRegles.MARGE_TIREUR_CLIENT)
+                and GetVehiclePedIsIn(ped, false) == 0
             for _, joueur in ipairs(GetActivePlayers()) do
-                local autre = GetPlayerPed(joueur)
-                if joueur ~= pid and autre ~= 0 then
-                    local ap = GetEntityCoords(autre)
-                    local ok = GFRedzoneRegles.degatsAutorises(maDist, distToZone(ap),
-                        monVeh, GFRedzoneRegles.MARGE_TIREUR_CLIENT,
-                        vitesseRadiale(ap, GetEntityVelocity(autre)))
+                local autre = joueur ~= pid and GetPlayerPed(joueur)
+                if autre and autre ~= 0 then
+                    local ok = false
+                    if tirPossible then
+                        local ap = GetEntityCoords(autre)
+                        ok = touchable(autre, ap, distToZone(ap))
+                    end
                     SetEntityCanBeDamaged(autre, ok)
                     intouchables[joueur] = not ok or nil
                 end
@@ -254,12 +270,12 @@ CreateThread(function()
             -- Le joueur local aussi : hors de la zone, il ne prend plus de
             -- dégâts, même d'un tireur dont la position serveur retarde ou
             -- d'un tir parti avant la ligne.
-            if not IsEntityDead(ped) then
-                SetEntityCanBeDamaged(ped, GFRedzoneRegles.victimeTouchable(maDist, maVitesse))
+            if not mort then
+                SetEntityCanBeDamaged(ped, touchable(ped, pos, maDist))
             end
 
             -- Pas de tir depuis un véhicule, ni en dehors de la zone
-            if IsPedInAnyVehicle(ped, false) then
+            if enVoiture then
                 DisableControlAction(0, 69, true)  -- tir en véhicule
                 DisableControlAction(0, 70, true)
                 DisableControlAction(0, 92, true)
@@ -274,7 +290,7 @@ CreateThread(function()
                 DisableControlAction(0, 141, true)
                 DisableControlAction(0, 142, true)
                 DisableControlAction(0, 257, true)
-                if not IsPedInAnyVehicle(ped, false) and not IsEntityDead(ped) then
+                if not enVoiture and not mort then
                     drawText('Rejoins la ~r~REDZONE~w~ pour combattre', TEXTE_CONSIGNE_Y, 255, 255, 255)
                 end
             end

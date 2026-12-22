@@ -569,6 +569,105 @@ end
 --  Scénarios d'intégration : a à h.
 -- ---------------------------------------------------------------------------
 
+check('un seul relevé de noms pour toute une diffusion de dix membres', function()
+    local s = newServer()
+    s.env.os = { time = function() return s.env.GetGameTimer() // 1000 end }
+    s.makePlayer(1)
+    local id = s.partyOf(1).id
+    for i = 2, 10 do
+        s.makePlayer(i)
+        s.callNet('gf_lobby:invite', 1, { id = i })
+        s.callNet('gf_lobby:respondInvite', i, { partyId = id, accept = true })
+        equal(i, s.partyOf(1).size, 'membre ajouté')
+    end
+    local appels, versions, prefixe = 0, 0, 'Test'
+    s.env.GetConvar = function(nom, defaut)
+        if nom ~= 'gf_build_sha' then return defaut end
+        versions = versions + 1
+        return prefixe
+    end
+    s.env.GetPlayerName = function(src)
+        appels = appels + 1
+        return prefixe .. src
+    end
+    s.callNet('gf_lobby:selectMode', 1, { mode = 'redzone' })
+    for i = 1, 10 do
+        local state = s.stateOf(i)
+        equal('redzone', state.party.selectedMode, 'nouvel état reçu')
+        equal('Test', state.build, 'version de la diffusion')
+        equal('Test' .. i, state.me.name, 'pseudo de chacun')
+        equal(true, state.party.members[i].isSelf, 'position de chacun')
+        equal(false, state.party.members[i % 10 + 1].isSelf, 'position des autres')
+        equal('Test1', state.party.leaderName, 'chef')
+    end
+    equal(1, versions, 'une lecture de version par diffusion')
+    equal(10, appels, 'une lecture du pseudo par joueur sur la diffusion')
+    prefixe = 'Autre'
+    s.env.GfLobbyEtat.Cfx[1] = { pseudo = 'Admin' }
+    s.advance(2000)
+    s.callNet('gf_lobby:selectMode', 1, { mode = 'attack' })
+    equal('Autre2', s.partyOf(3).members[2].displayName, 'pseudo relu au changement suivant')
+    equal('Autre', s.stateOf(3).build, 'version relue au changement suivant')
+    equal('Admin', s.partyOf(3).leaderName, 'pseudo du profil prioritaire')
+    equal('Autre1', s.stateOf(1).me.name, 'pseudo FiveM séparé du profil')
+end)
+
+check('quitter le lobby pendant une diffusion annule la livraison', function()
+    local s = newServer()
+    s.makePlayer(1)
+    local etat = s.env.GfLobbyEtat
+    local groupe = s.partyOf(1).id
+    local messages = 0
+    local versions = 0
+    s.env.GetConvar = function(nom, defaut)
+        if nom == 'gf_build_sha' then versions = versions + 1 end
+        return defaut
+    end
+    s.env.TriggerClientEvent = function(nom)
+        if nom == 'gf_lobby:state' then messages = messages + 1 end
+    end
+    etat.broadcastParty(groupe)
+    etat.Players[1].inLobby = false
+    s.flushTimers()
+    equal(0, messages, 'aucun retour tardif du lobby')
+    equal(0, versions, 'aucune lecture de version si tout le groupe est parti')
+end)
+
+check('file vide sans session : pas de consultation des ressources', function()
+    local s = newServer()
+    local appels = 0
+    s.env.GetResourceState = function() appels = appels + 1 return 'started' end
+    for _, delai in ipairs({ 0, 10 }) do
+        s.env.Config.Matchmaking.readySeconds = delai
+        for _ = 1, 20 do s.tick() end
+        equal(0, appels, 'aucune lecture au repos')
+    end
+    s.makePlayer(1)
+    s.play(1, 'attack')
+    appels = 0
+    s.tick()
+    assert(appels > 0, 'reprise immédiate après inscription')
+end)
+
+check('file vide avec une confirmation en cours : prévenir le dernier sortant', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(1)
+    s.makePlayer(1)
+    local phase
+    local envoi = s.env.TriggerClientEvent
+    s.env.TriggerClientEvent = function(nom, id, data, ...)
+        if nom == 'gf_lobby:matchPrompt' and id == 1 then phase = data.phase end
+        return envoi(nom, id, data, ...)
+    end
+    s.play(1, 'attack')
+    s.tick()
+    equal('found', phase, 'attente de confirmation')
+    s.cancel(1)
+    s.tick()
+    equal('retry', phase, 'confirmation fermée malgré la file vide')
+end)
+
 check('F10 : entrée en service puis retour hors file', function()
     local s = newServer()
     s.makePlayer(1)

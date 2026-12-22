@@ -27,7 +27,8 @@ local function partie(options)
     local h = { annulations = 0, touches = {}, logs = {}, distance = 10.0, vie = {}, pedAbsent = {} }
     h.regle = function() return true end
     local reglages = { resource = 'gf_core', source = 1 }
-    reglages.exports = { gf_test = { Regle = function(_, ...) return h.regle(...) end } }
+    -- Comme le relais d'exports Cfx, retirer le receveur avant d'appeler la règle.
+    reglages.exports = { gf_test = { Regle = function(_, ...) return h.regle(...) end }, gf_inventory=options.inventory }
     reglages.globals = {
         print = function(ligne) h.logs[#h.logs + 1] = tostring(ligne) end,
         CancelEvent = function() h.annulations = h.annulations + 1 end,
@@ -44,7 +45,9 @@ local function partie(options)
         NetworkGetEntityOwner = function(entite) return entite - 100 end,
         NetworkGetEntityFromNetworkId = function(netId) return netId end,
         GetInvokingResource = function() return 'gf_test' end,
-        GetResourceState = function(nom) return nom == 'gf_test' and 'started' or 'missing' end,
+        GetResourceState = function(nom)
+            return (nom=='gf_test' or (nom=='gf_inventory' and options.inventory)) and 'started' or 'missing'
+        end,
         GetPlayerIdentifiers = function() return {} end,
         SetPlayerRoutingBucket = function() end,
         SetRoutingBucketPopulationEnabled = function() end,
@@ -110,12 +113,204 @@ local function attendu(h, motif, annule, message, champs)
     T.equal(touche.accepted, not annule, message .. ' : accepted')
 end
 
+do
+    local h = partie()
+    local creer, copies = h.sb.env.ShotValidation.reglesTireur, 0
+    h.sb.env.ShotValidation.reglesTireur = function(...)
+        copies = copies+1
+        return creer(...)
+    end
+    for _=1,100 do
+        h.sb:advance(100)
+        attendu(h,'ok',false,'tir avec le même équipement')
+    end
+    T.equal(copies,0,'copies de règles pour 100 tirs du même équipement')
+    local function derniereArmure()
+        local dernier=h.sb.sent[#h.sb.sent]
+        T.equal(dernier.nom,'gf_core:giveWeapons','remise des armes')
+        return dernier.args[2]
+    end
+    h.sb.provided.GiveWeapons(TIREUR, {'appistol'})
+    T.equal(derniereArmure(),h.sb.env.Config.SelectionArmour,'armure par défaut')
+    h.sb.provided.GiveWeapons(TIREUR, {'appistol'}, 0)
+    T.equal(derniereArmure(),0,'armure explicitement nulle')
+    attendu(h,'arme-hors-loadout',true,'ancienne arme après changement')
+    h.apparaitre(TIREUR,{spectator=true})
+    attendu(h,'protege',true,'spectateur protégé')
+    h.sb.provided.SetProtected(TIREUR,false)
+    attendu(h,'arme-hors-loadout',true,'aucune arme donnée au spectateur')
+    h.apparaitre(TIREUR)
+    attendu(h,'ok',false,'retour en jeu')
+end
+
+-- Un changement au casier remplace les droits de tir pendant la même vie.
+do
+    local h = partie()
+    local nouvelle = { weaponType = h.sb.env.ShotValidation.joaat('WEAPON_APPISTOL'), weaponDamage = 15 }
+    attendu(h, 'ok', false, 'pistolet autorisé avant la mise à jour')
+    attendu(h, 'arme-hors-loadout', true, 'nouvelle arme encore absente', nouvelle)
+    h.sb.sent = {}
+    h.sb.provided.UpdateWeapons(TIREUR, { 'appistol' })
+    T.equal(#h.sb.sent, 1, 'mise à jour sans nouvelle apparition')
+    local envoi = h.sb.sent[1] or {}
+    T.equal(envoi.nom, 'gf_core:updateWeapons', 'nouvel équipement transmis au client')
+    T.equal(envoi.cible, TIREUR, 'équipement transmis au bon joueur')
+    h.sb:advance(1000)
+    attendu(h, 'arme-hors-loadout', true, 'pistolet révoqué par UpdateWeapons')
+    attendu(h, 'ok', false, 'nouvelle arme autorisée par UpdateWeapons', nouvelle)
+end
+
 local function compterLogs(h, texte)
     local n = 0
     for _, ligne in ipairs(h.logs) do
         if ligne:find(texte, 1, true) then n = n + 1 end
     end
     return n
+end
+
+-- Un kill est visible par sa propre instance, y compris si son numéro est 0.
+-- Les joueurs du lobby et des autres modes sont ignorés avant toute lecture.
+for _, mode in ipairs({'attack', 'domination', 'redzone'}) do
+    local h = partie()
+    local lectures = 0
+    local sb = h.sb
+    sb.provided.RegisterMode(mode,{label=mode,bucket=6,allowDamageExport='Regle'})
+    for i=1,20 do
+        sb.provided.SetMode(i,mode)
+        h.apparaitre(i)
+    end
+    sb.provided.SetMode(21,'duel')
+    sb.env.GetPlayerRoutingBucket=function(id)
+        lectures=lectures+1
+        return id<=10 and 0 or 100
+    end
+    -- Deux morts consécutives dans des instances opposées, sans vider les joueurs.
+    for _, victime in ipairs({ VICTIME, VICTIME + 10 }) do
+        sb.sent,lectures={},0
+        h.mourir(victime)
+        local recus={}
+        for _, e in ipairs(sb.sent) do
+            if e.nom=='gf_ui:killfeed' then
+                T.equal(e.args[1] and e.args[1].victim,'J'..victime,'victime annoncée en '..mode)
+                recus[e.cible]=(recus[e.cible] or 0)+1
+            end
+        end
+        for i=1,21 do
+            local memeInstance=(i<=10)==(victime<=10)
+            local oui=i<=20 and (memeInstance or mode=='redzone')
+            T.equal(recus[i],oui and 1 or nil,'annonce '..mode..' victime '..victime..' joueur '..i)
+        end
+        T.equal(lectures,mode=='redzone' and 0 or 20,'lectures d’instance par mort '..mode)
+    end
+end
+
+do
+    local lectures, possede = 0,true
+    local h = partie({inventory={
+        GetObtained=function()
+            lectures=lectures+1
+            return possede and {'dbcarrot'} or {}
+        end,
+    }})
+    local choix = {'inconnu','dbcarrot','dbcarrot','appistol','special'}
+    T.deepEqual(h.sb.provided.ResolveSelection(TIREUR,choix),{'dbcarrot','appistol'},'ordre et dédoublonnage')
+    T.equal(lectures,1,'une lecture par sélection')
+    possede=false
+    T.deepEqual(h.sb.provided.ResolveSelection(TIREUR,choix),{'appistol','special'},'arme retirée entre deux choix')
+    T.equal(lectures,2,'nouvelle lecture à la sélection suivante')
+    T.check(h.sb.provided.OwnsWeapon(TIREUR,'special'),'arme de départ')
+    T.check(not h.sb.provided.OwnsWeapon(TIREUR,'inconnu'),'arme inconnue')
+    T.equal(lectures,2,'armes de départ et inconnues sans lecture du casier')
+    T.check(not h.sb.provided.OwnsWeapon(TIREUR,'dbcarrot'),'arme connue mais absente')
+    possede=true
+    T.check(h.sb.provided.OwnsWeapon(TIREUR,'dbcarrot'),'arme obtenue depuis la dernière lecture')
+    T.equal(lectures,4,'deux contrôles des droits actuels')
+end
+
+do
+    local renvoyes, requetes, cible = 0, 0, {}
+    local h=partie({inventory={
+        GetEquipped=function() return {'dbcarrot','pmk14'} end,
+        GetObtained=function(_, _, demande)
+            requetes=requetes+1
+            cible=demande
+            local retour={}
+            for _,id in ipairs({'dbcarrot','pmk14','boneper','dragunov'}) do
+                if not demande or demande[id] then retour[#retour+1]=id end
+            end
+            renvoyes=renvoyes+#retour
+            return retour,{}
+        end,
+    }})
+    local api=h.sb.provided
+    T.check(api.OwnsWeapon(TIREUR,'pmk14'),'arme non initiale obtenue')
+    T.equal(renvoyes,1,'seul l’identifiant demandé traverse la ressource')
+    T.deepEqual(api.ResolveSelection(TIREUR),{'dbcarrot','pmk14'},'deux armes non initiales')
+    T.equal(renvoyes,3,'seules les armes équipées reviennent du casier')
+    T.deepEqual(api.ResolveSelection(TIREUR,{'absente','boneper'}),{'boneper','special'},'complément du noyau')
+    T.check(cible and not cible.absente,'identifiant inconnu jamais transmis au casier')
+    T.equal(requetes,3,'une lecture par action')
+    T.equal(renvoyes,4,'aucune arme sans rapport avec le choix')
+    T.deepEqual(api.ResolveSelection(TIREUR,{'pmk14','dbcarrot'}),{'pmk14','dbcarrot'},
+        'le choix conserve son ordre même si le casier renvoie les armes en ordre inverse')
+    T.equal(requetes,4,'une seule lecture pour les deux emplacements inversés')
+    T.equal(renvoyes,6,'seules les deux armes demandées reviennent du casier')
+    local longue={'absente','boneper','boneper','pmk14'}
+    T.deepEqual(api.ResolveSelection(TIREUR,longue),{'boneper','pmk14'},'choix long avec doublons et arme absente')
+    T.equal(cible,nil,'choix long jamais transmis entre ressources')
+    T.deepEqual(api.ResolveSelection(TIREUR,{{'dbcarrot'},'pmk14'}),{'pmk14','special'},'choix mal formé ignoré')
+    T.deepEqual(cible,{pmk14=true,special=true,appistol=true},'seuls les identifiants connus dans le filtre')
+    T.equal(#api.GetOwnedWeapons(TIREUR),6,'liste complète pour un écran de casier')
+    T.equal(cible,nil,'pas de filtre pour le catalogue complet')
+end
+
+do
+    local accessoires=0
+    local h=partie({inventory={
+        GetObtained=function() return {'dbcarrot','dbcarrot','inconnu'}, {dbcarrot='grand'} end,
+        GetWeaponAccessories=function(_, src, id)
+            accessoires=accessoires+1
+            assert(src==TIREUR and id=='dbcarrot')
+            return {'petit'},{'grand'}
+        end,
+    }})
+    local api=h.sb.provided
+    local armes=api.GetOwnedWeapons(TIREUR)
+    T.equal(#armes,3,'deux armes de départ et une obtenue')
+    T.equal(armes[3].id,'dbcarrot','obtenue après les deux armes de départ')
+    T.equal(armes[3].clipComponent,'grand','accessoire équipé joint au descriptif')
+    T.deepEqual(api.ResolveSelection(TIREUR,{'special'}), {'special','appistol'}, 'compléter sans doublon')
+    T.deepEqual(api.ResolveSelection(TIREUR,{}), {'special','appistol'}, 'repli sans choix')
+    local sans=api.BuildWeaponList({'dbcarrot'})
+    local avec=api.BuildWeaponList({'dbcarrot'},TIREUR)
+    T.equal(accessoires,1,'recherche des accessoires seulement avec un joueur')
+    T.deepEqual(sans[1].removeComponents,{},'aucun retrait sans joueur')
+    T.deepEqual(avec[1].removeComponents,{'petit'},'chargeur de base retiré')
+    T.equal(avec[1].components[#avec[1].components],'grand','chargeur ajouté')
+
+    -- Chaque appelant peut ajouter son propre champ « owned ». Aucun tri
+    -- supplémentaire et aucune fuite de ce champ vers l'appelant suivant.
+    local initial=api.GetWeaponCatalog()
+    for _,ligne in ipairs(initial) do
+        if ligne.id=='special' then
+            T.equal(ligne.famille,'SPECIALCARBINE','famille de l’arme de départ')
+            T.equal(ligne.rarete,'commun','rareté de l’arme de départ')
+        end
+    end
+    local tris=0
+    h.sb.env.table=setmetatable({sort=function(...) tris=tris+1 return table.sort(...) end}, {__index=table})
+    T.check(#initial>1,'catalogue rempli')
+    for i=2,#initial do
+        local a,b=initial[i-1],initial[i]
+        assert(a.category<b.category or a.category==b.category and a.label<=b.label,'ordre du catalogue')
+    end
+    local premier=initial[1].id
+    initial[1].owned=true
+    initial[1].id='modifie'
+    local suivant=api.GetWeaponCatalog()
+    T.equal(suivant[1].id,premier,'une liste indépendante par appel')
+    T.equal(suivant[1].owned,nil,'aucun droit hérité')
+    T.equal(tris,0,'pas de nouveau tri du catalogue statique')
 end
 
 -- Réglage : ces motifs annulent le tir au lieu de le signaler en journal.
@@ -309,6 +504,9 @@ do
     attendu(h, 'ok', false, 'tir sous le plafond')
     h.sb:advance(1)
     attendu(h, 'cadence', true, 'cadence d\'une arme à feu')
+    attendu(h, 'ok', false, 'instant de tir distinct de la réception', {damageTime=2000})
+    h.sb:advance(3000)
+    attendu(h, 'cadence', true, 'tirs proches reçus à distance', {damageTime=2001})
 end
 
 do
@@ -332,7 +530,11 @@ do
     attendu(h, 'regle-mode', true, 'refus de la règle du mode')
 
     local recus
-    h.regle = function(...) recus = { ... } return true end
+    h.regle = function(...)
+        T.equal(select('#', ...), 2, 'deux identifiants après retrait du receveur Cfx')
+        recus = { ... }
+        return true
+    end
     attendu(h, 'ok', false, 'accord de la règle du mode')
     T.deepEqual(recus, { TIREUR, VICTIME }, 'tireur et victime transmis à la règle')
     T.equal(compterLogs(h, 'en erreur'), 0, 'rien en console tant que la règle marche')

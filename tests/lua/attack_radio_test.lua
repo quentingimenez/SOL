@@ -2,7 +2,7 @@
 local base = (os.getenv('GF_ROOT') or '.') .. '/server-data/resources/[sol]/gf_attack/'
 local handlers, messages, tasks = {}, {}, {}
 local teams, buckets = { 'A', 'A', 'B', 'A' }, { 1, 1, 1, 2 }
-local time = 0
+local time, envois = 0, 0
 local function listen(name, fn) handlers[name] = fn end
 local function step(i) assert(coroutine.resume(tasks[i])) end
 local env = setmetatable({
@@ -20,6 +20,7 @@ local env = setmetatable({
     CreateThread = function(fn) tasks[#tasks + 1] = coroutine.create(fn) end,
     Wait = coroutine.yield,
     TriggerClientEvent = function(_, id, team, members, voices)
+        envois = envois + 1
         messages[id] = { team = team, members = members, voices = voices }
     end,
 }, { __index = _G })
@@ -61,6 +62,19 @@ assert(#messages[3].voices == 0)
 talk(true)
 handlers.playerDropped()
 assert(#messages[3].members == 1 and #messages[3].voices == 0)
+
+-- Deux micros expirent dans le même canal, un troisième dans une autre
+-- partie. Chacun reçoit un seul état final de sa propre instance.
+for _, id in ipairs({1,3,4}) do
+    env.source=id
+    assign(id, teams[id], buckets[id])
+    talk(true)
+end
+assert(#messages[3].voices == 2 and #messages[4].voices == 1)
+envois, time = 0, time+5000
+step(1)
+assert(#messages[1].voices==0 and #messages[3].voices==0 and #messages[4].voices==0)
+assert(envois==3, 'envois sur expiration simultanée : '..envois)
 
 local target, recipients, overrides, hud, sent = 0, {}, {}
 local function noop() end

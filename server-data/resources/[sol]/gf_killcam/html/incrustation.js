@@ -32,6 +32,7 @@
     var nom = '';
     var id = '';
     var signalees = {};
+    var nomsArmes = [];
     var photos = options.Photos && typeof options.Photos.creer === 'function'
       ? options.Photos.creer({
         fetch: options.fetch,
@@ -58,14 +59,34 @@
       return etat;
     }
 
+    /* Les noms viennent de la même liste nettoyée et bornée que le dessin.
+       Un changement de chargeur ne doit pas recopier le HUD ni le classement. */
+    function memesArmes(liste) {
+      if (!Array.isArray(liste) || liste.length !== nomsArmes.length) return false;
+      for (var i = 0; i < liste.length; i++) {
+        if (!liste[i] || liste[i].name !== nomsArmes[i]) return false;
+      }
+      return true;
+    }
+
+    function lireArmes(courant, temps) {
+      var armes = courant.vue(temps).weapons || [];
+      return armes.map(function (arme) { return arme.name; });
+    }
+
     function hud(message) {
       try {
         if (message && message.type === 'weapon_photos') {
-          if (photos) photos.charger(message.data);
+          if (photos) photos.charger(message.data, nomsArmes);
           return;
         }
         var courant = obtenirEtat();
-        if (courant) courant.appliquer(message, maintenantMs());
+        if (!courant) return;
+        var temps = maintenantMs();
+        if (courant.appliquer(message, temps) && photos && message.type === 'weapons' && !memesArmes(message.data)) {
+          nomsArmes = lireArmes(courant, temps);
+          photos.charger(null, nomsArmes);
+        }
       } catch (e) {
         signaler('hud', 'application impossible : ' + raisonDe(e));
       }
@@ -73,9 +94,13 @@
 
     function hudEtat(valeur) {
       try {
-        if (photos && valeur) photos.charger(valeur.photos);
         var courant = obtenirEtat();
-        if (courant) courant.charger(valeur, maintenantMs());
+        if (!courant) return;
+        var temps = maintenantMs();
+        if (courant.charger(valeur, temps) && photos) {
+          nomsArmes = lireArmes(courant, temps);
+          photos.charger(valeur.photos, nomsArmes, true);
+        }
       } catch (e) {
         signaler('hud', 'chargement impossible : ' + raisonDe(e));
       }
@@ -145,6 +170,8 @@
     function oublier() {
       etat = null;
       version = null;
+      nomsArmes = [];
+      if (photos && photos.oublier) photos.oublier();
     }
 
     return {

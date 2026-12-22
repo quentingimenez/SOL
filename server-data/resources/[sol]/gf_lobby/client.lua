@@ -53,6 +53,7 @@ local camFov = Config.Stage.camera.fov
 local camTargetPos = nil
 local camTargetLook = nil
 local camTargetFov = Config.Stage.camera.fov
+local camMoving = false
 
 local lastAppearanceSeed = nil  -- seed du ped local pour éviter les reapplications
 local remoteAppearance = {}     -- [id de membre] = { ped, model, key } déjà appliqués
@@ -60,7 +61,9 @@ local previewCharacter = nil    -- aperçu local, jamais sauvegardé
 local stateRetryActive = false  -- boucle de récupération de gf_lobby:state
 local editing = false           -- éditeur ouvert depuis l'onglet Personnage
 local creatorMode = 'create'    -- 'create' ou 'edit'
-local catalogCache = {}         -- [gender] = variations réellement installées
+local creatorShown = false      -- le formulaire a reçu son aperçu initial
+local creatorPending = false    -- le chargement du modèle peut rendre la main
+local sceneGeneration = 0
 local lastCatalogGender = nil   -- évite de renvoyer le catalogue à chaque aperçu
 local previewAngleOffset = 0    -- rotation demandée par la NUI (face/profil/dos)
 
@@ -84,6 +87,7 @@ local PED_ROOT_ABOVE_FEET = 1.03
 local backdropReady = nil   -- nil : texture pas encore créée ; sinon succès de la création
 local backdropActive = false
 local backdropGeneration = 0
+local backdropTriangles, backdropAspect
 
 -- ---------------------------------------------------------------- Utilitaires
 local function now()
@@ -139,15 +143,19 @@ local function normalizeCharacter(data)
 end
 
 -- ---------------------------------------------------------------- Modèle ped
-local function loadModel(hash)
-    if not hash then return false end
-    RequestModel(hash)
-    local timeout = now() + 5000
-    while not HasModelLoaded(hash) and now() < timeout do
-        Wait(0)
-    end
-    if not HasModelLoaded(hash) then return false end
-    return true
+-- Un autre aperçu, le retour au lobby ou sa fermeture annulent le précédent.
+local function newScene()
+    sceneGeneration = sceneGeneration + 1
+    creatorPending = false
+end
+
+local function runCreator(fn, ...)
+    newScene()
+    local generation = sceneGeneration
+    creatorPending = true
+    local ok, err = pcall(fn, ...)
+    if sceneGeneration == generation then creatorPending = false end
+    return ok, err
 end
 
 local function modelFor(gender)
@@ -157,6 +165,7 @@ local function modelFor(gender)
 end
 
 -- Change uniquement le modèle du ped local (jamais celui d'un autre joueur).
+-- false : modèle indisponible, nil : demande annulée pendant une attente.
 local function applyLocalModel(gender)
     local hash = modelFor(gender)
     if not hash then return false end
@@ -165,16 +174,24 @@ local function applyLocalModel(gender)
         SetEntityVisible(ped, true, false)
         return true
     end
-    if not loadModel(hash) then return false end
+    local generation = sceneGeneration
+    RequestModel(hash)
+    local timeout = now() + 5000
+    while not HasModelLoaded(hash) do
+        if now() >= timeout then return false end
+        Wait(0)
+        if generation ~= sceneGeneration then SetModelAsNoLongerNeeded(hash) return nil end
+    end
     SetPlayerModel(PlayerId(), hash)
+    lastAppearanceSeed = nil -- le ped a changé
     -- Laisser un tick au moteur pour installer le nouveau ped avant de toucher
     -- ses variations ; sinon SetPedDefaultComponentVariation vise l'ancien ped.
     Wait(0)
+    if generation ~= sceneGeneration then SetModelAsNoLongerNeeded(hash) return nil end
     ped = PlayerPedId()
     SetPedDefaultComponentVariation(ped)
     SetEntityVisible(ped, true, false)
     SetModelAsNoLongerNeeded(hash)
-    lastAppearanceSeed = nil -- le ped a changé : applique l'apparence à nouveau
     return true
 end
 
@@ -190,62 +207,8 @@ local function applyAppearance(ped, character)
     return result ~= false
 end
 
--- Clé de cache de l'apparence : seed/genre/carnation pour les personnages v1,
--- plus une empreinte complète pour propager vêtements et tatouages.
-local function appearanceKey(character)
-    if type(character) ~= 'table' then return 'none' end
-    local key = ('%s:%s:%s'):format(
-        tostring(character.gender), tostring(character.seed), tostring(character.skin)
-    )
-    if type(GFLobbyAppearanceSchema) == 'table'
-        and type(GFLobbyAppearanceSchema.key) == 'function' then
-        key = key .. ':' .. GFLobbyAppearanceSchema.key(character.appearance)
-    end
-    return key
-end
-
--- Catalogue des variations réellement installées sur le modèle courant. La NUI
--- ne devine jamais les maxima : elle reçoit les comptes de drawables, de
--- textures et d'overlays, sinon elle proposerait des choix invisibles ou
--- invalides selon les DLC présents sur le serveur.
-local function collectCatalog(gender)
-    if catalogCache[gender] then return catalogCache[gender] end
-    local ped = PlayerPedId()
-    if not ped or ped == 0 or not DoesEntityExist(ped) then return nil end
-
-    local catalog = {
-        components = {},
-        props = {},
-        overlays = {},
-        hairColors = 64,
-        makeupColors = 64,
-        features = 20,
-    }
-    for component = 1, 11 do
-        local count = GetNumberOfPedDrawableVariations(ped, component) or 0
-        local textures = {}
-        for drawable = 0, count - 1 do
-            textures[#textures + 1] = GetNumberOfPedTextureVariations(ped, component, drawable) or 0
-        end
-        catalog.components[tostring(component)] = { count = count, textures = textures }
-    end
-    for _, prop in ipairs({ 0, 1, 2, 6, 7 }) do
-        local count = GetNumberOfPedPropDrawableVariations(ped, prop) or 0
-        local textures = {}
-        for drawable = 0, count - 1 do
-            textures[#textures + 1] = GetNumberOfPedPropTextureVariations(ped, prop, drawable) or 0
-        end
-        catalog.props[tostring(prop)] = { count = count, textures = textures }
-    end
-    for overlay = 0, 12 do
-        catalog.overlays[tostring(overlay)] = GetNumHeadOverlayValues(overlay) or 0
-    end
-    catalogCache[gender] = catalog
-    return catalog
-end
-
 local function sendCatalog(gender)
-    local catalog = collectCatalog(gender)
+    local catalog = GFLobbyAppearance.catalog(gender)
     if catalog then sendUi('creatorCatalog', catalog) end
 end
 
@@ -267,8 +230,7 @@ end
 
 -- Dernière place donnée au ped, rejouée sans attendre après un spawn de gf_core.
 local placedSlot, placedCount = nil, nil
--- Mise en place faite par presentLobby ({ ped, party }), tant que rien d'autre
--- (créateur, spawn de gf_core) n'a placé le ped depuis.
+-- Mise en place du lobby ({ ped, party }) ou du créateur ({ ped, creatorGender }).
 local presented = nil
 
 local function slotPosition(slot, count)
@@ -347,7 +309,7 @@ local function applyRemoteAppearances(currentState)
             if ped ~= PlayerPedId() and DoesEntityExist(ped) and not IsEntityDead(ped) then
                 found[member.id] = true
                 local model = GetEntityModel(ped)
-                local key = appearanceKey(character)
+                local key = GFLobbyAppearance.key(character)
                 -- Le modèle distant peut encore se charger : retenir l'apparence
                 -- à ce moment empêcherait l'essai suivant (3 s) de la corriger.
                 if HasModelLoaded(model)
@@ -381,8 +343,10 @@ local function setCameraTargets(pos, look, fov)
     camTargetPos = pos
     camTargetLook = look
     camTargetFov = fov
-    if not camPos then camPos = vector3(pos.x, pos.y, pos.z) end
-    if not camLook then camLook = vector3(look.x, look.y, look.z) end
+    camPos = camPos or pos
+    camLook = camLook or look
+    camMoving = camPos ~= pos or camLook ~= look or camFov ~= fov
+    backdropTriangles = nil
     -- Placement immédiat : sans ça la première frame montre l'origine du monde
     -- (fond noir) avant que le thread d'interpolation n'ait tourné.
     if cam and DoesCamExist(cam) then
@@ -428,10 +392,14 @@ end
 
 local function drawBackdrop()
     if not camPos or not camLook then return end
-    local quad = GFLobbyBackdrop.quad(camPos, camLook, camFov, GetAspectRatio(false),
-        groundOrigin(), BACKDROP_DEPTH, BACKDROP_MARGIN)
-    if not quad then return end
-    for _, t in ipairs(GFLobbyBackdrop.triangles(quad)) do
+    local aspect = GetAspectRatio(false)
+    if not backdropTriangles or backdropAspect ~= aspect then
+        local quad = GFLobbyBackdrop.quad(camPos, camLook, camFov, aspect,
+            groundOrigin(), BACKDROP_DEPTH, BACKDROP_MARGIN)
+        if not quad then return end
+        backdropTriangles, backdropAspect = GFLobbyBackdrop.triangles(quad), aspect
+    end
+    for _, t in ipairs(backdropTriangles) do
         local a, b, c = t[1], t[2], t[3]
         Citizen.InvokeNative(DRAW_TEXTURED_POLY,
             a.p.x, a.p.y, a.p.z, b.p.x, b.p.y, b.p.z, c.p.x, c.p.y, c.p.z,
@@ -444,7 +412,7 @@ end
 -- génération empêche deux boucles de coexister après un arrêt suivi d'une
 -- reprise dans la même frame.
 local function startBackdrop()
-    GFLobbyWeather.hold() -- with the scene, even without the image
+    GFLobbyWeather.hold(groundOrigin()) -- éclairage maintenu même sans l'image
     if backdropActive or not ensureBackdropTexture() then return end
     backdropActive = true
     backdropGeneration = backdropGeneration + 1
@@ -510,28 +478,37 @@ local function destroyCamera()
     RenderScriptCams(false, false, 0, true, true)
 end
 
--- Seul thread de caméra : tourne en continu mais ne travaille que si une
--- caméra existe. Wait(0) uniquement quand il y a quelque chose à interpoler.
+local function moveCamera()
+    local frame = GetFrameTime() or 0.0
+    local alpha = 1.0 - 0.88 ^ (math.max(frame, 0.0) * 60.0)
+    if alpha < 0.02 then alpha = 0.02 end
+    if alpha > 1.0 then alpha = 1.0 end
+
+    local pos = camPos + (camTargetPos - camPos) * alpha
+    local look = camLook + (camTargetLook - camLook) * alpha
+    local fov = camFov + (camTargetFov - camFov) * alpha
+    -- Quand les flottants ne changent plus, garder la dernière image atteinte.
+    if pos == camPos and look == camLook and fov == camFov then
+        camMoving = false
+        return
+    end
+    camPos, camLook, camFov = pos, look, fov
+    backdropTriangles = nil
+    SetCamCoord(cam, pos.x, pos.y, pos.z)
+    PointCamAtCoord(cam, look.x, look.y, look.z)
+    SetCamFov(cam, fov)
+end
+
+-- Seul l'éclairage doit encore être dessiné à chaque image après le trajet.
 CreateThread(function()
     while true do
         if cam and DoesCamExist(cam) and camTargetPos and camTargetLook then
-            local frame = GetFrameTime() or 0.0
-            local alpha = 1.0 - 0.88 ^ (math.max(frame, 0.0) * 60.0)
-            if alpha < 0.02 then alpha = 0.02 end
-            if alpha > 1.0 then alpha = 1.0 end
-
-            camPos = camPos + (camTargetPos - camPos) * alpha
-            camLook = camLook + (camTargetLook - camLook) * alpha
-            camFov = camFov + (camTargetFov - camFov) * alpha
-
-            SetCamCoord(cam, camPos.x, camPos.y, camPos.z)
-            PointCamAtCoord(cam, camLook.x, camLook.y, camLook.z)
-            SetCamFov(cam, camFov)
-            GFLobbyWeather.drawLights(groundOrigin())
+            if camMoving then moveCamera() end
+            GFLobbyWeather.drawLights()
+            Wait(0)
         else
             Wait(100)
         end
-        Wait(0)
     end
 end)
 
@@ -568,7 +545,10 @@ end
 
 -- Sortie : restaure le jeu sans écraser le bucket ni le mode côté serveur.
 local function leaveLobbyUi()
+    newScene()
+    editing, creatorMode, previewCharacter, previewAngleOffset = false, 'create', nil, 0
     inLobby = false
+    creatorShown = false
     nuiReady = false
     uiSuspended = false
     placedSlot, placedCount = nil, nil
@@ -588,10 +568,11 @@ end
 
 -- ---------------------------------------------------------------- Présentation
 local function presentLobby(currentState)
+    newScene()
     local me = currentState.me or {}
     local character = me.character or {}
     if not validGender(character.gender) then character.gender = 'male' end
-    local appearance = appearanceKey(character)
+    local appearance = GFLobbyAppearance.key(character)
 
     local members = (currentState.party and currentState.party.members) or {}
     local count = math.max(1, #members)
@@ -611,9 +592,9 @@ local function presentLobby(currentState)
         model = modelFor(character.gender),
         x = x, y = y, z = z, heading = Config.Stage.heading or 0.0,
     }) then
-        if not applyLocalModel(character.gender) then
-            notify('Modèle de personnage indisponible.')
-        end
+        local loaded = applyLocalModel(character.gender)
+        if loaded == nil then return end
+        if not loaded then notify('Modèle de personnage indisponible.') end
         if lastAppearanceSeed ~= appearance then
             local ok, applied = pcall(applyAppearance, PlayerPedId(), character)
             if ok and applied then lastAppearanceSeed = appearance end
@@ -638,40 +619,24 @@ local function presentLobby(currentState)
 end
 
 local function presentCreator(sendCreator)
-    local mode = creatorMode or 'create'
-    local preview
-    if mode == 'edit' then
-        preview = previewCharacter or (state and state.me and state.me.character)
-    else
-        preview = previewCharacter
-    end
+    local mode, preview = creatorMode, previewCharacter
+    if not preview and mode == 'edit' and state and state.me then preview = state.me.character end
     preview = preview or { gender = 'male', seed = 1337, skin = 0 }
     if not validGender(preview.gender) then
         preview.gender = 'male'
     end
     -- Même si le modèle échoue, on place le ped et on crée la caméra : le joueur
     -- doit toujours voir quelque chose et garder une interface utilisable.
-    if not applyLocalModel(preview.gender) then
-        notify('Modèle de personnage indisponible.')
-    end
-    local character = {
-        name = preview.name or '',
-        gender = preview.gender,
-        seed = preview.seed,
-        skin = preview.skin,
-        appearance = preview.appearance,
-    }
-    if type(GFLobbyAppearanceSchema) == 'table'
-        and type(GFLobbyAppearanceSchema.normalize) == 'function' then
-        character.appearance = GFLobbyAppearanceSchema.normalize(
-            preview.appearance, character.gender, character.seed, character.skin
-        )
-    end
+    local loaded = applyLocalModel(preview.gender)
+    if loaded == nil then return end
+    if not loaded then notify('Modèle de personnage indisponible.') end
+    local character = GFLobbyAppearance.preview(preview)
     local ok, applied = pcall(applyAppearance, PlayerPedId(), character)
     if ok and applied then
-        lastAppearanceSeed = appearanceKey(character)
+        lastAppearanceSeed = GFLobbyAppearance.key(character)
     end
-    placeSelfOnSlot(1, 1)
+    local placed = placeSelfOnSlot(1, 1)
+    presented = placed and ok and applied and { ped = placed, creatorGender = character.gender }
     if previewAngleOffset ~= 0 then
         local ped = PlayerPedId()
         if ped and ped ~= 0 then
@@ -689,8 +654,25 @@ local function presentCreator(sendCreator)
     end
     if sendCreator then
         sendUi('creator', { mode = mode, character = character })
+        creatorShown = true
     end
     DoScreenFadeIn(400)
+end
+
+-- Un état d'escouade ne doit pas écraser les champs en cours de saisie.
+-- Si le jeu a déplacé le personnage, restaurer uniquement la scène 3D.
+local function syncCreator()
+    if creatorShown and presented and presented.creatorGender then
+        local x, y, z = slotPosition(1, 1)
+        if not scenePlaceReason({
+            slot = 1, count = 1, appearance = lastAppearanceSeed, model = modelFor(presented.creatorGender),
+            x = x, y = y, z = z, heading = Config.Stage.heading + previewAngleOffset,
+        }) then
+            DoScreenFadeIn(400)
+            return
+        end
+    end
+    presentCreator(not creatorShown)
 end
 
 local function applyState(currentState)
@@ -716,18 +698,23 @@ local function applyState(currentState)
 
     if me.character == nil then
         creatorMode = 'create'
-        local ok, err = pcall(presentCreator, true)
-        if not ok then print(('[gf_lobby] presentCreator: %s'):format(tostring(err))) end
+        if not creatorPending then
+            local ok, err = runCreator(syncCreator)
+            if not ok then print(('[gf_lobby] presentCreator: %s'):format(tostring(err))) end
+        end
     else
+        creatorShown = false
+        if presented and presented.creatorGender then presented = nil end
         local ok, err = pcall(presentLobby, state)
         if not ok then print(('[gf_lobby] presentLobby: %s'):format(tostring(err))) end
     end
-    sendUi('state', state)
+    if state == currentState then sendUi('state', state) end
 end
 
 -- ---------------------------------------------------------------- Watchdog
 local function suspendUi(reason)
     if uiSuspended then return end
+    newScene()
     uiSuspended = true
     -- Joueur laissé en mode lobby côté serveur : on ne change que la présentation.
     destroyCamera()
@@ -872,6 +859,10 @@ local CALLBACKS = {
     end,
     ready = function(cb)
         nuiReady = true
+        -- La nouvelle page doit recevoir le dernier aperçu, même si sa
+        -- préparation était déjà en cours pour la page précédente.
+        if creatorPending then newScene() end
+        creatorShown = false
         touchNui()
         print(('[gf_lobby] NUI ready (state=%s)'):format(state and 'oui' or 'non'))
         -- Différer : la page peut appeler `ready` avant que le handler réseau
@@ -880,7 +871,12 @@ local CALLBACKS = {
             if state and state.me and state.me.inLobby then
                 stopStateRetry()
                 GFLobbyClient.synchroniserCalques()
-                sendUi('state', state)
+                local current = state
+                if not creatorPending and not creatorShown and (editing or state.me.character == nil) then
+                    local ok, err = runCreator(presentCreator, true)
+                    if not ok then print(('[gf_lobby] ready: %s'):format(tostring(err))) end
+                end
+                if state == current then sendUi('state', state) end
             else
                 TriggerServerEvent('gf_lobby:requestState')
                 startStateRetry()
@@ -904,17 +900,19 @@ local CALLBACKS = {
     previewCharacter = function(cb, data)
         local character = normalizeCharacter(data)
         if not character then fail(cb, 'invalid_character') return end
-        previewCharacter = character
-        if inLobby then
-            local me = state and state.me
-            local ok, err = pcall(function()
-                if me and me.character ~= nil then
+        -- Un aperçu déjà parti au moment de l'annulation reçoit sa réponse
+        -- sans changer de modèle ni invalider la scène redevenue normale.
+        local me = inLobby and state and state.me
+        if me and (editing or me.character == nil) then
+            previewCharacter = character
+            local ok, err = runCreator(function()
+                if me.character ~= nil then
                     -- Personnage déjà créé (édition) : appliquer au ped existant
                     -- sans remplacer la caméra ni la scène.
                     if applyLocalModel(character.gender) then
                         if lastCatalogGender ~= character.gender then sendCatalog(character.gender) lastCatalogGender = character.gender end
                         applyAppearance(PlayerPedId(), character)
-                        lastAppearanceSeed = appearanceKey(character)
+                        lastAppearanceSeed = GFLobbyAppearance.key(character)
                     end
                 else
                     presentCreator(false)
@@ -971,7 +969,7 @@ local CALLBACKS = {
             skin = current.skin,
             appearance = appearance,
         }
-        local ok, err = pcall(presentCreator, true)
+        local ok, err = runCreator(presentCreator, true)
         if not ok then
             editing = false
             creatorMode = 'create'
@@ -1096,9 +1094,6 @@ local RELAYED = {
 for _, kind in ipairs(RELAYED) do
     RegisterNetEvent('gf_lobby:' .. kind, function(data)
         if kind == 'close' and inLobby then
-            editing = false
-            creatorMode = 'create'
-            previewCharacter = nil
             leaveLobbyUi()
             return
         end

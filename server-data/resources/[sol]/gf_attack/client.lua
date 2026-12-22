@@ -8,6 +8,8 @@
 
 local zone = nil
 local blips = {}
+local pin
+local walls = {}
 
 local RED = { 255, 40, 40 }   -- couleur de la zone (en jeu)
 local BLIP_RED = 1            -- couleur de la zone (carte)
@@ -31,7 +33,7 @@ end
 -- ---------------------------------------------------------------- Carte
 local function removeBlips()
     for _, b in ipairs(blips) do RemoveBlip(b) end
-    blips = {}
+    blips, pin = {}, nil
 end
 
 -- Distance entre le point (px, py) et le segment [a, b]
@@ -136,17 +138,21 @@ local function createBlips()
         end
     end
 
-    -- 3) Icône au centre (+ GPS pour les attaquants)
-    local defending = LocalPlayer.state.gf_team == zone.defenders
-    local pin = AddBlipForCoord(c.x, c.y, c.z)
+    pin = AddBlipForCoord(c.x, c.y, c.z)
     SetBlipSprite(pin, 84)
     SetBlipColour(pin, BLIP_RED)
+    blips[#blips + 1] = pin
+end
+
+-- Seul le repère central dépend de l'équipe. Ne pas refaire le remplissage.
+local function updatePin()
+    if not pin then return end
+    local defending = LocalPlayer.state.gf_team == zone.defenders
     SetBlipRoute(pin, not defending)
     SetBlipRouteColour(pin, BLIP_RED)
     BeginTextCommandSetBlipName('STRING')
     AddTextComponentSubstringPlayerName((defending and 'À défendre : ' or 'À attaquer : ') .. zone.name)
     EndTextCommandSetBlipName(pin)
-    blips[#blips + 1] = pin
 end
 
 -- ---------------------------------------------------------------- Affichage en jeu
@@ -166,11 +172,37 @@ local function drawText(text, y, r, g, b)
     EndTextCommandDisplayText(0.5, y or TEXTE_Y)
 end
 
+-- Même contour entre deux phases, même si les rôles sont inversés.
+local function sameContour(a, b)
+    if not a or #a.points ~= #b.points then return false end
+    if a.center.x ~= b.center.x or a.center.y ~= b.center.y or a.center.z ~= b.center.z then return false end
+    for i, p in ipairs(a.points) do
+        local q = b.points[i]
+        if p.x ~= q.x or p.y ~= q.y or p.z ~= q.z then return false end
+    end
+    return true
+end
+
+-- Une sphère par mur, préparée à la réception du contour. La moitié de la
+-- diagonale couvre les quatre coins, y compris les murs sur terrain en pente.
+local function prepareWalls(points)
+    local result = {}
+    for i, a in ipairs(points) do
+        local b = points[i % #points + 1]
+        local z1, z2 = math.min(a.z, b.z) - 5.0, math.max(a.z, b.z) + 25.0
+        result[i] = {
+            a = a, b = b, z1 = z1, z2 = z2,
+            x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (z1 + z2) / 2,
+            radius = math.sqrt((b.x - a.x)^2 + (b.y - a.y)^2 + (z2 - z1)^2) / 2 + 0.01,
+        }
+    end
+    return result
+end
+
 -- Mur vertical translucide entre deux points du contour (visible des deux côtés)
-local function drawWall(a, b, alpha)
+local function drawWall(wall, alpha)
+    local a, b, z1, z2 = wall.a, wall.b, wall.z1, wall.z2
     local r, g, bl = RED[1], RED[2], RED[3]
-    local z1 = math.min(a.z, b.z) - 5.0
-    local z2 = math.max(a.z, b.z) + 25.0
     DrawPoly(a.x, a.y, z1, b.x, b.y, z1, b.x, b.y, z2, r, g, bl, alpha)
     DrawPoly(b.x, b.y, z2, a.x, a.y, z2, a.x, a.y, z1, r, g, bl, alpha)
     DrawPoly(b.x, b.y, z2, b.x, b.y, z1, a.x, a.y, z1, r, g, bl, alpha)
@@ -180,19 +212,29 @@ end
 -- ---------------------------------------------------------------- Spectateur (alliés)
 local spec = { enabled = false, watching = false, target = nil }
 
-local function aliveAllies()
-    local list = {}
-    local myTeam = LocalPlayer.state.gf_team
-    if not myTeam then return list end
+-- Relire les équipes et les morts à chaque image. La cible et son rang se
+-- déterminent au passage, le tri ne sert qu'au changement de cible par clic.
+local allies = {}
+local function aliveAllies(myTeam, playerId)
+    if not myTeam then return end
+    local count, rank, first, found = 0, 1
+    local current = spec.target
     for _, pid in ipairs(GetActivePlayers()) do
-        if pid ~= PlayerId() then
+        if pid ~= playerId then
             local sid = GetPlayerServerId(pid)
             local st = Player(sid).state
-            if st.gf_team == myTeam and st.gf_alive then list[#list + 1] = sid end
+            if st.gf_team == myTeam and st.gf_alive then
+                count = count + 1
+                allies[count] = sid
+                if not first or sid < first then first = sid end
+                if sid == current then found = true
+                elseif current and sid < current then rank = rank + 1 end
+            end
         end
     end
-    table.sort(list)
-    return list
+    for i = count + 1, #allies do allies[i] = nil end
+    if found then return current, rank end
+    return first, 1
 end
 
 local function stopSpectate()
@@ -219,9 +261,9 @@ AddEventHandler('gf_core:spawned', function(info)
     end
 end)
 
-local function spectateFrame()
-    local list = aliveAllies()
-    if #list == 0 then
+local function spectateFrame(myTeam, playerId)
+    local target, idx = aliveAllies(myTeam, playerId)
+    if not target then
         if spec.watching then
             NetworkSetInSpectatorMode(false, PlayerPedId())
             spec.watching, spec.target = false, nil
@@ -230,37 +272,43 @@ local function spectateFrame()
         return
     end
 
-    local idx = 1
-    for i, sid in ipairs(list) do if sid == spec.target then idx = i end end
-
     DisableControlAction(0, 24, true)
     DisableControlAction(0, 25, true)
-    if IsDisabledControlJustPressed(0, 24) then idx = idx - 1 end   -- clic gauche : précédent
-    if IsDisabledControlJustPressed(0, 25) then idx = idx + 1 end   -- clic droit : suivant
-    if idx < 1 then idx = #list elseif idx > #list then idx = 1 end
+    local step = 0
+    if IsDisabledControlJustPressed(0, 24) then step = step - 1 end
+    if IsDisabledControlJustPressed(0, 25) then step = step + 1 end
+    if step ~= 0 then
+        table.sort(allies)
+        idx = (idx - 1 + step) % #allies + 1
+        target = allies[idx]
+    end
 
-    local target = list[idx]
     local pid = GetPlayerFromServerId(target)
     if pid == -1 then return end
     if target ~= spec.target or not spec.watching then
         NetworkSetInSpectatorMode(true, GetPlayerPed(pid))
         spec.target, spec.watching = target, true
     end
-    drawText(('Spectateur : %s  (%d/%d)'):format(GetPlayerName(pid), idx, #list), TEXTE_Y, 255, 255, 255)
+    drawText(('Spectateur : %s  (%d/%d)'):format(GetPlayerName(pid), idx, #allies), TEXTE_Y, 255, 255, 255)
     drawText('Clic gauche / clic droit : changer de joueur', TEXTE_AIDE_Y, 200, 200, 200)
 end
 
 -- ---------------------------------------------------------------- Événements
 local function clear()
-    zone = nil
+    zone, walls = nil, {}
     removeBlips()
     stopSpectate()
 end
 
 RegisterNetEvent('gf_attack:zone', function(z)
-    local changed = not zone or zone.name ~= z.name or zone.defenders ~= z.defenders
+    local rebuild = not sameContour(zone, z)
+    local changed = rebuild or zone.name ~= z.name or zone.defenders ~= z.defenders
     zone = z
-    if changed then createBlips() end
+    if rebuild then
+        walls = prepareWalls(z.points)
+        createBlips()
+    end
+    if changed then updatePin() end
 end)
 
 RegisterNetEvent('gf_attack:clear', clear)
@@ -271,7 +319,7 @@ end)
 
 -- L'équipe peut changer (/setteam, équilibrage) : on rafraîchit la carte
 AddStateBagChangeHandler('gf_team', ('player:%d'):format(GetPlayerServerId(PlayerId())), function()
-    SetTimeout(100, createBlips)
+    SetTimeout(100, updatePin)
 end)
 
 -- Dégâts hors zone (défenseurs uniquement, pendant le combat)
@@ -304,13 +352,11 @@ CreateThread(function()
             local me = GetEntityCoords(ped)
             local attacking = myTeam and myTeam ~= zone.defenders
 
-            -- Murs rouges (segments proches seulement, pour les performances)
-            local pts = zone.points
-            for i = 1, #pts do
-                local a, c = pts[i], pts[i % #pts + 1]
-                local mx, my = (a.x + c.x) / 2, (a.y + c.y) / 2
-                if (me.x - mx) ^ 2 + (me.y - my) ^ 2 < 350.0 ^ 2 then
-                    drawWall(a, c, 70)
+            -- Murs rouges proches et au moins partiellement dans le champ.
+            for _, wall in ipairs(walls) do
+                local dx, dy = me.x - wall.x, me.y - wall.y
+                if dx * dx + dy * dy < 350.0 ^ 2 and IsSphereVisible(wall.x, wall.y, wall.z, wall.radius) then
+                    drawWall(wall, 70)
                 end
             end
 
@@ -318,7 +364,7 @@ CreateThread(function()
             if attacking and (zone.phase == 'select' or zone.phase == 'place') and not spec.enabled then
                 local veh = GetVehiclePedIsIn(ped, false)
                 local ent = veh ~= 0 and veh or ped
-                local pos = GetEntityCoords(ent)
+                local pos = veh ~= 0 and GetEntityCoords(veh) or me
                 if insideZone(pos.x, pos.y) then
                     if lastOutside then
                         SetEntityCoordsNoOffset(ent, lastOutside.x, lastOutside.y, lastOutside.z, false, false, false)
@@ -343,8 +389,9 @@ CreateThread(function()
 
             -- Flèche au-dessus des coéquipiers
             if myTeam and not spec.enabled then
+                local playerId = PlayerId()
                 for _, pid in ipairs(GetActivePlayers()) do
-                    if pid ~= PlayerId() then
+                    if pid ~= playerId then
                         local st = Player(GetPlayerServerId(pid)).state
                         if st.gf_team == myTeam then
                             local p2 = GetPlayerPed(pid)
@@ -358,7 +405,7 @@ CreateThread(function()
                 end
             end
 
-            if spec.enabled then spectateFrame() end
+            if spec.enabled then spectateFrame(myTeam, PlayerId()) end
             Wait(0)
         end
     end
@@ -372,9 +419,11 @@ end)
 local items = nil          -- { bandage = n, kevlar = n } ou nil hors du mode
 local using = nil          -- { item, endsAt, total } pendant une utilisation
 local message = nil        -- { text, untilT } petit message d'information
+local showCare
 
 local function info(text)
     message = { text = text, untilT = GetGameTimer() + 1800 }
+    showCare()
 end
 
 -- Envoie les quantités à l'interface (affichées sous les barres de vie / kevlar)
@@ -423,6 +472,7 @@ RegisterNetEvent('gf_attack:applyItem', function(item)
     CreateThread(function()
         local ped = PlayerPedId()
         using = { item = item, endsAt = GetGameTimer() + def.duration * 1000, total = def.duration * 1000 }
+        showCare()
 
         RequestAnimDict(def.anim.dict)
         local t = GetGameTimer() + 2000
@@ -475,25 +525,28 @@ local function text(str, x, y, scale, r, g, b, align)
     EndTextCommandDisplayText(x, y)
 end
 
--- Affichage : barre de progression du soin et petits messages
--- (les quantités sont affichées par gf_ui, sous les barres de vie / kevlar)
-CreateThread(function()
-    while true do
-        if not items or LocalPlayer.state.gf_mode ~= 'attack' or not LocalPlayer.state.gf_alive then
-            Wait(300)
-        else
-            if using then
-                local left = math.max(0, using.endsAt - GetGameTimer())
-                local p = 1.0 - left / using.total
-                DrawRect(0.5, 0.80, 0.16, 0.012, 0, 0, 0, 160)
-                DrawRect(0.5 - 0.08 + 0.08 * p, 0.80, 0.16 * p, 0.012, 120, 220, 120, 230)
-                text(('%s… %.1f s'):format(Config.Items[using.item].label, left / 1000), 0.5, 0.765, 0.42, 255, 255, 255)
-            end
-
-            if message and GetGameTimer() < message.untilT then
-                text(message.text, 0.5, 0.74, 0.45, 255, 200, 80)
+-- Un seul fil d'affichage, seulement pendant un soin ou un message.
+-- Les quantités permanentes restent affichées par gf_ui.
+local showingCare = false
+showCare = function()
+    if showingCare then return end
+    showingCare = true
+    CreateThread(function()
+        while using or message do
+            local now = GetGameTimer()
+            if message and now >= message.untilT then message = nil end
+            if items and LocalPlayer.state.gf_mode == 'attack' and LocalPlayer.state.gf_alive then
+                if using then
+                    local left = math.max(0, using.endsAt - now)
+                    local p = 1.0 - left / using.total
+                    DrawRect(0.5, 0.80, 0.16, 0.012, 0, 0, 0, 160)
+                    DrawRect(0.5 - 0.08 + 0.08 * p, 0.80, 0.16 * p, 0.012, 120, 220, 120, 230)
+                    text(('%s… %.1f s'):format(Config.Items[using.item].label, left / 1000), 0.5, 0.765, 0.42, 255, 255, 255)
+                end
+                if message then text(message.text, 0.5, 0.74, 0.45, 255, 200, 80) end
             end
             Wait(0)
         end
-    end
-end)
+        showingCare = false
+    end)
+end

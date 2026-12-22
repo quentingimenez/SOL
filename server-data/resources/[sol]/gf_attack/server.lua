@@ -26,6 +26,7 @@ local CONFIG_MANCHES = {
     EndDelayMs = Config.EndDelay * 1000,
     MatchEndDelayMs = Config.MatchEndDelay * 1000,
 }
+local PHASES = { waiting = 'En attente de joueurs', select = 'Choix des armes', place = 'Placement', live = 'Combat', ended = 'Fin de manche' }
 local function nouvellePartie(bucket)
 local partie = { bucket = bucket }
 local etat = AttackRules.nouveau(CONFIG_MANCHES, math.random)
@@ -92,7 +93,8 @@ local function choiceId(m, i)
     return 'secours_' .. i
 end
 
-loadMap(zoneIndex)
+-- Une partie publique reçoit directement la carte votée dans SetNextMap.
+if bucket == Config.Bucket then loadMap(zoneIndex) end
 local function zone() return currentMap end
 -- Même contour que celui utilisé par le client pour les limites de la zone.
 local function attackerInZone()
@@ -122,11 +124,9 @@ local function announceAll(title, sub, ms)
 end
 -- Rang du joueur dans son équipe (1, 2, 3...) pour ranger les voitures
 local function slotOf(src)
-    local t, list = etat.equipes[src], {}
-    for s, tm in pairs(etat.equipes) do if tm == t then list[#list + 1] = s end end
-    table.sort(list)
-    for i, s in ipairs(list) do if s == src then return i end end
-    return 1
+    local t, rang = etat.equipes[src], 1
+    for s, tm in pairs(etat.equipes) do if tm == t and s < src then rang = rang + 1 end end
+    return rang
 end
 -- Position d'apparition de l'équipe, en formation, tournée vers la zone.
 --  - en voiture : rangées de Config.VehicleColumns voitures côte à côte,
@@ -242,45 +242,45 @@ function partie.item(src, item)
     TriggerEvent('gf:itemUsed', src, def.stat, def.amount, math.floor(def.duration * 1000))
     sendItems(src)
 end
-local function phaseLabel()
-    return ({ waiting = 'En attente de joueurs', select = 'Choix des armes', place = 'Placement', live = 'Combat', ended = 'Fin de manche' })[etat.phase]
-end
 local function sendHud()
     local remaining = etat.echeance > 0 and math.max(math.ceil((etat.echeance - GetGameTimer()) / 1000), 0) or nil
+    local totals, alive = { A = 0, B = 0 }, { A = 0, B = 0 }
+    for src, t in pairs(etat.equipes) do
+        totals[t] = totals[t] + 1
+        if etat.vivants[src] then alive[t] = alive[t] + 1 end
+    end
     local function side(t)
         local role = AttackRules.roleEquipe(etat, t) == 'attack' and 'Attaque' or 'Défense'
         return {
             label = ('%s · %s'):format(Config.Teams[t].label, role),
             value = etat.score[t],
-            sub = ('%d / %d en vie'):format(AttackRules.compterVivants(etat, t), AttackRules.compter(etat, t)),
+            sub = ('%d / %d en vie'):format(alive[t], totals[t]),
             color = Config.Teams[t].color,
         }
     end
     local left, right = side('A'), side('B')
-    local subtitle = ('%s  •  %s  •  Premier à %d manches gagnées'):format(zone().name, phaseLabel(), Config.WinRounds)
+    local subtitle = ('%s  •  %s  •  Premier à %d manches gagnées'):format(zone().name, PHASES[etat.phase], Config.WinRounds)
     if etat.phase == 'live' and etat.chronoEnPause then
         subtitle = subtitle .. '  •  Chrono en pause'
     end
     if etat.phase == 'waiting' then
         subtitle = ('%s  •  En attente : %d / %d joueurs'):format(
-            zone().name, AttackRules.nombreJoueurs(etat), Config.PlayersToStart)
+            zone().name, totals.A + totals.B, Config.PlayersToStart)
     end
 
-    eachPlayer(function(src)
-        local t = etat.equipes[src]
-        local attack = AttackRules.roleEquipe(etat, t) == 'attack'
-        TriggerClientEvent('gf_ui:hud', src, {
-            title = etat.manche > 0 and ('Attaque de zone · Manche %d'):format(etat.manche) or 'Attaque de zone',
-            subtitle = subtitle,
-            timer = remaining,
-            badge = {
-                text = (attack and 'TU ATTAQUES' or 'TU DÉFENDS')
-                    .. (etat.vivants[src] == false and etat.phase == 'live' and ' · ÉLIMINÉ' or ''),
-                color = Config.Teams[t].color,
-            },
-            left = left, right = right,
-        })
-    end)
+    -- Une vue par équipe et statut pour ce tic, sans partage entre parties.
+    local title = etat.manche > 0 and ('Attaque de zone · Manche %d'):format(etat.manche) or 'Attaque de zone'
+    local views = {}
+    for src, t in pairs(etat.equipes) do
+        local dead = etat.phase == 'live' and etat.vivants[src] == false
+        local key = dead and t .. '-' or t
+        if not views[key] then
+            local label = AttackRules.roleEquipe(etat, t) == 'attack' and 'TU ATTAQUES' or 'TU DÉFENDS'
+            views[key] = { title = title, subtitle = subtitle, timer = remaining, left = left, right = right,
+                badge = { text = label .. (dead and ' · ÉLIMINÉ' or ''), color = Config.Teams[t].color } }
+        end
+        TriggerClientEvent('gf_ui:hud', src, views[key])
+    end
 end
 local function sendScoreboard()
     local rows = {}
@@ -588,7 +588,7 @@ function partie.SetNextMap(id)
     if type(id) ~= 'string' or etat.phase ~= 'waiting' then return false end
     for i, m in ipairs(mapList()) do
         if choiceId(m, i) == id then
-            loadMap(i)
+            zoneIndex, currentMap = i, finalizeMap(m)
             if next(etat.equipes) ~= nil then
                 executer(AttackRules.allerEnAttente(etat))
             end
@@ -729,11 +729,11 @@ end)
 CreateThread(function()
     while true do
         Wait(1000)
-        principale.tick()
+        if not principale.vide() then principale.tick() end
+        for src in pairs(joueurs) do
+            if core:GetMode(src) ~= 'attack' then joueurs[src] = nil end
+        end
         for bucket, partie in pairs(parties) do
-            for src, p in pairs(joueurs) do
-                if p == partie and core:GetMode(src) ~= 'attack' then joueurs[src] = nil end
-            end
             if partie.vide() then parties[bucket] = nil else partie.tick() end
         end
     end

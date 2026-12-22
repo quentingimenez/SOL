@@ -234,34 +234,36 @@ for _, w in pairs(Config.Weapons) do
 end
 
 CreateThread(function()
-    local last = nil
+    local last, initial = {}, true
     while true do
-        local ped = PlayerPedId()
-        local mode = LocalPlayer.state.gf_mode
-        local data = nil
-        if #slots > 0 and mode and mode ~= 'lobby' and not IsEntityDead(ped) and IsEntityVisible(ped) then
+        local mode = #slots > 0 and LocalPlayer.state.gf_mode
+        local ped = mode and mode ~= 'lobby' and PlayerPedId()
+        local count, list = 0, nil
+        if ped and not IsEntityDead(ped) and IsEntityVisible(ped) then
             local current = GetSelectedPedWeapon(ped)
-            local list = {}
             for i, hash in ipairs(slots) do
                 if HasPedGotWeapon(ped, hash, false) then
-                    local info = WEAPON_INFO[hash] or { name = tostring(hash), label = '?' }
+                    count = count + 1
+                    local info = WEAPON_INFO[hash]
+                    local name = info and info.name or tostring(hash)
                     local _, clip = GetAmmoInClip(ped, hash)
-                    list[#list + 1] = {
-                        key = tostring(i),
-                        name = info.name,
-                        label = info.label,
-                        clip = clip,
-                        clipMax = GetMaxAmmoInClip(ped, hash, true),
-                        active = hash == current,
-                    }
+                    local capacity, active, key = GetMaxAmmoInClip(ped, hash, true), hash == current, tostring(i)
+                    local row = last[count]
+                    -- Le HUD conserve la liste reçue. Garder l'ancien instantané
+                    -- intact et ne copier les lignes que si l'affichage change.
+                    if not row or row.key ~= key or row.name ~= name
+                        or row.clip ~= clip or row.clipMax ~= capacity or row.active ~= active then
+                        list = list or table.move(last, 1, count - 1, 1, {})
+                        row = { key = key, name = name, label = info and info.label or '?',
+                            clip = clip, clipMax = capacity, active = active }
+                    end
+                    if list then list[count] = row end
                 end
             end
-            if #list > 0 then data = list end
         end
-        local encoded = data and json.encode(data) or 'null'
-        if encoded ~= last then
-            TriggerEvent('gf_ui:weapons', data)
-            last = encoded
+        if initial or list or count ~= #last then
+            last, initial = list or table.move(last, 1, count, 1, {}), false
+            TriggerEvent('gf_ui:weapons', count > 0 and last or nil)
         end
         Wait(100)
     end
@@ -474,15 +476,15 @@ CreateThread(function()
 
         -- Pas de collision entre véhicules (évite les « pits » entre joueurs).
         -- Les joueurs à pied restent percutables.
-        if Config.DisableVehicleCollisions then
-            local veh = GetVehiclePedIsIn(ped, false)
-            if veh ~= 0 then
-                local pos = GetEntityCoords(veh)
-                for _, other in ipairs(GetGamePool('CVehicle')) do
-                    if other ~= veh and #(GetEntityCoords(other) - pos) < 80.0 then
-                        SetEntityNoCollisionEntity(veh, other, true)
-                        SetEntityNoCollisionEntity(other, veh, true)
-                    end
+        local mode = LocalPlayer.state.gf_mode
+        local antiEcrasement = GfEcrasement.MODES[mode]
+        local monVeh = (Config.DisableVehicleCollisions or antiEcrasement) and GetVehiclePedIsIn(ped, false) or 0
+        if Config.DisableVehicleCollisions and monVeh ~= 0 then
+            local pos = GetEntityCoords(monVeh)
+            for _, other in ipairs(GetGamePool('CVehicle')) do
+                if other ~= monVeh and #(GetEntityCoords(other) - pos) < 80.0 then
+                    SetEntityNoCollisionEntity(monVeh, other, true)
+                    SetEntityNoCollisionEntity(other, monVeh, true)
                 end
             end
         end
@@ -490,32 +492,25 @@ CreateThread(function()
         -- Anti-écrasement (redzone, attaque) : un véhicule proche qui roule
         -- traverse les joueurs à pied, dans les deux sens (ecrasement.lua).
         -- À l'arrêt ou plus loin, il reste solide : les balles le touchent.
-        local mode = LocalPlayer.state.gf_mode
-        if GfEcrasement.MODES[mode] then
-            local monVeh = GetVehiclePedIsIn(ped, false)
-            local pos = GetEntityCoords(ped)
+        local posConducteur, vitesse
+        if antiEcrasement then
             if monVeh == 0 then
+                local pos = GetEntityCoords(ped)
                 for _, veh in ipairs(GetGamePool('CVehicle')) do
-                    if GfEcrasement.couper(mode, #(GetEntityCoords(veh) - pos), GetEntitySpeed(veh)) then
+                    local distance = #(GetEntityCoords(veh) - pos)
+                    if distance < GfEcrasement.DISTANCE and GfEcrasement.couper(mode, distance, GetEntitySpeed(veh)) then
                         SetEntityNoCollisionEntity(ped, veh, true)
                         SetEntityNoCollisionEntity(veh, ped, true)
                     end
                 end
             else
-                local vitesse = GetEntitySpeed(monVeh)
-                for _, joueur in ipairs(GetActivePlayers()) do
-                    local autre = GetPlayerPed(joueur)
-                    if joueur ~= pid and autre ~= 0 and not IsPedInAnyVehicle(autre, false)
-                        and GfEcrasement.couper(mode, #(GetEntityCoords(autre) - pos), vitesse) then
-                        SetEntityNoCollisionEntity(monVeh, autre, true)
-                        SetEntityNoCollisionEntity(autre, monVeh, true)
-                    end
-                end
+                vitesse = GetEntitySpeed(monVeh)
+                if vitesse > GfEcrasement.VITESSE then posConducteur = GetEntityCoords(ped) end
             end
         end
 
         -- Pas de tir ni de coups de poing quand on est protégé (lobby, préparation, spectateur)
-        if protected or spectator or LocalPlayer.state.gf_mode == 'lobby' then
+        if protected or spectator or mode == 'lobby' then
             DisablePlayerFiring(pid, true)
             DisableControlAction(0, 140, true) -- coup léger
             DisableControlAction(0, 141, true) -- coup fort
@@ -533,8 +528,13 @@ CreateThread(function()
         -- prend les mêmes dégâts à toute distance. Appliqué à tous les joueurs :
         -- le jeu du tireur calcule le dégât sur sa copie de la cible.
         for _, joueur in ipairs(GetActivePlayers()) do
-            local p = GetPlayerPed(joueur)
+            local p = joueur == pid and ped or GetPlayerPed(joueur)
             if p ~= 0 then SetPedSuffersCriticalHits(p, false) end
+            if posConducteur and joueur ~= pid and p ~= 0 and not IsPedInAnyVehicle(p, false)
+                and GfEcrasement.couper(mode, #(GetEntityCoords(p) - posConducteur), vitesse) then
+                SetEntityNoCollisionEntity(monVeh, p, true)
+                SetEntityNoCollisionEntity(p, monVeh, true)
+            end
         end
 
         -- Aucun dégât d'explosion, et aucun dégât de choc tant que le joueur est

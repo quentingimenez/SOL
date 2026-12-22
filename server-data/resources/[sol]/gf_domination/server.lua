@@ -1,5 +1,6 @@
 local core=exports.gf_core
 local games,byPlayer,reserved={}, {}, {}
+local surveyEnabled=LoadResourceFile and LoadResourceFile('gf_domination','survey.local')=='on'
 local function register()
     core:RegisterMode('domination',{label='Domination',bucket=600000,allowDamageExport='AllowDamage'})
 end
@@ -19,16 +20,16 @@ exports('PrepareMatch',function(groups,map,force)
     while games[bucket] do bucket=bucket+1 end
     SetRoutingBucketPopulationEnabled(bucket,false)
     local game={bucket=bucket,players={},scores={0,0},flags={},cursor={0,0},sides={1,2},force=force,
-        start=GetGameTimer()+5000,teams=teams}
-    for i=1,3 do game.flags[i]={owner=0,progress=0} end
+        start=GetGameTimer()+5000,teams=teams,survey=surveyEnabled and force and count==1 or false}
+    game.counts,game.present,game.near={}, {0,0}, {{0,0},{0,0}}
+    for i=1,3 do
+        game.flags[i]={owner=0,progress=0}
+        game.counts[i]={0,0}
+    end
     games[bucket]=game
     for id in pairs(teams) do reserved[id]=game end
     return true
 end)
-
-local function selection(id)
-    return core:ResolveSelection(id,core:GetEquippedWeapons(id))
-end
 
 local function spawn(g,id)
     local p=g.players[id]
@@ -38,7 +39,7 @@ local function spawn(g,id)
     g.cursor[side]=i+1
     p.dead=nil
     core:Spawn(id,{x=base.x+(i%2)*1.6-0.8,y=base.y+math.floor(i/2)*1.45-2.9,
-        z=13.5,heading=base.h,armour=100,weapons=core:BuildWeaponList(selection(id),id)})
+        z=13.5,heading=base.h,armour=100,weapons=core:BuildWeaponList(core:ResolveSelection(id),id)})
 end
 
 AddEventHandler('gf:modeJoined',function(id,mode)
@@ -69,7 +70,8 @@ exports('AllowDamage',function(id,target)
 end)
 AddEventHandler('gf_inventory:selectionChanged',function(id)
     local g=byPlayer[id]
-    if g and not g.finish and not g.players[id].dead then core:UpdateWeapons(id,selection(id)) end
+    -- Sans liste explicite, le noyau relit et valide lui-même les emplacements du casier.
+    if g and not g.finish and not g.players[id].dead then core:UpdateWeapons(id) end
 end)
 AddEventHandler('gf:playerKilled',function(id,killer,_,mode)
     local g=byPlayer[id]
@@ -94,18 +96,23 @@ local function finish(g,winner,now)
         TriggerEvent('gf:matchEnded',{mode='domination',map='Nuketown',instance=g.bucket,participants=list})
     end
 end
-local surveyEnabled=LoadResourceFile and LoadResourceFile('gf_domination','survey.local')=='on'
 if surveyEnabled then print('[Nuketown] Outil de relevé chargé') end
 local function tick(g,now)
     if g.finish and now>=g.finish then return close(g) end
-    local counts={{0,0},{0,0},{0,0}}
-    local teams={0,0}
-    local near={{0,0},{0,0}}
+    local countdown=math.ceil((g.start-now)/1000)
+    -- Le compte à rebours assure aussi une resynchronisation chaque seconde.
+    local changed=g.lastCountdown~=countdown
+    g.lastCountdown=countdown
+    -- Chaque instance conserve ses compteurs privés entre deux pas.
+    local counts,teams,near=g.counts,g.present,g.near
+    for _,pair in ipairs(counts) do pair[1],pair[2]=0,0 end
+    for _,pair in ipairs(near) do pair[1],pair[2]=0,0 end
+    teams[1],teams[2]=0,0
     for id,p in pairs(g.players) do
         teams[p.team]=teams[p.team]+1
         p.zone=nil
-        local ped=GetPlayerPed(id)
-        if not p.dead and ped~=0 and GetEntityHealth(ped)>100 and GetPlayerRoutingBucket(id)==g.bucket then
+        local ped=not p.dead and GetPlayerPed(id)
+        if ped and ped~=0 and GetEntityHealth(ped)>100 and GetPlayerRoutingBucket(id)==g.bucket then
             local pos=GetEntityCoords(ped)
             for side=1,2 do
                 local point=Dom.flags[2*side-1]
@@ -122,35 +129,51 @@ local function tick(g,now)
         end
     end
     if now>=g.start and not g.finish then
-        for id in pairs(g.teams) do if reserved[id]==g then reserved[id]=nil end end
+        if not g.started then
+            for id in pairs(g.teams) do if reserved[id]==g then reserved[id]=nil end end
+            g.started=true
+        end
         if not next(g.players) then return close(g) end
         if g.trace then
             g.nextPoint=now+Dom.scoreInterval
         elseif not g.force and math.min(teams[1],teams[2])==0 then
             finish(g,0,now)
+            changed=true
         else
-            for i,f in ipairs(g.flags) do Dom.step(f,counts[i][1],counts[i][2]) end
+            for i,f in ipairs(g.flags) do
+                local owner,progress,team,contested=f.owner,f.progress,f.team,f.contested
+                Dom.step(f,counts[i][1],counts[i][2])
+                changed=changed or owner~=f.owner or progress~=f.progress or team~=f.team or contested~=f.contested
+            end
             Dom.rotate(g,near,now)
             g.nextPoint=g.nextPoint or g.start+Dom.scoreInterval
             if now>=g.nextPoint then
                 g.nextPoint=g.nextPoint+Dom.scoreInterval
                 local winner=Dom.score(g.scores,g.flags)
+                changed=true
                 if winner>0 then finish(g,winner,now) end
             end
         end
     end
     for id,p in pairs(g.players) do
+        -- La rotation et la victoire de ce pas précèdent les réapparitions.
         if p.dead and now>=p.dead and not g.finish then spawn(g,id) end
-        TriggerClientEvent('gf_domination:state',id,{team=p.team,flags=g.flags,zone=p.zone,
-            survey=surveyEnabled and g.force and next(g.teams)==id and not next(g.teams,id) or false,
-            scores=g.scores,winner=g.winner,respawn=p.dead and math.ceil((p.dead-now)/1000),
-            countdown=math.ceil((g.start-now)/1000)})
+        local respawn=p.dead and math.ceil((p.dead-now)/1000)
+        if changed or not p.sent or p.lastZone~=p.zone or p.lastRespawn~=respawn then
+            p.sent,p.lastZone,p.lastRespawn=true,p.zone,respawn
+            TriggerClientEvent('gf_domination:state',id,{team=p.team,flags=g.flags,zone=p.zone,
+                survey=g.survey,
+                scores=g.scores,winner=g.winner,respawn=respawn,countdown=countdown})
+        end
     end
 end
 CreateThread(function()
     while true do
         Wait(250)
-        for _,g in pairs(games) do tick(g,GetGameTimer()) end
+        if next(games) then
+            local now=GetGameTimer()
+            for _,g in pairs(games) do tick(g,now) end
+        end
     end
 end)
 AddEventHandler('onResourceStop',function(name)

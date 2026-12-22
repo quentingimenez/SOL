@@ -84,7 +84,10 @@ for _, w in ipairs({ 0, '640', 639, 1282, 1600, 960.5 }) do
     faux.w = w
     T.equal(sb:nuiCall('frame', faux).ok, false, 'largeur invalide exclue')
 end
+local lectures = 0
+sb.env.GetAmmoInClip = function() lectures=lectures+1 return true,12 end
 local premier = reponse(sb, image(1, 1, 13336))
+T.equal(lectures,1,'une lecture du chargeur par lot même avec un booléen en premier retour')
 T.deepEqual(premier, { { ok = true } }, 'table __call répondue une fois')
 local paquet = envoyes[1]
 T.equal(#paquet.p.frames[1].data, 10002, 'sur le réseau, le VP8 ne paie pas le surcoût base64')

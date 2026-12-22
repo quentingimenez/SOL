@@ -13,6 +13,13 @@
 
 Victimes = {}
 
+-- Seules les références des natives sont stables. L'entité et son propriétaire
+-- sont résolus à nouveau sur chaque impact.
+local NATIVES = {
+    entite = NetworkGetEntityFromNetworkId, existe = DoesEntityExist,
+    type = GetEntityType, proprietaire = NetworkGetEntityOwner, ped = GetPlayerPed,
+}
+
 --- Joueur dont cette entité est le ped, ou nil. Second retour : true si l'entité
 --- pourrait être un joueur que le serveur ne reconnaît pas (entité absente, ped sans
 --- joueur) ; false pour un véhicule ou un objet, qui ne peuvent pas en être un.
@@ -48,34 +55,38 @@ end
 --- @return integer entites entités différentes nommées par l'événement
 --- @return boolean inconnue true si l'une d'elles pourrait être un joueur non reconnu
 function Victimes.collecter(data, limite, tireur, natives)
-    natives = natives or { entite = NetworkGetEntityFromNetworkId, existe = DoesEntityExist,
-        type = GetEntityType, proprietaire = NetworkGetEntityOwner, ped = GetPlayerPed }
-    local victimes, vus, nombre, inconnue = {}, {}, 0, false
-
-    -- Renvoie nil si l'identifiant est lu, sinon la raison de l'arrêt.
-    local function ajouter(netId)
-        if netId == nil or netId == 0 then return nil end
-        -- Un flottant qui vaut un entier (1002.0) désigne cet entier ; NaN, infini,
-        -- fraction, chaîne ou table : refus, jamais ignoré.
-        local id = type(netId) == 'number' and math.tointeger(netId) or nil
-        if not id then return 'identifiant-invalide' end
-        if vus[id] then return nil end
-        if nombre >= limite then return 'trop-de-victimes' end
-        vus[id], nombre = true, nombre + 1
-        local joueur, doute = joueurDe(id, natives)
-        inconnue = inconnue or doute
-        if joueur then table.insert(victimes, joueur == tireur and 1 or #victimes + 1, joueur) end
-        return nil
-    end
-
-    local raison = ajouter(data.hitGlobalId)
-    if raison then return victimes, raison, nombre, inconnue end
-    if data.hitGlobalIds == nil then return victimes, nil, nombre, inconnue end
-    if type(data.hitGlobalIds) ~= 'table' then return victimes, 'identifiant-invalide', nombre, inconnue end
-    for _, netId in ipairs(data.hitGlobalIds) do
-        raison = ajouter(netId)
-        if raison then return victimes, raison, nombre, inconnue end
-    end
+    natives = natives or NATIVES
+    local victimes, nombre, inconnue = {}, 0, false
+    local premier, autres
+    -- Examiner la cible principale puis la liste jusqu'au premier trou, comme
+    -- ipairs. La liste reprend souvent pour seule valeur la cible principale.
+    local netId, liste, i = data.hitGlobalId, data.hitGlobalIds, 0
+    repeat
+        if netId ~= nil and netId ~= 0 then
+            local id = type(netId) == 'number' and math.tointeger(netId) or nil
+            if not id then return victimes, 'identifiant-invalide', nombre, inconnue end
+            if id ~= premier and not (autres and autres[id]) then
+                if nombre >= limite then return victimes, 'trop-de-victimes', nombre, inconnue end
+                if not premier then
+                    premier = id
+                else
+                    autres = autres or {}
+                    autres[id] = true
+                end
+                nombre = nombre + 1
+                local joueur, doute = joueurDe(id, natives)
+                inconnue = inconnue or doute
+                if joueur and joueur == tireur then table.insert(victimes, 1, joueur)
+                elseif joueur then victimes[#victimes + 1] = joueur end
+            end
+        end
+        if i == 0 then
+            if liste == nil then break end
+            if type(liste) ~= 'table' then return victimes, 'identifiant-invalide', nombre, inconnue end
+        end
+        i = i + 1
+        netId = liste[i]
+    until netId == nil
     return victimes, nil, nombre, inconnue
 end
 

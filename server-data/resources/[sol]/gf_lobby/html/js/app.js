@@ -69,6 +69,7 @@
   var syncTimer = null;
   var syncAttempts = 0;
   var syncDone = false;
+  var onlineCount = null;
 
   function $(selector, root) {
     return (root || document).querySelector(selector);
@@ -176,15 +177,20 @@
   }
 
   function renderStatus() {
+    var online = String(Number(state.online) || 0);
+    if (onlineCount) {
+      if (onlineCount.textContent !== online) onlineCount.textContent = online;
+      return;
+    }
     var host = $('#topbar-status');
-    if (!host || !state) return;
+    if (!host) return;
     host.replaceChildren();
-    var online = Number(state.online) || 0;
     var pill = el('div', 'status-pill');
     pill.appendChild(el('span', 'status-dot'));
     pill.appendChild(el('span', 'status-label', 'CONNECTÉ'));
     var count = el('div', 'online-chip');
-    count.appendChild(el('strong', '', String(online)));
+    onlineCount = el('strong', '', online);
+    count.appendChild(onlineCount);
     count.appendChild(el('span', '', 'EN LIGNE'));
     host.appendChild(pill);
     host.appendChild(count);
@@ -238,7 +244,7 @@
   }
 
   function startHeartbeat() {
-    if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+    if (heartbeatTimer) return;
     heartbeatTimer = window.setInterval(function () {
       if (state) send('heartbeat', {});
     }, 2000);
@@ -271,9 +277,11 @@
       return;
     }
     state = next;
-    applyBuild(next.build);
-    markSynced();
-    revealApp();
+    if (!syncDone) revealApp();
+    if (!syncDone || (next.build && next.build !== BUILD)) {
+      applyBuild(next.build);
+      markSynced();
+    }
     renderStatus();
     if (!screenOverride) setScreen(next.me.character ? 'lobby' : 'creator');
     if (next.party.launching !== true) hideTransition();

@@ -119,9 +119,7 @@
     tattooData: null,
     tattooError: false,
     limits: { nameMin: 3, nameMax: 20, skins: 5, maxTattoos: 24, maxTattoosPerZone: 4 },
-    submitting: false,
-    dirty: false,
-    nameTouched: false
+    submitting: false
   };
 
   var refs = {
@@ -162,10 +160,8 @@
   var previewTimer = null;
   var submitTimer = null;
   var previewSeq = 0;
-  var syncSeq = 0;
   var pendingDefaults = false;
   var createHandled = false;
-  var initialisedFromCreator = false;
 
   // ------------------------------------------------------------------ outils
   function $(selector, scope) {
@@ -685,7 +681,6 @@
           if (model.gender === def.value) return;
           model.gender = def.value;
           model.appearance.tattoos = [];
-          model.dirty = true;
           requestDefaults(true);
           refreshIdentity();
         });
@@ -1201,7 +1196,6 @@
           }
         }
       }
-      model.dirty = true;
       refreshTattooCount();
       schedulePreview(false);
     });
@@ -1215,26 +1209,33 @@
   }
 
   // ------------------------------------------------------------------- aperçu
+  function stopPreview() {
+    if (previewTimer) window.clearTimeout(previewTimer);
+    previewTimer = null;
+    pendingDefaults = false;
+    previewSeq++;
+  }
+
   function schedulePreview(sync) {
     if (previewTimer) window.clearTimeout(previewTimer);
+    // Un clic invalide la réponse précédente dès la saisie, avant le délai.
+    var seq = ++previewSeq;
     if (sync) pendingDefaults = true;
     previewTimer = window.setTimeout(function () {
+      if (seq !== previewSeq) return;
       previewTimer = null;
-      sendPreview(pendingDefaults);
+      sendPreview(pendingDefaults, seq);
       pendingDefaults = false;
     }, PREVIEW_DELAY);
   }
 
   function requestDefaults(sync) {
     model.appearance.tattoos = [];
-    pendingDefaults = true;
     schedulePreview(true);
     if (sync) refreshControls();
   }
 
-  function sendPreview(forceDefaults) {
-    var seq = ++previewSeq;
-    if (forceDefaults) syncSeq = seq;
+  function sendPreview(forceDefaults, seq) {
     var payload = {
       gender: model.gender,
       seed: model.seed,
@@ -1250,6 +1251,7 @@
     }
     if (!result || typeof result.then !== 'function') return;
     result.then(function (response) {
+      if (seq !== previewSeq) return;
       if (!response || response.ok === false) {
         // Course au chargement : la page NUI peut envoyer son premier aperçu
         // avant que les callbacks Lua soient enregistrés. L'aperçu suivant
@@ -1258,9 +1260,7 @@
         if (response.error !== 'callback_unreachable') toast(window.NUI.errorText(response.error, 'Impossible d\'afficher l\'aperçu.'), 'error');
         return;
       }
-      if (!forceDefaults || seq !== syncSeq) return;
-      syncSeq = 0;
-      applyNormalized(response);
+      if (forceDefaults) applyNormalized(response);
     });
   }
 
@@ -1270,7 +1270,6 @@
     if (response.seed !== undefined) model.seed = clampInt(response.seed, 1, 2147483647, DEFAULT_SEED);
     if (response.skin !== undefined) model.skin = clampInt(response.skin, 0, 4, 0);
     if (response.appearance) model.appearance = normalizeAppearance(response.appearance);
-    model.dirty = false;
     rebuildCatalogPanes();
     refreshAll();
   }
@@ -1422,7 +1421,6 @@
     model.seed = randomSeed();
     model.skin = randomInt(0, 4);
     model.appearance = randomAppearance();
-    model.dirty = true;
     schedulePreview(false);
     refreshAll();
     toast('Nouveau style généré.', 'info');
@@ -1496,35 +1494,29 @@
   // --------------------------------------------------------------- état / édi.
   function readCharacter(character, mode) {
     character = character && typeof character === 'object' ? character : {};
+    readLimits();
     model.mode = mode === 'edit' ? 'edit' : 'create';
     model.name = normalizeName(character.name || '');
     model.gender = character.gender === 'female' ? 'female' : 'male';
     model.seed = clampInt(character.seed, 1, 2147483647, DEFAULT_SEED);
     model.skin = clampInt(character.skin, 0, 4, 0);
     model.appearance = normalizeAppearance(character.appearance);
-    model.dirty = false;
-    model.nameTouched = false;
-    readLimits();
-    initialisedFromCreator = true;
   }
 
   function applyCreator(data) {
     if (!data || typeof data !== 'object') return;
     readCharacter(data.character, data.mode);
     Lobby.setScreen('creator');
-    renderMode();
+    if (!built) return build();
     rebuildCatalogPanes();
     refreshAll();
   }
 
   function applyState(state) {
-    if (!state) return;
+    if (!state || !state.me || (state.me.character && model.mode !== 'edit')) return;
     readLimits();
-    if (model.mode === 'create' && !model.dirty && !initialisedFromCreator) {
-      // Première ouverture sans message creator : le seed par défaut suffit.
-      model.appearance = model.appearance || defaultAppearance();
-    }
-    refreshIdentity();
+    // Première connexion sans message creator : garder l'éditeur accessible.
+    if (!built) build();
   }
 
   function renderMode() {
@@ -1546,10 +1538,10 @@
 
   function cancelEdit() {
     if (model.submitting) return;
+    stopPreview();
     Lobby.send('cancelEdit', {});
     Lobby.releaseScreen();
     model.mode = 'create';
-    model.dirty = false;
     renderMode();
   }
 
@@ -1560,11 +1552,7 @@
       toast('Crée d\'abord un personnage.', 'error');
       return;
     }
-    readCharacter(character, 'edit');
-    Lobby.setScreen('creator');
-    renderMode();
-    rebuildCatalogPanes();
-    refreshAll();
+    applyCreator({ character: character, mode: 'edit' });
     Lobby.send('editCharacter', {});
   }
 
@@ -1715,10 +1703,12 @@
     panel.style.pointerEvents = 'auto';
 
     refreshAll();
+    loadTattoos();
   }
 
   // ---------------------------------------------------------------- messages
   function register() {
+    Lobby.on('close', stopPreview);
     Lobby.on('creatorCatalog', function (catalog) {
       if (!catalog || typeof catalog !== 'object') return;
       model.catalog = catalog;
@@ -1734,10 +1724,10 @@
     Lobby.on('appearanceResult', function (result) {
       result = result || {};
       if (result.ok) {
+        stopPreview();
         finishSubmit(true);
         setSubmitting(false);
         model.mode = 'create';
-        model.dirty = false;
         renderMode();
         Lobby.releaseScreen();
         toast('Apparence enregistrée.', 'success');
@@ -1748,6 +1738,7 @@
     Lobby.on('createResult', function (result) {
       result = result || {};
       if (result.ok) {
+        stopPreview();
         createHandled = true;
         finishSubmit(true);
         setSubmitting(false);
@@ -1783,10 +1774,7 @@
   function init() {
     root = document.getElementById('creator-root');
     if (!root || !Lobby) return;
-    readLimits();
-    build();
     register();
-    loadTattoos();
     if (Lobby.state) applyState(Lobby.state);
   }
 

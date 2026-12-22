@@ -24,15 +24,15 @@ end
 
 envoyerInit()
 
--- État précédent de la capture : nil tant que la première comparaison n'a pas
--- eu lieu. On n'envoie un ordre à la page qu'au changement d'état.
-local etatPrecedent = nil
+-- Un mode actif possède son propre anneau. Hors capture, aucune horloge
+-- à surveiller et aucun état à reconstruire entre deux passages.
+local modeCapture
 
 -- La page vient de (re)charger : un start déjà envoyé est perdu, la boucle
 -- reprend donc depuis le début.
 RegisterNUICallback('killcamReady', function(_, cb)
     envoyerInit()
-    etatPrecedent = nil
+    modeCapture = nil
     cb({ ok = true })
 end)
 
@@ -92,9 +92,8 @@ end
 
 -- Capture autorisée : ressource active, mode reconnu, joueur en vie. Le ped doit
 -- exister (0 signifie « pas encore créé »).
-local function peutCapturer()
+local function peutCapturer(mode)
     if not Config.Enabled then return false end
-    local mode = LocalPlayer.state.gf_mode
     if type(mode) ~= 'string' or Config.Modes[mode] ~= true then return false end
     local ped = PlayerPedId()
     if ped == 0 or IsEntityDead(ped) then return false end
@@ -125,36 +124,20 @@ local prochaineHeure = nil
 
 CreateThread(function()
     while true do
-        local maintenant = GetGameTimer()
         local mode = LocalPlayer.state.gf_mode
-        local autorise = Config.Video.Enabled == true and peutCapturer()
-
-        local precedent = etatPrecedent
-        etatPrecedent = { autorise = autorise, mode = mode }
-
-        if precedent == nil then
-            -- Premier passage : on aligne la capture sur l'état courant, sans
-            -- envoyer d'arrêt à une page qui vient de charger.
-            if autorise then
+        if Config.Video.Enabled ~= true or not peutCapturer(mode) then mode = nil end
+        local maintenant = mode and GetGameTimer()
+        if mode ~= modeCapture then
+            if modeCapture then SendNUIMessage({ action = 'stop' }) end
+            modeCapture = mode
+            if mode then
                 preparerCapture()
                 SendNUIMessage({ action = 'start' })
                 prochaineHeure = maintenant + Config.Video.ClockMs
+            else
+                prochaineHeure = nil
             end
-        elseif autorise and not precedent.autorise then
-            preparerCapture()
-            SendNUIMessage({ action = 'start' })
-            prochaineHeure = maintenant + Config.Video.ClockMs
-        elseif not autorise and precedent.autorise then
-            SendNUIMessage({ action = 'stop' })
-            prochaineHeure = nil
-        elseif autorise and precedent.autorise and precedent.mode ~= mode then
-            -- Deux modes actifs ne partagent pas le même anneau : on le vide,
-            -- et le nouveau start redemande aussitôt l'heure du serveur.
-            SendNUIMessage({ action = 'stop' })
-            preparerCapture()
-            SendNUIMessage({ action = 'start' })
-            prochaineHeure = maintenant + Config.Video.ClockMs
-        elseif autorise and prochaineHeure ~= nil and maintenant >= prochaineHeure then
+        elseif mode and maintenant >= prochaineHeure then
             -- La capture dure : on rafraîchit l'heure sans repasser par un start.
             demanderHeure()
             prochaineHeure = maintenant + Config.Video.ClockMs

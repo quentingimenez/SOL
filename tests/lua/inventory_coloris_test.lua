@@ -53,6 +53,25 @@ verifier('manquants : complète chaque famille possédée, sans doublon', functi
     local ajout = GFInventaireColoris.manquants(catalogue, familles, { augblue = true, augpink = true, g18red = true, special = true })
     assert(#ajout == 2 and ajout[1] == 'auggold' and ajout[2] == 'g18blue', table.concat(ajout, ','))
     assert(#GFInventaireColoris.manquants(catalogue, familles, { special = true }) == 0, 'rien à ajouter')
+    assert(#GFInventaireColoris.manquants(catalogue, familles, {}) == 0, 'aucune possession')
+    local doublons = { catalogue[1], {id = 'augblue', name = 'WEAPON_G18RED'}, catalogue[2], catalogue[2], catalogue[5] }
+    local seuls = GFInventaireColoris.manquants(doublons, familles, { augblue = true })
+    assert(#seuls == 1 and seuls[1] == 'auggold', 'première famille seulement et coloris sans doublon')
+end)
+
+verifier('manquants : coût borné à deux parcours de 300 armes pour 100 familles', function()
+    local armes, groupes, possedees, lectures = {}, {}, {}, 0
+    for i = 1, 300 do
+        local id = ('a%03d'):format(i)
+        armes[i] = setmetatable({name = id}, { __index = function(_, k)
+            if k == 'id' then lectures = lectures + 1 return id end
+        end })
+        groupes[id] = 'g' .. ((i-1) // 3)
+        if i % 3 == 1 then possedees[id] = true end
+    end
+    local ajout = GFInventaireColoris.manquants(armes, groupes, possedees)
+    assert(#ajout == 200 and ajout[1] == 'a002' and ajout[200] == 'a300')
+    assert(lectures <= 600, 'lectures des identifiants : ' .. lectures)
 end)
 
 verifier('memeFamille : deux coloris d une même arme, pas la même arme ni une autre', function()

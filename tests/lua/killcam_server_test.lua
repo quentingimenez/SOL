@@ -176,9 +176,15 @@ do
     local sb = serveur()
     for id = 1, 300 do sb.noms[id] = 'J' .. id end
     sb.convars.rateLimiter_latentEventFlood_rate = '600'
+    local lectures = 0
+    sb.env.GetPlayerName = function(id)
+        lectures = lectures + 1
+        return sb.noms[id]
+    end
     for victime = 1, 150 do tuer(sb, victime, victime + 150, 24, 'redzone') end
     local demandes = evenements(sb, 'gf_killcam:clipRequest')
     T.equal(#demandes, 150, 'charge : un ticket par élimination')
+    T.equal(lectures, 300, 'charge : une lecture de chaque nom à l’ouverture du ticket')
     local blocs = sb.env.GFKillcamParts.split(PREFIXE .. string.rep('\0\255', 999998), PARTIE)
     sb.sent = {}
     local octets, erreurs = 0, 0
@@ -251,6 +257,26 @@ end
 -- ---------------------------------------------------------------- ticket au kill
 do
     local sb = serveur()
+    local ticket = tueEtDemande(sb)
+    T.deepEqual(evenements(sb, 'gf_killcam:pending')[1].args, { ticket, 'Tueur' }, 'nom au moment du kill')
+    sb.noms[1] = nil
+    morceau(sb, 2, ticket, 1, 1, donnees(16))
+    T.equal(#relais(sb, 1), 0, 'la présence de la victime est revérifiée au relais')
+
+    sb.noms[2] = 'Nouveau'
+    ticket = tueEtDemande(sb)
+    T.equal(#evenements(sb, 'gf_killcam:pending'), 1, 'aucune nouvelle annonce si la victime est déjà absente')
+    morceau(sb, 2, ticket, 1, 1, donnees(16))
+    depuis(sb, 4, 'gf_killcam:adminList')
+    local archives = evenements(sb, 'gf_killcam:adminList')[1].args[1]
+    T.equal(archives[1].killerName, 'Nouveau', 'nom relu pour le nouveau ticket')
+    T.equal(archives[1].victimName, '?', 'nom de remplacement de la victime absente')
+    T.equal(archives[2].killerName, 'Tueur', 'premier nom inchangé')
+    T.equal(archives[2].victimName, 'Victime', 'nom de la victime au premier kill')
+end
+
+do
+    local sb = serveur()
     sb:advance(500)
     tuer(sb, 1, 2, 24, 'attack')
     local demandes = evenements(sb, 'gf_killcam:clipRequest')
@@ -280,6 +306,9 @@ do
     local sb = serveur()
     tuer(sb, 1, 1, 24, 'attack')
     tuer(sb, 1, 6, 24, 'attack')
+    sb.env.GetPlayerName = function() error('pas de lecture native pour un identifiant invalide') end
+    tuer(sb, 1, 0, 24, 'attack')
+    tuer(sb, 1, -1, 24, 'attack')
     tuer(sb, 1, '2', 24, 'attack')
     tuer(sb, 1, 2.5, 24, 'attack')
     tuer(sb, 0, 2, 24, 'attack')

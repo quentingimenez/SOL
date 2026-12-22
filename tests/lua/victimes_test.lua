@@ -53,6 +53,7 @@ attendre('rien', {}, {})
 attendre('liste vide', { hitGlobalId = 0, hitGlobalIds = {} }, {})
 attendre('zéros', { hitGlobalId = 0, hitGlobalIds = { 0, 0 } }, {})
 attendre('zéro au milieu', { hitGlobalIds = { 1002, 0, 1003 } }, { 2, 3 })
+attendre('arrêt au premier trou', { hitGlobalIds = { 1002, [3] = 1003 } }, { 2 })
 -- Un flottant qui vaut un entier désigne cet entier : même joueur, pas de doublon.
 attendre('flottant entier', { hitGlobalId = 1002.0, hitGlobalIds = { 1002.0, 1003.0 } }, { 2, 3 })
 attendre('flottant et entier identiques', { hitGlobalId = 1002, hitGlobalIds = { 1002.0 } }, { 2 })
@@ -84,6 +85,50 @@ do
     local n = natives()
     attendre('doublon', { hitGlobalId = 1002, hitGlobalIds = { 1002, 1002 } }, { 2 }, 16, n)
     T.equal(n.lectures, 1, 'un identifiant répété n\'est lu qu\'une fois')
+end
+
+-- Sur un tir ordinaire, la cible figure aussi en tête de liste. Chaque
+-- résultat reste indépendant, sans table de dédoublonnage par impact.
+do
+    local n = natives()
+    local environnement = setmetatable({
+        NetworkGetEntityFromNetworkId = n.entite,
+        DoesEntityExist = n.existe,
+        GetEntityType = n.type,
+        NetworkGetEntityOwner = n.proprietaire,
+        GetPlayerPed = n.ped,
+    }, { __index = _G })
+    local chemin = (os.getenv('GF_ROOT') or '.') .. '/server-data/resources/[sol]/gf_core/victimes.lua'
+    assert(loadfile(chemin, 't', environnement))()
+    local lire = environnement.Victimes.collecter
+    local evenement = { hitGlobalId = 1002, hitGlobalIds = { 1002 } }
+    local premier = lire(evenement, 16, TIREUR)
+    local nombre = 4096
+    collectgarbage('collect')
+    collectgarbage('stop')
+    local debut = collectgarbage('count')
+    local somme = 0
+    for _ = 1, nombre do somme = somme + lire(evenement, 16, TIREUR)[1] end
+    local octets = (collectgarbage('count') - debut) * 1024 / nombre
+    collectgarbage('restart')
+    T.equal(somme, 2 * nombre, 'même victime résolue sur chaque tir')
+    T.equal(n.lectures, nombre + 1, 'une résolution par impact sans réutiliser les entités')
+    T.check(octets < 128, ('%.1f octets Lua alloués par impact simple'):format(octets))
+    local suivant = lire({ hitGlobalId = 1003 }, 16, TIREUR)
+    T.deepEqual(premier, { 2 }, 'une touche suivante ne remplace pas la liste précédente')
+    T.deepEqual(suivant, { 3 }, 'une autre cible est résolue')
+end
+
+do
+    local n = natives()
+    local victimes, raison, nombre, inconnue = collecter({
+        hitGlobalId = 0, hitGlobalIds = { 0, 1002, 1002.0, 5, 5, 1001, 1002, 1001, false, 1003 },
+    }, 3, n)
+    T.deepEqual(victimes, { 1, 2 }, 'cible unique puis liste mêlée, tireur replacé en tête')
+    T.equal(raison, 'identifiant-invalide', 'false reste un identifiant invalide après les doublons')
+    T.equal(nombre, 3, 'toutes les entités distinctes avant le refus, y compris celle sans joueur')
+    T.equal(inconnue, true, 'le refus conserve la présence de la cible inconnue')
+    T.equal(n.lectures, 3, 'arrêt avant la cible suivant la valeur invalide')
 end
 
 -- -------------------------------------------------------------- tireur touché

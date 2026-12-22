@@ -7,23 +7,38 @@
 --  client.lua (GFLobbyClient).
 -- =============================================================================
 
--- Visibilité limitée à cette image. Les joueurs hors cadre restent dans le groupe.
-local function limiterScene(etat)
-    local membres = etat.party and etat.party.members
-    if not membres or #membres <= 4 then return end
+-- Un nouvel état remplace la liste des membres. Les petits messages de file
+-- ne changent aucune place. Garder les identifiants, jamais les peds distants.
+local groupe, horsCadre
+local function filtrer(membres)
+    if not membres or #membres <= 4 then return nil end
+    local ids = {}
     local slot = 1
     for _, membre in ipairs(membres) do
         if membre.isSelf then slot = membre.slot break end
     end
     for _, membre in ipairs(membres) do
         if not GFLobbyScene.visible(slot, membre.slot) then
-            local index = GetPlayerFromServerId(membre.id)
-            if index ~= -1 then
-                local ped = GetPlayerPed(index)
-                if ped ~= 0 and ped ~= PlayerPedId() then
-                    SetEntityLocallyInvisible(ped)
-                    SetEntityNoCollisionEntity(PlayerPedId(), ped, true)
-                end
+            ids[#ids + 1] = membre.id
+        end
+    end
+    return ids
+end
+
+-- Visibilité limitée à cette image. Les joueurs hors cadre restent dans le groupe.
+local function limiterScene(etat, moi)
+    local membres = etat.party and etat.party.members
+    if membres ~= groupe then
+        groupe, horsCadre = membres, filtrer(membres)
+    end
+    if not horsCadre then return end
+    for _, id in ipairs(horsCadre) do
+        local index = GetPlayerFromServerId(id)
+        if index ~= -1 then
+            local ped = GetPlayerPed(index)
+            if ped ~= 0 and ped ~= moi then
+                SetEntityLocallyInvisible(ped)
+                SetEntityNoCollisionEntity(moi, ped, true)
             end
         end
     end
@@ -32,12 +47,11 @@ end
 -- Remet à sa place un personnage qui n'est plus gelé. Un ped gelé n'est jamais
 -- touché : une page ouverte peut l'avoir emprunté (custom de voiture sur le
 -- toit de la Maze Bank, vue d'un admin).
-local function tenir()
+local function tenir(ped)
     local slot, count, angle = GFLobbyClient.place()
     -- Sans place connue (vidée à la sortie du lobby), rien à tenir : la mise en
     -- place viendra du prochain état.
     if not slot then return end
-    local ped = PlayerPedId()
     if not ped or ped == 0 or not DoesEntityExist(ped) or IsEntityPositionFrozen(ped) then return end
     if GFLobbyClient.placer(slot, count) and angle ~= 0 then
         -- Éditeur de personnage : garder la rotation choisie dans la page.
@@ -68,7 +82,7 @@ AddEventHandler('gf_ui:layersChanged', function(count)
     -- scène à refaire (éditeur de personnage, interface suspendue), le
     -- personnage est au moins tenu.
     GFLobbyClient.reprendre()
-    tenir()
+    tenir(PlayerPedId())
 end)
 
 -- Filet : à chaque frame passée au lobby, un personnage dégelé est replacé
@@ -77,10 +91,12 @@ CreateThread(function()
     while true do
         local etat = GFLobbyClient.etat()
         if etat then
-            limiterScene(etat)
-            tenir()
+            local ped = PlayerPedId()
+            limiterScene(etat, ped)
+            tenir(ped)
             Wait(0)
         else
+            groupe, horsCadre = nil, nil
             Wait(250)
         end
     end

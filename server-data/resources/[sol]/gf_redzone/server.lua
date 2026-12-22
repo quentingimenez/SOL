@@ -16,7 +16,7 @@ local S = {
     mapIndex = 0,
     endsAt = 0,
     spawnCursor = 0,
-    dirty = true,
+    classement = nil, -- tri partagé par le HUD, le tableau et le podium
     vitesses = {},   -- [src] = { dist, at, vitesse } : vitesse radiale estimée (m/s)
 }
 
@@ -75,6 +75,7 @@ local function nextMap()
     local list = mapList()
     S.mapIndex = S.mapIndex % #list + 1
     S.map = list[S.mapIndex]
+    S.centre = vector2(S.map.center.x, S.map.center.y)
 end
 
 local function sendMap(src)
@@ -91,11 +92,11 @@ local function sendMap(src)
 end
 
 -- ---------------------------------------------------------------- Zone
-local function distToZone(src)
-    local ped = GetPlayerPed(src)
+local function distToZone(src, ped)
+    ped = ped or GetPlayerPed(src)
     if ped == 0 or not S.map then return math.huge end
-    local p, c = GetEntityCoords(ped), S.map.center
-    return #(vector2(p.x, p.y) - vector2(c.x, c.y)) - S.map.radius
+    local p = GetEntityCoords(ped)
+    return #(vector2(p.x, p.y) - S.centre) - S.map.radius
 end
 
 local function insideZone(src, margin)
@@ -129,7 +130,7 @@ end
 CreateThread(function()
     while true do
         Wait(100)
-        if S.map then echantillonnerVitesses() end
+        if S.phase == 'live' then echantillonnerVitesses() end
     end
 end)
 
@@ -138,18 +139,19 @@ end)
 local function allowDamage(sender, victim)
     if S.phase ~= 'live' then return false end
     local ped = GetPlayerPed(sender)
-    local enVehicule = ped ~= 0 and GetVehiclePedIsIn(ped, false) ~= 0
+    if ped == 0 or GetVehiclePedIsIn(ped, false) ~= 0 then return false end
     -- Même règle que le client (regles.lua) : la tolérance ne porte que sur le
     -- tireur ; la victime doit être dedans, avec une marge qui suit sa vitesse.
+    if not GFRedzoneRegles.tireurDansZone(distToZone(sender, ped), GFRedzoneRegles.MARGE_TIREUR_SERVEUR) then return false end
     local v = S.vitesses[victim]
-    return GFRedzoneRegles.degatsAutorises(distToZone(sender), distToZone(victim), enVehicule,
-        GFRedzoneRegles.MARGE_TIREUR_SERVEUR, v and v.vitesse or 0.0)
+    return GFRedzoneRegles.victimeTouchable(distToZone(victim), v and v.vitesse or 0.0)
 end
 
 local function canChangeWeapons(src)
-    if not S.players[src] or not S.map or GetPlayerPed(src) == 0 then return false end
+    if not S.players[src] or not S.map then return false end
     -- Même marge que celle du tireur : hors de la zone, on peut changer d'armes.
-    return not insideZone(src, GFRedzoneRegles.MARGE_TIREUR_SERVEUR)
+    local ped = GetPlayerPed(src)
+    return ped ~= 0 and distToZone(src, ped) > GFRedzoneRegles.MARGE_TIREUR_SERVEUR
 end
 
 exports('CanChangeWeapons', canChangeWeapons)
@@ -160,7 +162,8 @@ AddEventHandler('gf_inventory:selectionChanged', function(src)
         core:Notify(src, 'Équipement enregistré : il sera appliqué à ta prochaine apparition.')
         return
     end
-    exports.gf_core:UpdateWeapons(src, core:ResolveSelection(src, core:GetEquippedWeapons(src)))
+    -- Sans liste, le cœur lit les emplacements et vérifie lui-même les droits.
+    exports.gf_core:UpdateWeapons(src)
 end)
 
 -- Appelé par gf_core pour chaque tir : on ne peut toucher / être touché que dans la zone
@@ -197,13 +200,20 @@ local function kd(p)
     return p.deaths > 0 and (math.floor(p.kills / p.deaths * 100 + 0.5) / 100) or p.kills
 end
 
+local function classementChange()
+    S.classement = nil
+    GFRedzoneTableau.changer(tableau)
+end
+
 local function ranking()
+    if S.classement then return S.classement end
     local list = {}
     for src, p in pairs(S.players) do list[#list + 1] = { src = src, p = p } end
     table.sort(list, function(a, b)
         if a.p.kills ~= b.p.kills then return a.p.kills > b.p.kills end
         return a.p.deaths < b.p.deaths
     end)
+    S.classement = list
     return list
 end
 
@@ -231,7 +241,7 @@ local function startGame()
         spawnPlayer(src)
         announce(src, 'Redzone', S.map.name .. ' · nouvelle partie', 4000)
     end
-    S.dirty = true
+    classementChange()
     GFRedzoneTableau.sansAttendre(tableau)
 end
 
@@ -258,9 +268,10 @@ local function endGame()
         participants = participants,
     })
 
+    local victoire, textePodium = ('Victoire de %s !'):format(winner), table.concat(podium, '   ')
     eachPlayer(function(src)
         core:SetProtected(src, true)
-        announce(src, ('Victoire de %s !'):format(winner), table.concat(podium, '   '), 8000)
+        announce(src, victoire, textePodium, 8000)
         TriggerClientEvent('gf_ui:scoreboard_show', src, Config.EndDelay * 1000)
     end)
     -- Journal local : après gf:matchEnded, dans l'ordre du classement calculé.
@@ -269,40 +280,38 @@ local function endGame()
         rows[#rows + 1] = { name = GetPlayerName(e.src) or '?', kills = e.p.kills, deaths = e.p.deaths }
     end
     TriggerEvent('gf:matchResults', { mode = 'redzone', rows = rows })
-    S.dirty = true
+    -- Renvoyer le tableau complet à tous, sans retrier les mêmes scores.
+    GFRedzoneTableau.changer(tableau)
     GFRedzoneTableau.sansAttendre(tableau)
 end
 
 local function goIdle()
     S.phase = 'idle'
     S.endsAt = 0
-    S.map = nil
+    S.map, S.centre, S.classement = nil, nil, nil
     S.vitesses = {}
     TriggerEvent('gf:phase', { mode = 'redzone', phase = 'idle' }) -- journal local de la phase
 end
 
 -- ---------------------------------------------------------------- HUD & classement
+local BADGE = { text = 'CHACUN POUR SOI', color = '#ff4d5e' }
 local function sendHud()
-    if S.phase == 'idle' then return end
     local remaining = math.max(S.endsAt - now(), 0)
     local classement = ranking()
-    local rangs = {}
-    for i, e in ipairs(classement) do rangs[e.src] = i end
-    eachPlayer(function(src)
-        local p = S.players[src]
-        local subtitle = 'Nouvelle partie dans'
-        if S.phase == 'live' and rangs[src] then
-            subtitle = ('Classement : %s / %d'):format(rangs[src] == 1 and '1er' or (rangs[src] .. 'e'), #classement)
+    local title = 'Redzone · ' .. S.map.name
+    for i, e in ipairs(classement) do
+        if not e.left then
+            -- Seul le chrono évolue tant que le classement reste valide.
+            local p = e.p
+            e.subtitle = ('Classement : %s / %d'):format(i == 1 and '1er' or (i .. 'e'), #classement)
+            e.left = { label = 'Kills', value = p.kills, sub = ('Série : %d'):format(p.streak), color = '#3dff57' }
+            e.right = { label = 'Morts', value = p.deaths, sub = ('K/D : %s'):format(kd(p)), color = '#bfc9c2' }
         end
-        TriggerClientEvent('gf_ui:hud', src, {
-            title = 'Redzone · ' .. (S.map and S.map.name or ''),
-            subtitle = subtitle,
-            timer = remaining,
-            badge = { text = 'CHACUN POUR SOI', color = '#ff4d5e' },
-            left = { label = 'Kills', value = p.kills, sub = ('Série : %d'):format(p.streak), color = '#3dff57' },
-            right = { label = 'Morts', value = p.deaths, sub = ('K/D : %s'):format(kd(p)), color = '#bfc9c2' },
+        TriggerClientEvent('gf_ui:hud', e.src, {
+            title = title, subtitle = S.phase == 'live' and e.subtitle or 'Nouvelle partie dans',
+            timer = remaining, badge = BADGE, left = e.left, right = e.right,
         })
-    end)
+    end
 end
 
 local function readScoreboard()
@@ -322,10 +331,6 @@ end
 
 -- joueurs : S.players, ou le seul joueur qui vient d'ouvrir son tableau.
 local function sendScoreboard(joueurs)
-    if S.dirty then
-        S.dirty = false
-        GFRedzoneTableau.changer(tableau)
-    end
     local envois = GFRedzoneTableau.envois(tableau, joueurs, GetGameTimer(), S.phase == 'ended', readScoreboard)
     for _, e in ipairs(envois) do TriggerClientEvent('gf_ui:scoreboard', e.src, e.data) end
 end
@@ -363,8 +368,10 @@ CreateThread(function()
         elseif S.phase == 'ended' and now() >= S.endsAt then
             if next(S.players) then startGame() else goIdle() end
         end
-        sendHud()
-        sendScoreboard(S.players)
+        if S.phase ~= 'idle' then
+            sendHud()
+            sendScoreboard(S.players)
+        end
     end
 end)
 
@@ -372,7 +379,7 @@ end)
 AddEventHandler('gf:modeJoined', function(src, mode)
     if mode ~= 'redzone' then return end
     S.players[src] = { kills = 0, deaths = 0, streak = 0, best = 0 }
-    S.dirty = true
+    classementChange()
 
     if S.phase == 'idle' then
         startGame()
@@ -388,7 +395,7 @@ AddEventHandler('gf:modeLeft', function(src, mode)
     if mode ~= 'redzone' or not S.players[src] then return end
     S.players[src] = nil
     S.vitesses[src] = nil
-    S.dirty = true
+    classementChange()
     GFRedzoneTableau.oublier(tableau, src)
     if GetPlayerName(src) then TriggerClientEvent('gf_redzone:clear', src) end
     if next(S.players) == nil then goIdle() end
@@ -415,14 +422,15 @@ AddEventHandler('gf:playerKilled', function(victim, killer, weapon, mode, depart
         end
         for _, n in ipairs(Config.StreakAnnounces) do
             if k.streak == n then
+                local serie = ('%s : %d kills d\'affilée !'):format(GetPlayerName(killer), n)
                 eachPlayer(function(src)
-                    announce(src, ('%s : %d kills d\'affilée !'):format(GetPlayerName(killer), n), nil, 3000)
+                    announce(src, serie, nil, 3000)
                 end)
             end
         end
     end
     TriggerEvent('gf:modeKill', { mode = 'redzone', victim = victim, killer = credited and killer or false })
-    S.dirty = true
+    classementChange()
     -- Départ voulu : le joueur quitte la redzone, aucune réapparition programmée (SEC-21).
     if depart then return end
 

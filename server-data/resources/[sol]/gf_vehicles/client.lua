@@ -11,31 +11,36 @@
 Config.AjouterPack(GlobalState.gf_vehicle_pack)
 
 -- Noms affichés des véhicules (au lieu de « NULL ») et modèle -> nom
-local MODEL_BY_HASH = {}
+local MODEL_BY_HASH, BY_MODEL = {}, {}
 for _, v in ipairs(Config.Vehicles) do
     AddTextEntry(v.model, v.label)
     MODEL_BY_HASH[joaat(v.model)] = v.model
+    BY_MODEL[v.model] = v
 end
 
 -- Noms des pièces et livrées fournis par le pack (data/<modèle>/names.json,
 -- écrit par scripts/ajouter_vehicule.py) : affichés dans l'onglet Pièces
+local RES = GetCurrentResourceName()
 for _, v in ipairs(Config.Vehicles) do
-    local raw = LoadResourceFile(GetCurrentResourceName(), ('data/%s/names.json'):format(v.model))
-    local ok, names = pcall(json.decode, raw or '')
-    if ok and type(names) == 'table' then
-        for key, text in pairs(names) do
-            if type(key) == 'string' and type(text) == 'string' then AddTextEntry(key, text) end
+    local raw = LoadResourceFile(RES, ('data/%s/names.json'):format(v.model))
+    if raw and raw ~= '' then
+        local ok, names = pcall(json.decode, raw)
+        if ok and type(names) == 'table' then
+            for key, text in pairs(names) do
+                if type(key) == 'string' and type(text) == 'string' then AddTextEntry(key, text) end
+            end
         end
     end
 end
 
 -- ---------------------------------------------------------------- Application
 local function applyCustom(veh, p)
-    if not p and veh and veh ~= 0 and DoesEntityExist(veh) then
+    if not veh or veh == 0 or not DoesEntityExist(veh) then return end
+    if not p then
         local customs = GlobalState.gf_vehicle_customs or {}
         p = customs[MODEL_BY_HASH[GetEntityModel(veh)] or '']
     end
-    if not veh or veh == 0 or not DoesEntityExist(veh) or type(p) ~= 'table' then return end
+    if type(p) ~= 'table' then return end
     SetVehicleModKit(veh, 0)
 
     if p.wheelType then SetVehicleWheelType(veh, p.wheelType) end
@@ -79,12 +84,25 @@ exports('GetThumbList', function()
 end)
 
 -- Photos des véhicules (data URL), générées en jeu par /thumbs vehicles
-local function vehicleThumbs()
+local function vehicleThumbs(vehicles)
     if GetResourceState('gf_thumbs') ~= 'started' then return {} end
     local ids = {}
-    for _, v in ipairs(Config.Vehicles) do ids[#ids + 1] = v.model end
+    for _, v in ipairs(vehicles) do ids[#ids + 1] = v.model end
     local ok, res = pcall(function() return exports.gf_thumbs:Get('vehicles', ids) end)
     return ok and res or {}
+end
+
+-- Le casier donne accès à un seul modèle. Garder la liste affichée pendant
+-- l'ouverture du menu, même quand les réglages de jantes sont reconstruits.
+local function vehicleChoices(data)
+    local vehicles = Config.Vehicles
+    if data.joueur then vehicles = { BY_MODEL[data.base] } end
+    local thumbs = vehicleThumbs(vehicles)
+    local choices = {}
+    for _, v in ipairs(vehicles) do
+        choices[#choices + 1] = { model = v.model, label = v.label, thumb = thumbs[v.model] }
+    end
+    return choices
 end
 
 -- ---------------------------------------------------------------- Menu admin
@@ -121,7 +139,7 @@ local function pedAuLobby(ped)
     SetEntityCollision(ped, true, true)
     SetEntityVisible(ped, p.visible, false)
 end
-local thumbs = {}         -- [modèle] = data URL de la photo
+local menuVehicles
 
 local function label(text, fallback)
     if not text or text == '' or text == 'NULL' then return fallback end
@@ -158,16 +176,7 @@ local function buildOptions()
         xenonColors = Config.XenonColors,
         gameColors = Config.GameColors,
         plateMax = Config.PlateMaxLength,
-        vehicles = (function()
-            local list = {}
-            for _, v in ipairs(Config.Vehicles) do
-                -- Mode joueur : seulement la voiture ouverte depuis le casier.
-                if not (menu and menu.joueur) or v.model == menu.base then
-                    list[#list + 1] = { model = v.model, label = v.label, thumb = thumbs[v.model] }
-                end
-            end
-            return list
-        end)(),
+        vehicles = menuVehicles,
         joueur = menu and menu.joueur == true or nil,
         model = currentModel,
         base = menu and menu.base,
@@ -190,6 +199,7 @@ local function closeMenu()
     SetModelAsNoLongerNeeded(previewHash or 0)
     local joueur = menu and menu.joueur
     previewHash, currentModel, menu = nil, nil, nil
+    menuVehicles = nil
     if joueur then
         -- Retour au lobby : ped remis en place, streaming rendu au ped, monde
         -- d'avant (gf_inventory).
@@ -253,7 +263,7 @@ end
 RegisterNetEvent('gf_vehicles:openMenu', function(data)
     if preview or type(data) ~= 'table' then return end
     menu = data
-    thumbs = vehicleThumbs()
+    menuVehicles = vehicleChoices(data)
     local ped = PlayerPedId()
     if data.joueur then
         -- Toit de la Maze Bank : on y charge la carte sans déplacer le ped.
@@ -271,6 +281,7 @@ RegisterNetEvent('gf_vehicles:openMenu', function(data)
         heading = GetEntityHeading(ped) + 140.0
     end
     if not showModel(data.base or Config.DefaultModel) then
+        menuVehicles = nil
         if data.joueur then
             menu = nil
             pedAuLobby(ped)

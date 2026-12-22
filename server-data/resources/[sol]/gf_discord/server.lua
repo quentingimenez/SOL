@@ -17,10 +17,26 @@ local A = GFDiscordAcces
 
 local DELAI_MS = 8000      -- pas de réponse de Discord : accès laissé ouvert
 local CACHE_S = 300        -- un membre accepté n'est pas redemandé pendant 5 min
-local membres = {}         -- [idDiscord] = os.time() de la dernière réponse 200
+local membres = {}         -- [idDiscord] = date de validation, renouvelée sur un succès en cache
 
 -- Réutiliser uniquement les champs publics du compte validé à la connexion.
 local profils = {}
+
+-- Une reconnexion renouvelle l'adhésion, mais seule une réponse Discord
+-- actualise le profil. Balayer les deux dates séparément, au plus une fois
+-- par période de cache et seulement à l'arrivée d'un joueur.
+local prochainePurge = 0
+local function purgerCaches(maintenant)
+    if maintenant < prochainePurge then return end
+    prochainePurge = maintenant + CACHE_S
+    for id, date in pairs(membres) do
+        if maintenant - date >= CACHE_S then membres[id] = nil end
+    end
+    for id, entree in pairs(profils) do
+        if maintenant - entree.date >= CACHE_S then profils[id] = nil end
+    end
+end
+
 exports('ProfilMembre', function(id)
     local entree = profils[id]
     if entree and os.time() - entree.date < CACHE_S then return entree.user end
@@ -90,8 +106,10 @@ AddEventHandler('playerConnecting', function(nom, _, deferrals)
         end
     end
 
+    local maintenant = os.time()
+    purgerCaches(maintenant)
     if admin or not id then return conclure(nil) end
-    if membres[id] and os.time() - membres[id] < CACHE_S then return conclure(200) end
+    if membres[id] and maintenant - membres[id] < CACHE_S then return conclure(200) end
     demanderMembre(r, id, conclure)
 end)
 

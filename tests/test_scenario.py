@@ -1,7 +1,7 @@
 """Tests du rejeu de scénarios console (scripts/scenario.py).
 
 Tout est hors ligne : le rcon et le journal sont remplacés par des objets
-factices, aucun Docker ni socket n'est utilisé. Les deux scénarios fournis
+factices, aucun Docker ni socket n'est utilisé. Les scénarios fournis
 sont seulement chargés et validés, jamais exécutés.
 
 Lancement local :  python -m unittest tests.test_scenario -v
@@ -222,8 +222,8 @@ class InterfaceLigneDeCommande(unittest.TestCase):
 
 
 class ScenariosFournis(unittest.TestCase):
-    def test_manche_attaque(self) -> None:
-        donnees = scenario.charger_scenario(SCRIPTS / "scenarios" / "manche-attaque.json")
+    def verifier_refus_attaque(self, fichier: str, message: str) -> None:
+        donnees = scenario.charger_scenario(SCRIPTS / "scenarios" / fichier)
         self.assertTrue(donnees["nom"].strip())
         etapes = donnees["etapes"]
         self.assertEqual(len(etapes), 3)
@@ -232,14 +232,31 @@ class ScenariosFournis(unittest.TestCase):
         # gf_attack casserait le scénario sans que personne ne le voie.
         attendu = etapes[1]["attendre"]
         self.assertTrue(attendu.startswith("[gf_attack] "), attendu)
+        self.assertEqual(attendu, f"[gf_attack] {message}")
+        self.assertEqual(etapes[1]["delai"], 30)
         source = (
             RACINE / "server-data" / "resources" / "[sol]" / "gf_attack" / "server.lua"
         ).read_text(encoding="utf-8")
-        self.assertIn(attendu.removeprefix("[gf_attack] "), source, "message absent de gf_attack")
+        self.assertIn(
+            attendu.removeprefix("[gf_attack] "), source, "message absent de gf_attack"
+        )
         self.assertEqual(etapes[2], {"absent": "SCRIPT ERROR"})
 
+    def test_manche_attaque(self) -> None:
+        self.verifier_refus_attaque(
+            "manche-attaque.json", "Aucun joueur dans le mode Attaque."
+        )
+
+    def test_manche_attaque_avec_confirmation(self) -> None:
+        self.verifier_refus_attaque(
+            "manche-attaque-confirmation.json",
+            "Rejoins le lobby avec ton escouade pour lancer le vote.",
+        )
+
     def test_redemarrage_attack(self) -> None:
-        donnees = scenario.charger_scenario(SCRIPTS / "scenarios" / "redemarrage-attack.json")
+        donnees = scenario.charger_scenario(
+            SCRIPTS / "scenarios" / "redemarrage-attack.json"
+        )
         self.assertTrue(donnees["nom"].strip())
         etapes = donnees["etapes"]
         self.assertEqual(len(etapes), 3)
@@ -249,7 +266,11 @@ class ScenariosFournis(unittest.TestCase):
         self.assertEqual(etapes[2], {"absent": "SCRIPT ERROR"})
 
     def test_json_valides(self) -> None:
-        for nom in ("manche-attaque.json", "redemarrage-attack.json"):
+        for nom in (
+            "manche-attaque.json",
+            "manche-attaque-confirmation.json",
+            "redemarrage-attack.json",
+        ):
             with self.subTest(nom=nom):
                 chemin = SCRIPTS / "scenarios" / nom
                 with chemin.open(encoding="utf-8") as flux:

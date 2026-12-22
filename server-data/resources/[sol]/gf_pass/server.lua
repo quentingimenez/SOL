@@ -26,6 +26,7 @@ local enCours = {}    -- [src] = jeton de la réclamation ou de l'achat en vol
 
 -- Délai de garde (ms) d'une réclamation ou d'un achat : inférieur au délai du client (12 s).
 local DELAI_GARDE_MS = 10000
+local PISTES = { 'free', 'premium' }
 
 -- =============================================================================
 --  Patrons gf_stats (schéma, requêtes pcallées, anti-spam, journaux)
@@ -270,13 +271,15 @@ RegisterNetEvent('gf_pass:pass', function()
                 pris[tostring(g.level) .. ':' .. tostring(g.track)] = true
             end
 
-            -- 60 récompenses ordonnées : palier 1..30, piste free avant
+            -- Récompenses ordonnées : palier 1..30, piste free avant
             -- premium à chaque palier.
+            local etat = GFPass.etat(xp)
             local rewards = {}
             for niveau = 1, GFPass.totalNiveaux() do
-                for _, piste in ipairs({ 'free', 'premium' }) do
+                for _, piste in ipairs(PISTES) do
                     local r = GFPass.recompense(niveau, piste)
                     if r ~= nil then
+                        local prise = pris[niveau .. ':' .. piste] == true
                         rewards[#rewards + 1] = {
                             niveau = niveau,
                             piste = piste,
@@ -285,9 +288,8 @@ RegisterNetEvent('gf_pass:pass', function()
                             gta = r.gta,
                             qty = r.qty,
                             label = r.label,
-                            pris = pris[niveau .. ':' .. piste] == true,
-                            recuperable = GFPass.recuperable(
-                                { xp = xp, premium = premium, pris = pris }, niveau, piste),
+                            pris = prise,
+                            recuperable = GFPass.disponible(r, etat.niveau, premium, prise),
                         }
                     end
                 end
@@ -297,7 +299,7 @@ RegisterNetEvent('gf_pass:pass', function()
                 season = { id = saison.id, fin = saison.fin },
                 xp = xp,
                 premium = premium,
-                etat = GFPass.etat(xp),
+                etat = etat,
                 prix = Config.Pass.Premium.prix,
                 rewards = rewards,
             })

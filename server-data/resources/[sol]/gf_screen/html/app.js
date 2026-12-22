@@ -103,8 +103,7 @@
       var bitrate = totalBytes / seconds;
       var gap = DASH;
       if (frameTimes.length > 1) {
-        var gapSum = 0;
-        for (var i = 1; i < frameTimes.length; i++) gapSum += frameTimes[i] - frameTimes[i - 1];
+        var gapSum = frameTimes[frameTimes.length - 1] - frameTimes[0];
         gap = Math.round(gapSum / (frameTimes.length - 1)) + ' ms';
       }
       infoStream.textContent =
@@ -150,12 +149,13 @@
       ? 'V\u00e9hicule' + (isNum(meta.speed) ? ' ' + Math.round(meta.speed) + ' km/h' : ' ' + DASH + ' km/h')
       : '\u00c0 pied';
 
-    infoPlayer.textContent =
+    const texte =
       'Joueur : Vie ' + numOrDash(meta.hp) +
       ' | Kevlar ' + numOrDash(meta.armour) +
       ' | Arme ' + weapon + ' (' + ammo + ')' +
       ' | Mode : ' + mode +
       ' | ' + state;
+    if (infoPlayer.textContent !== texte) infoPlayer.textContent = texte;
   }
 
   quitter.addEventListener('click', async () => {

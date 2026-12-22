@@ -96,6 +96,8 @@ class Noeud {
     this.children = [];
     this.parentNode = null;
     this.attributs = {};
+    this.ecritures = 0;
+    this.style = { setProperty(k, v) { this[k] = v; } };
     this.dataset = {};
     this.ecouteurs = {};
     this.classes = new Set();
@@ -116,7 +118,12 @@ class Noeud {
   set innerHTML(_) {}
   get firstChild() { return this.children[0] || null; }
   get lastChild() { return this.children[this.children.length - 1] || null; }
-  setAttribute(k, v) { this.attributs[k] = String(v); }
+  setAttribute(k, v) { this.ecritures++; this.attributs[k] = String(v); }
+  getAttribute(k) { return this.attributs[k] ?? null; }
+  querySelector(s) { return this.trouver(s.slice(1)); }
+  querySelectorAll(s) {
+    return this.children.flatMap((c) => (c.classes.has(s.slice(1)) ? [c] : []).concat(c.querySelectorAll(s)));
+  }
   addEventListener(nom, fn) { (this.ecouteurs[nom] = this.ecouteurs[nom] || []).push(fn); }
   appendChild(n) { return this.insertBefore(n, null); }
   insertBefore(n, ref) {
@@ -147,40 +154,46 @@ class Noeud {
   }
 }
 
-// Charge la page comme index.html le ferait, jusqu'à votes.js.
-function page() {
+// Charge la page comme index.html le ferait, jusqu'à votes.js et les panneaux demandés.
+function page(panneaux = [], horloge = Date) {
   const ids = {};
   for (const id of ['app', 'scene-fx', 'boot', 'lobby-chrome', 'creator-root', 'topbar-status',
     'profile-panel', 'build-badge', 'transition-overlay', 'transition-title', 'transition-subtitle',
-    'toasts', 'modes-bar', 'map-vote', 'boot-status']) ids[id] = new Noeud('div');
+    'toasts', 'modes-bar', 'map-vote', 'boot-status', 'squad-panel', 'hub-topicons']) ids[id] = new Noeud('div');
+  ids.app.appendChild(ids['modes-bar']);
   const recus = [];
   const envois = [];
+  const requetes = [];
   const ecouteurs = {};
+  let creations = 0;
   const document = {
     documentElement: new Noeud('html'),
     body: new Noeud('body'),
-    createElement: (tag) => new Noeud(tag),
+    createElement: (tag) => { creations++; return new Noeud(tag); },
     getElementById: (id) => ids[id] || null,
     querySelector: (s) => ids[s.slice(1)] || null,
     addEventListener() {},
   };
   const minuteries = [];
+  const intervalles = [];
   const window = {
     document,
+    fetch(url) { requetes.push(url); return new Promise(() => {}); },
     setTimeout: (fn, ms) => minuteries.push({ fn, ms }),
     clearTimeout: (id) => { if (minuteries[id - 1]) minuteries[id - 1].fn = null; },
-    setInterval: () => 1,
-    clearInterval() {},
+    setInterval: (fn, ms) => intervalles.push({ fn, ms }),
+    clearInterval(id) { if (intervalles[id - 1]) intervalles[id - 1].fn = null; },
     addEventListener: (nom, fn) => { ecouteurs[nom] = fn; },
     NUI: { post: (nom, data) => { envois.push({ nom, data }); return new Promise(() => {}); } },
     GFAvatar: { creer: () => new Noeud('div') },
+    GfTrefle: { icon: () => new Noeud('span') },
   };
-  const contexte = vm.createContext(Object.assign({ window, document, console: { error: (...a) => { throw a[1]; }, warn() {} }, Promise }, {}));
+  const contexte = vm.createContext({ window, document, Date: horloge, console: { error: (...a) => { throw a[1]; }, warn() {} }, Promise });
   contexte.globalThis = window;
   const index = fs.readFileSync(path.join(HTML, 'index.html'), 'utf8');
   const scripts = [...index.matchAll(/<script src="(js\/[^"]+)"/g)].map((m) => m[1]);
   const jusque = scripts.slice(0, scripts.indexOf('js/votes.js') + 1).filter((s) => !/nui|avatar/.test(s));
-  for (const s of jusque) {
+  for (const s of jusque.concat(panneaux)) {
     // Le module UMD de file.js s'attache à window : pas de module CommonJS ici.
     vm.runInContext(`(function () { var globalThis = window; ${fs.readFileSync(path.join(HTML, s), 'utf8')}\n}).call(window);`,
       contexte, { filename: s });
@@ -188,7 +201,7 @@ function page() {
   window.Lobby.on('state', () => recus.push('state'));
   window.Lobby.on('queue', () => recus.push('queue'));
   return {
-    ids, recus, envois, window, minuteries,
+    ids, recus, envois, requetes, window, minuteries, intervalles, creations: () => creations,
     message: (type, data) => ecouteurs.message({ data: { type, data } }),
     bouton: () => ids['modes-bar'].trouver('mode-play'),
     texteBouton: () => ids['modes-bar'].trouver('mode-play-label').textContent,
@@ -199,6 +212,310 @@ function page() {
     cliquer(n) { n.ecouteurs.click.forEach((fn) => fn({ target: n })); },
   };
 }
+
+test('pas de construction du créateur ni de chargement des tatouages avant sa première ouverture', () => {
+  const p = page(['js/creator.js']);
+  const reference = page();
+  for (let i = 0; i < 30; i++) {
+    p.message('state', etat());
+    reference.message('state', etat());
+  }
+  const racine = p.ids['creator-root'];
+  assert.equal(p.creations() - reference.creations(), 0, 'aucun contrôle pour un personnage déjà créé');
+  assert.equal(racine.firstChild, null);
+  assert.deepEqual(p.requetes, []);
+  p.window.Creator.openEdit();
+  assert.equal(p.envois.at(-1).nom, 'editCharacter');
+  assert.deepEqual(p.requetes, ['data/tattoos.json']);
+  assert.equal(racine.trouver('creator-title').textContent, 'Modifie ton personnage');
+  const layout = racine.firstChild;
+  p.message('creatorCatalog', {});
+  p.message('creator', { character: etat().me.character, mode: 'edit' });
+  p.message('state', etat());
+  assert.equal(racine.firstChild, layout, 'le formulaire reste en place');
+  assert.equal(racine.classes.has('hidden'), false);
+  p.window.Creator.close();
+  p.window.Creator.openEdit();
+  assert.deepEqual(p.requetes, ['data/tattoos.json'], 'chargement unique');
+});
+
+test('première connexion avec ou sans aperçu avant l’état, sans reconstruction sur les états suivants', () => {
+  for (const apercu of [true, false]) {
+    const p = page(['js/creator.js']);
+    const s = etat();
+    delete s.me.character;
+    if (apercu) {
+      p.message('creatorCatalog', {});
+      p.message('creator', { character: { gender: 'female', seed: 2 }, mode: 'create' });
+    }
+    p.message('state', s);
+    const racine = p.ids['creator-root'];
+    assert.equal(racine.trouver('creator-title').textContent, 'Crée ton personnage');
+    assert.equal(racine.classes.has('hidden'), false);
+    const controle = racine.trouver('creator-angle');
+    const choix = racine.querySelectorAll('.editor-choice');
+    const genre = choix[apercu ? 1 : 0];
+    assert.equal(genre.getAttribute('aria-pressed'), 'true');
+    assert.equal(genre.disabled, false, 'choix du genre disponible à l’ouverture');
+    const ecritures = genre.ecritures;
+    const creations = p.creations();
+    for (let i = 0; i < 30; i++) p.message('state', s);
+    assert.equal(p.creations(), creations);
+    assert.equal(genre.ecritures, ecritures, 'aucune réécriture du genre choisi');
+    assert.equal(racine.trouver('creator-angle'), controle);
+    assert.deepEqual(p.requetes, ['data/tattoos.json']);
+  }
+});
+
+test('les limites du serveur sont appliquées avant de lire les tatouages de la première édition', () => {
+  const p = page(['js/creator.js']);
+  const s = etat();
+  s.limits = { maxTattoos: 8, maxTattoosPerZone: 6 };
+  s.me.character.appearance = {
+    tattoos: Array.from({ length: 5 }, (_, i) => ({ zone: 'ZONE_TORSO', collection: 'OUT', overlay: 'DESSIN' + i })),
+  };
+  p.message('state', s);
+  p.window.Creator.openEdit();
+  assert.equal(p.ids['creator-root'].trouver('editor-tattoo-count').textContent, '5 / 8 sélectionnés');
+});
+
+test('aucun aperçu retardé après annulation, enregistrement réussi ou fermeture du lobby', () => {
+  for (const sortie of ['cancelEdit', 'appearanceResult', 'close', 'createResult']) {
+    const p = page(['js/creator.js']);
+    const s = etat();
+    if (sortie === 'createResult') delete s.me.character;
+    p.message('state', s);
+    if (s.me.character) p.window.Creator.openEdit();
+    p.cliquer(p.ids['creator-root'].querySelectorAll('.editor-choice')[1]);
+    const attente = p.minuteries.find((t) => t.ms === 120);
+    assert.ok(attente && attente.fn, 'aperçu programmé à 120 ms');
+    if (sortie === 'cancelEdit') p.window.Creator.close();
+    else p.message(sortie, { ok: true });
+    assert.equal(attente.fn, null, 'arrêt de la minuterie après ' + sortie);
+    assert.equal(p.envois.some((e) => e.nom === 'previewCharacter'), false);
+  }
+});
+
+test('une annulation ne force pas les valeurs par défaut de la prochaine tenue', () => {
+  const p = page(['js/creator.js']);
+  p.message('state', etat());
+  p.window.Creator.openEdit();
+  const racine = p.ids['creator-root'];
+  p.cliquer(racine.querySelectorAll('.editor-choice')[1]);
+  p.window.Creator.close();
+  p.window.Creator.openEdit();
+  p.cliquer(racine.trouver('editor-action')); // tenue aléatoire
+  p.minuteries.find((t) => t.ms === 120 && t.fn).fn();
+  const message = p.envois.find((e) => e.nom === 'previewCharacter');
+  assert.ok(message.data.appearance, 'la tenue aléatoire est transmise');
+});
+
+test('seul le dernier aperçu part et reçoit sa normalisation', async () => {
+  const p = page(['js/creator.js']);
+  p.message('state', etat());
+  p.window.Creator.openEdit();
+  const choix = p.ids['creator-root'].querySelectorAll('.editor-choice');
+  const envois = [];
+  p.window.NUI.post = (nom, data) => {
+    envois.push({ nom, data });
+    return Promise.resolve({ ok: true, gender: 'female', seed: 33, skin: 1 });
+  };
+  p.cliquer(choix[1]);
+  const ancien = p.minuteries.find((t) => t.ms === 120).fn;
+  p.cliquer(choix[0]);
+  ancien();
+  assert.equal(envois.length, 0, 'un ancien rappel déjà en attente ne part plus');
+  p.minuteries.find((t) => t.ms === 120 && t.fn).fn();
+  assert.equal(envois.length, 1);
+  assert.equal(envois[0].nom, 'previewCharacter');
+  assert.equal(envois[0].data.gender, 'male');
+  assert.equal(envois[0].data.appearance, null);
+  await Promise.resolve();
+  assert.equal(choix[1].getAttribute('aria-pressed'), 'true', 'normalisation du dernier aperçu reçue');
+});
+
+test('une réponse tardive ne change ni un nouveau clic ni le genre d’une édition rouverte', async () => {
+  for (const rouvrir of [true, false]) {
+    const p = page(['js/creator.js']);
+    p.message('state', etat());
+    p.window.Creator.openEdit();
+    const racine = p.ids['creator-root'];
+    const choix = racine.querySelectorAll('.editor-choice');
+    let repondre;
+    p.window.NUI.post = () => new Promise((resolve) => { repondre = resolve; });
+    p.cliquer(choix[1]);
+    p.minuteries.find((t) => t.ms === 120).fn();
+    const reponseAncienne = repondre;
+    if (rouvrir) {
+      p.window.Creator.close();
+      p.window.Creator.openEdit();
+    } else {
+      p.cliquer(choix[0]);
+    }
+    reponseAncienne({ ok: true, gender: 'female', seed: 33, skin: 1 });
+    await Promise.resolve();
+    assert.equal(choix[0].getAttribute('aria-pressed'), 'true', 'le dernier choix reste sélectionné');
+  }
+});
+
+function escouade() {
+  const s = etat();
+  s.party.members = [
+    { id: 1, slot: 1, name: 'Moi', isSelf: true, isLeader: true },
+    { id: 2, slot: 2, name: 'Allié', displayName: 'Pseudo' },
+  ];
+  s.party.leaderId = 1;
+  return s;
+}
+
+test('30 états et 30 changements de file sans reconstruire le profil, le statut ou la liste', () => {
+  const p = page(['js/squad.js']);
+  p.message('state', escouade());
+  const squad = p.ids['squad-panel'];
+  const liste = squad.trouver('squad-list');
+  const bouton = liste.children[1].trouver('squad-member-name-text');
+  const statut = p.ids['topbar-status'].lastChild;
+  const initial = p.creations();
+  for (let i = 0; i < 30; i++) {
+    const s = escouade();
+    s.party.members[1].character = { seed: i }; // 3D seulement
+    p.message('state', s);
+    p.message('queue', { online: 20 + i, queue: file({ size: i, joined: false }) });
+  }
+  assert.equal(p.creations() - initial, 0, 'aucun nouveau nœud');
+  assert.equal(squad.trouver('squad-list'), liste, 'liste et défilement conservés');
+  assert.equal(liste.children[1].trouver('squad-member-name-text'), bouton);
+  assert.equal(p.ids['topbar-status'].lastChild, statut);
+  assert.match(statut.textContent, /49/);
+  assert.equal(p.attente(), '29 en file');
+  assert.equal(p.recus.length, 61);
+});
+
+test('un changement de chef, de profil, de place ou de droits met à jour les bonnes actions', () => {
+  const p = page(['js/squad.js']);
+  const squad = p.ids['squad-panel'];
+  const membre = (n) => squad.trouver('squad-list').children[n];
+  const s = escouade();
+  p.message('state', structuredClone(s));
+  assert.ok(membre(1).trouver('squad-kick'));
+  s.party.members[1].displayName = 'Renommé';
+  p.message('state', structuredClone(s));
+  assert.equal(membre(1).trouver('squad-member-name-text').textContent, 'Renommé');
+  const nom = membre(1).trouver('squad-member-name-text');
+  s.party.members[1].avatar = 'nouvelle-photo';
+  let fiche;
+  p.window.SolProfile = { open: (personne) => { fiche = personne; } };
+  p.message('state', structuredClone(s));
+  assert.notEqual(membre(1).trouver('squad-member-name-text'), nom);
+  p.cliquer(membre(1).trouver('squad-member-name-text'));
+  assert.equal(fiche.avatar, 'nouvelle-photo');
+  s.me.isLeader = false;
+  s.party.leaderId = 2;
+  s.party.members[0].isLeader = false;
+  s.party.members[0].slot = 3;
+  p.message('state', structuredClone(s));
+  assert.ok(membre(0).trouver('squad-badge-leader'));
+  assert.ok(membre(1).trouver('squad-badge-self'));
+  assert.equal(squad.trouver('squad-kick'), null);
+  assert.equal(p.bouton().disabled, true);
+  s.party.maxSize = 2;
+  p.message('state', s);
+  assert.ok(squad.trouver('squad-invite-btn').disabled);
+  p.message('close', {});
+  p.message('state', escouade());
+  assert.equal(membre(1).trouver('squad-member-name-text').textContent, 'Pseudo');
+});
+
+test('cartes et bouton sans mutation répétée, un seul battement jusqu’à la fermeture', () => {
+  const p = page();
+  p.ids.app.classList.add('hidden');
+  p.message('state', etat());
+  assert.equal(p.ids.app.classes.has('hidden'), false);
+  const boutons = [...p.cartes(), p.bouton(), p.ids['build-badge'], p.window.document.documentElement];
+  const ecritures = () => boutons.reduce((total, b) => total + b.ecritures, 0);
+  const avant = ecritures();
+  for (let i = 0; i < 30; i++) p.message('state', etat());
+  assert.equal(ecritures() - avant, 0, 'pas de réécriture des attributs des cartes');
+  assert.equal(p.intervalles.length, 1, 'intervalle de battement unique');
+  p.intervalles[0].fn();
+  assert.equal(p.envois.at(-1).nom, 'heartbeat');
+  const s = etat();
+  s.build = 'changement';
+  s.party.selectedMode = 'redzone';
+  p.message('state', s);
+  assert.match(p.ids['build-badge'].textContent, /changement/);
+  assert.equal(p.cartes()[1].attributs['aria-pressed'], 'true');
+  assert.equal(p.cartes()[0].attributs['aria-pressed'], 'false');
+  assert.equal(p.cartes()[1].classes.has('is-selected'), true);
+  assert.equal(p.bouton().attributs.title, '');
+  s.me.isLeader = false;
+  p.message('state', s);
+  assert.equal(p.cartes()[1].title, 'Le chef choisit le mode');
+  assert.equal(p.bouton().attributs.title, 'Le chef choisit le mode');
+  p.message('close', {});
+  assert.equal(p.ids.app.classes.has('hidden'), true);
+  assert.equal(p.intervalles[0].fn, null);
+  p.message('state', s);
+  assert.equal(p.ids.app.classes.has('hidden'), false);
+  assert.equal(p.intervalles.length, 2);
+  assert.match(p.ids['build-badge'].textContent, /OK/);
+});
+
+test('multiplicateur sans minuterie ou demande lorsque la page est fermée', () => {
+  const p = page(['js/economy.js']);
+  const minuteurs = () => p.intervalles.filter((t) => t.fn && t.ms === 1000).length;
+  const demandes = () => p.envois.filter((e) => e.nom === 'hubEconomy').length;
+  assert.equal(minuteurs(), 0);
+  p.message('state', etat());
+  p.message('state', etat());
+  assert.equal(minuteurs(), 1);
+  assert.equal(demandes(), 1);
+  p.intervalles.find((t) => t.ms === 1000).fn();
+  assert.equal(demandes(), 1, 'le premier relevé est encore en cours');
+  p.message('hubEconomy', { active: 3, nextAt: 60, balance: 12345 });
+  const solde = p.ids['hub-topicons'].trouver('trefle-balance');
+  assert.equal(solde.textContent, '12 345');
+  p.message('close', {});
+  assert.equal(minuteurs(), 0);
+  p.message('hubEconomy', { active: 61, nextAt: 60, balance: 99 });
+  assert.equal(demandes(), 1);
+  assert.equal(solde.textContent, '12 345', 'pas de rendu caché');
+  assert.equal(p.window.Trefles.balance(), 99, 'données conservées');
+  p.message('state', etat());
+  assert.equal(minuteurs(), 1);
+  assert.equal(demandes(), 2, 'nouveau relevé au retour, sans doubler la demande du palier');
+  assert.equal(solde.textContent, '99');
+  p.message('hubEconomy', { active: 10, nextAt: 10, balance: 95 });
+  assert.equal(demandes(), 3, 'confirmation du palier en vue');
+});
+
+test('multiplicateur reçu avant ouverture, confirmation du prochain palier même si le serveur ignore le doublon', () => {
+  for (const retour of [false, true]) {
+    let ms = 100000;
+    const p = page(['js/economy.js'], { now: () => ms });
+    const demandes = () => p.envois.filter((e) => e.nom === 'hubEconomy').length;
+    if (retour) {
+      p.message('state', etat());
+      p.message('close', {});
+    }
+    // gf_core:modeChanged a déjà demandé le solde. gf_stats ignore tout
+    // deuxième appel pendant 400 ms, y compris le relevé de l'ouverture.
+    p.message('hubEconomy', { active: 59, nextAt: 60, balance: 123 });
+    const avant = demandes();
+    p.message('state', etat());
+    const tic = p.intervalles.find((t) => t.fn && t.ms === 1000).fn;
+    assert.equal(demandes(), avant + 1);
+    ms += 2000;
+    tic();
+    assert.equal(demandes(), avant + 2, 'palier franchi après ouverture');
+    for (let i = 0; i < 30; i++) { ms += 1000; tic(); }
+    assert.equal(demandes(), avant + 2, 'une seule confirmation en attente');
+    p.message('hubEconomy', { active: 90, nextAt: 120, mult: 2 });
+    ms += 30000;
+    tic();
+    assert.equal(demandes(), avant + 3, 'confirmation réarmée pour le palier suivant');
+  }
+});
 
 test('page : le petit message met à jour les compteurs, sans état complet', () => {
   const p = page();
@@ -213,6 +530,7 @@ test('page : le petit message met à jour les compteurs, sans état complet', ()
   assert.deepEqual(p.recus, ['state', 'queue'], 'aucun second état rejoué');
   assert.match(p.ids['topbar-status'].textContent, /57/, 'nombre en ligne');
   assert.equal(p.texteBouton(), 'QUITTER LA FILE');
+  assert.equal(p.bouton().classes.has('in-queue'), true);
   assert.equal(p.bouton().disabled, false);
   assert.equal(p.attente(), '9 en file');
   assert.equal(p.indication(), '');
@@ -225,6 +543,7 @@ test('page : le petit message met à jour les compteurs, sans état complet', ()
 
   p.message('queue', { online: 57, modes: { attack: 30, redzone: 1 }, queue: file({ joined: false, size: 8 }) });
   assert.equal(p.texteBouton(), 'JOUER');
+  assert.equal(p.bouton().classes.has('in-queue'), false);
   assert.equal(p.ids['map-vote'].classes.has('hidden'), true);
   assert.equal(p.cartes()[1].disabled, false, 'mode revenu');
 });

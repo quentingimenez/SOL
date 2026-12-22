@@ -56,6 +56,8 @@ verifier('tirage : respecte les poids et reste dans la caisse', function()
     assert(E.tirer(caisse, 0.75).id == 'b')
     assert(E.tirer(caisse, 0.999999).id == 'b')
     assert(E.tirer(caisse, 5).id == 'b' and E.tirer(caisse, -1).id == 'a', 'aléa hors bornes')
+    assert(E.tirer({ armes = {{ id = 'a', poids = 0 }, { id = 'b', poids = 0 }} }, 0).id == 'b',
+        'repli sur la dernière arme lorsque le poids total est nul')
     local c = E.chances(caisse)
     assert(c[1] == 75 and c[2] == 25)
 end)
@@ -132,8 +134,34 @@ verifier('tirages : n résultats pris dans le contenu', function()
     assert(#E.tirages({}, 5, math.random) == 0)
 end)
 
+verifier('tirages : une seule somme des poids pour cinq caisses', function()
+    local lectures, aleas, contenu = 0, 0, {}
+    local mt = { __index = function(_, k)
+        if k == 'poids' then lectures = lectures + 1 return 1 end
+    end }
+    for i = 1, 300 do contenu[i] = setmetatable({ id = i }, mt) end
+    local res = E.tirages(contenu, 5, function() aleas = aleas + 1 return 0 end)
+    assert(aleas == 5 and #res == 5)
+    for _, r in ipairs(res) do assert(r == contenu[1]) end
+    assert(lectures == 305, 'lectures des poids : ' .. lectures)
+end)
+
+verifier('tirages : même ordre des soustractions et même départage aux bornes', function()
+    local contenu = {{ poids = 1/3 }, { poids = 1/3 }, { poids = 1/3 }, { poids = 1 }}
+    local aleas = { 0, 1/6, 1/3, 0.5, 1 }
+    local i = 0
+    local res = E.tirages(contenu, 5, function() i = i + 1 return aleas[i] end)
+    for j, a in ipairs(aleas) do
+        local seuil = math.min(a, 0.999999) * 2
+        for _, item in ipairs(contenu) do
+            seuil = seuil - item.poids
+            if seuil < 0 then assert(res[j] == item) break end
+        end
+    end
+end)
+
 -- Boutique du lobby (v1) : catalogue déterministe servi par gf_stats, décision
--- d'achat pure ; le débit atomique reste dans boutique.lua.
+-- d'achat pure. Le débit atomique reste dans boutique.lua.
 verifier('boutique : six packs, ids uniques, prix entiers > 0, kinds valides', function()
     local packs = E.BOUTIQUE and E.BOUTIQUE.packs
     assert(type(packs) == 'table' and #packs == 6, 'six packs attendus')

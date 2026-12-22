@@ -18,6 +18,9 @@ end)
 local etatEnAttente = nil
 local generationOuverture = 0
 local armesCasier = {}
+local catalogueArmes = nil
+local PAUSE_CASIER_MS = 300 -- fenêtre de withInventory dans gf_inventory/server.lua
+local prochaineDemande = 0
 local apercu = { generation = 0 }
 
 local function fermerApercu()
@@ -160,6 +163,7 @@ end
 local function fermerMenu()
     if not menuOuvert then return end
     menuOuvert = false
+    catalogueArmes = nil
     fermerApercu()
     derniereFermeture = GetGameTimer()
     SetNuiFocus(false, false)
@@ -327,23 +331,35 @@ RegisterNUICallback('openAdmin', function(_, cb)
     repondre(cb, { ok = true })
 end)
 
--- Le Casier et le catalogue admin partagent le focus du menu Échap.
+-- L'identité du lot change à chaque ouverture et à chaque actualisation.
+-- Une fermeture ou un lot plus récent peut intervenir avant le fil ou pendant Get.
 local function transmettreArmes(kind, data)
-    if type(data) ~= 'table' then return end
+    -- Chaque réponse, y compris au hub ou à /armes, confirme un accès serveur.
+    prochaineDemande = GetGameTimer() + PAUSE_CASIER_MS
+    if not catalogueArmes or catalogueArmes.kind ~= kind or type(data) ~= 'table' then return end
+    local lot = { kind = kind }
+    catalogueArmes = lot
+    local weapons = kind == 'locker' and data.weapons or data
+    if not weapons[1] or GetResourceState('gf_thumbs') ~= 'started' then
+        SendNUIMessage({ type = kind, data = data, photos = {} })
+        return
+    end
+    lot.chargement = true
     CreateThread(function()
-        local weapons = kind == 'locker' and data.weapons or data
+        if catalogueArmes ~= lot then return end
         local ids = {}
-        for _, weapon in ipairs(weapons or {}) do ids[#ids + 1] = weapon.name end
-        local photos = {}
-        if GetResourceState('gf_thumbs') == 'started' then
-            local ok, result = pcall(function() return exports.gf_thumbs:Get('weapons', ids) end)
-            if ok and type(result) == 'table' then photos = result end
+        for _, weapon in ipairs(weapons) do ids[#ids + 1] = weapon.name end
+        local ok, result = pcall(function() return exports.gf_thumbs:Get('weapons', ids) end)
+        if catalogueArmes == lot then
+            lot.chargement = false
+            local photos = ok and type(result) == 'table' and result or {}
+            SendNUIMessage({ type = kind, data = data, photos = photos })
         end
-        if menuOuvert then SendNUIMessage({ type = kind, data = data, photos = photos }) end
     end)
 end
 
 RegisterNetEvent('gf_inventory:locker', function(data)
+    -- Le hub du lobby ouvre les accessoires par ID même lorsque ce menu est fermé.
     armesCasier = {}
     for _, weapon in ipairs(type(data) == 'table' and data.weapons or {}) do
         if weapon.id then armesCasier[weapon.id] = weapon end
@@ -359,6 +375,7 @@ RegisterNetEvent('gf_inventory:adminData', function(data) transmettreArmes('armo
 RegisterNetEvent('gf_inventory:openAdmin', function(data)
     exports.gf_ui:PushLayer(GetCurrentResourceName())
     ouvrirMenu()
+    catalogueArmes = { kind = 'armory' }
     transmettreArmes('armory', data)
 end)
 
@@ -379,9 +396,32 @@ AddEventHandler('gf_menu:openCrosshair', function()
     ouvrirMenu('crosshair')
 end)
 
+-- Regrouper les clics à chaud sur le premier créneau disponible. Une fermeture
+-- ou une réponse entre-temps rend le rappel caduc grâce à l'identité du lot.
+local function demanderCasier()
+    local lot = { kind = 'locker' }
+    catalogueArmes = lot
+    local maintenant = GetGameTimer()
+    local delai = prochaineDemande - maintenant
+    if delai > 0 and delai <= PAUSE_CASIER_MS then
+        lot.chargement = true
+        SetTimeout(delai, function()
+            if catalogueArmes ~= lot then return end
+            lot.chargement = false
+            if casierAutorise() then demanderCasier() end
+        end)
+    else
+        prochaineDemande = maintenant + PAUSE_CASIER_MS
+        TriggerServerEvent('gf_inventory:requestLocker')
+    end
+end
+
 RegisterNUICallback('locker', function(_, cb)
     if not casierAutorise() then return repondre(cb, { ok = false, error = 'in_match' }) end
-    TriggerServerEvent('gf_inventory:requestLocker')
+    -- Garder la réponse déjà reçue tant que ses photos sont en route.
+    if menuOuvert and not (catalogueArmes and catalogueArmes.kind == 'locker' and catalogueArmes.chargement) then
+        demanderCasier()
+    end
     repondre(cb, { ok = true })
 end)
 

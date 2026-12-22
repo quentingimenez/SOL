@@ -139,11 +139,27 @@ function GFEconomie.contenuVehicules(vehicules)
     return ponderer(contenu)
 end
 
+local function poidsTotal(contenu)
+    local total = 0
+    for _, arme in ipairs(contenu) do total = total + arme.poids end
+    return total
+end
+
+local function tirer(contenu, total, alea)
+    local seuil = math.min(math.max(tonumber(alea) or 0, 0), 0.999999) * total
+    for _, arme in ipairs(contenu) do
+        seuil = seuil - arme.poids
+        if seuil < 0 then return arme end
+    end
+    return contenu[#contenu]
+end
+
 --- `n` tirages dans `contenu` ; alea() rend un nombre dans [0, 1[.
 function GFEconomie.tirages(contenu, n, alea)
     local resultats = {}
     if type(contenu) ~= 'table' or #contenu == 0 then return resultats end
-    for i = 1, n do resultats[i] = GFEconomie.tirer({ armes = contenu }, alea()) end
+    local total = poidsTotal(contenu)
+    for i = 1, n do resultats[i] = tirer(contenu, total, alea()) end
     return resultats
 end
 
@@ -228,14 +244,7 @@ end
 
 --- Arme tirée dans la caisse ; alea dans [0, 1[.
 function GFEconomie.tirer(caisse, alea)
-    local total = 0
-    for _, arme in ipairs(caisse.armes) do total = total + arme.poids end
-    local seuil = math.min(math.max(tonumber(alea) or 0, 0), 0.999999) * total
-    for _, arme in ipairs(caisse.armes) do
-        seuil = seuil - arme.poids
-        if seuil < 0 then return arme end
-    end
-    return caisse.armes[#caisse.armes]
+    return tirer(caisse.armes, poidsTotal(caisse.armes), alea)
 end
 
 --- Trèfles rendus pour une arme déjà possédée.
@@ -245,8 +254,7 @@ end
 
 --- Chances d'une caisse en pourcentage, pour l'affichage.
 function GFEconomie.chances(caisse)
-    local total = 0
-    for _, arme in ipairs(caisse.armes) do total = total + arme.poids end
+    local total = poidsTotal(caisse.armes)
     local resultat = {}
     for i, arme in ipairs(caisse.armes) do
         resultat[i] = math.floor(arme.poids * 1000 / total + 0.5) / 10

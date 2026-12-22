@@ -8,10 +8,15 @@ local clientEvents = {}  -- { { nom, cible, data } } hors casier
 local buckets = { [1] = 1007 }
 local customsEnregistrees = {}
 local mode, outside, tick = 'redzone', false, 0
+local lecturesPossession = 0
+local tris = 0
 local core = {
-    OwnsWeapon = function(_, _, id) return id == 'special' end,
+    OwnsWeapon = function(_, _, id) lecturesPossession = lecturesPossession + 1 return id == 'special' end,
     GetWeaponCatalog = function() return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } } end,
-    GetOwnedWeapons = function() return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } } end,
+    GetOwnedWeapons = function()
+        lecturesPossession = lecturesPossession + 1
+        return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } }
+    end,
     GetMode = function() return mode end,
     Notify = function() end,
 }
@@ -22,6 +27,7 @@ local ex = { gf_core = core, gf_db = { Pret = function() return true end },
 setmetatable(ex, { __call = function(_, name, fn) exported[name] = fn end })
 local env = setmetatable({
     exports = ex, source = 1,
+    table = setmetatable({ sort = function(...) tris = tris + 1 return table.sort(...) end }, { __index = table }),
     json = { encode = function(value) stored = value return 'stored' end, decode = function() return stored end },
     MySQL = { query = { await = function(query)
         if query:find('gf_weapon_accessories', 1, true) and stored then
@@ -72,13 +78,25 @@ local _, anciennes = exported.GetWeaponAccessories(1,'special','WEAPON_SPECIALCA
 assert(#anciennes==0,'ancien réglage ignoré')
 set('other', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })
 assert(saves == 0, 'arme non possédée refusée')
+lecturesPossession = 0
 set('special', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })
 assert(saves == 1 and changes == 1, 'choix valide enregistré')
+assert(lecturesPossession == 2, 'une lecture avant écriture et une pour le casier actualisé, obtenu ' .. lecturesPossession)
 local remove, add = exported.GetWeaponAccessories(1, 'special', 'WEAPON_SPECIALCARBINE')
 assert(#remove == 1 and remove[1] == 'COMPONENT_AT_SCOPE_MEDIUM' and add[1] == remove[1], 'composant transmis')
 mode = 'attack'
 set('special', { sight = '' })
 assert(saves == 2, 'choix enregistrable en attaque')
+local _, clipsAvant = exported.GetObtained(1)
+assert(clipsAvant.special == nil, 'aucun chargeur initial')
+tris = 0
+set('special', { clip = 'GF_SPECIALCARBINE_CLIP_60' })
+local _, clipsApres = exported.GetObtained(1)
+assert(clipsApres.special == 'GF_SPECIALCARBINE_CLIP_60', 'nouveau chargeur visible sans nouvelle remise')
+set('special', { sight = '' })
+local _, clipsRetires = exported.GetObtained(1)
+assert(clipsRetires.special == nil, 'chargeur retiré sans nouvelle remise')
+assert(tris == 0, 'aucun tri pour un changement de chargeur')
 localEvents.playerDropped()
 casierEnvoye = nil
 handlers['gf_inventory:requestLocker']()

@@ -59,14 +59,17 @@ function GFRedzoneRegles.victimeTouchable(distVictime, vitesseRadiale)
     return d <= GFRedzoneRegles.franchissement(vitesseRadiale)
 end
 
+--- Vérifier le tireur avant de lire la position ou la vitesse d'une cible.
+function GFRedzoneRegles.tireurDansZone(distTireur, margeTireur)
+    local d = tonumber(distTireur)
+    return d ~= nil and d <= (tonumber(margeTireur) or GFRedzoneRegles.MARGE_TIREUR_SERVEUR)
+end
+
 --- Dégâts autorisés entre deux joueurs. distTireur / distVictime : distance
 --- au bord de la zone (négative dedans). tireurEnVehicule : tir depuis un
 --- véhicule interdit. margeTireur : MARGE_TIREUR_SERVEUR ou
 --- MARGE_TIREUR_CLIENT. vitesseRadiale : vitesse de la victime (franchissement).
 function GFRedzoneRegles.degatsAutorises(distTireur, distVictime, tireurEnVehicule, margeTireur, vitesseRadiale)
-    if tireurEnVehicule then return false end
-    margeTireur = tonumber(margeTireur) or GFRedzoneRegles.MARGE_TIREUR_SERVEUR
-    distTireur = tonumber(distTireur)
-    if not distTireur or distTireur > margeTireur then return false end
-    return GFRedzoneRegles.victimeTouchable(distVictime, vitesseRadiale)
+    return not tireurEnVehicule and GFRedzoneRegles.tireurDansZone(distTireur, margeTireur)
+        and GFRedzoneRegles.victimeTouchable(distVictime, vitesseRadiale)
 end

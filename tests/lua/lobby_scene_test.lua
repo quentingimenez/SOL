@@ -126,6 +126,7 @@ vmt.__add = function(a, b) return vector3(a.x + b.x, a.y + b.y, a.z + b.z) end
 vmt.__sub = function(a, b) return vector3(a.x - b.x, a.y - b.y, a.z - b.z) end
 vmt.__mul = function(a, s) return vector3(a.x * s, a.y * s, a.z * s) end
 vmt.__len = function(a) return math.sqrt(a.x ^ 2 + a.y ^ 2 + a.z ^ 2) end
+vmt.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end
 
 -- What redoing the local scene does to a ped.
 local SCENE_NATIVES = {
@@ -181,7 +182,10 @@ local function newGame(initial)
         vector3 = vector3,
         joaat = function(name) return name == 'mp_f_freemode_01' and FEMALE or MALE end,
         print = function(text) world.printed[#world.printed + 1] = tostring(text) end,
-        Wait = function(ms) if world.waits then world.waits(ms) end end,
+        Wait = function(ms)
+            if world.waits then return world.waits(ms) end
+            world.sb.now = world.sb.now + (ms == 0 and 16 or ms)
+        end,
         RegisterCommand = function(name, fn) world.commands[name] = fn end,
         LocalPlayer = { state = setmetatable({}, { __index = function(_, key)
             return key == 'gf_mode' and world.mode or nil
@@ -251,8 +255,8 @@ local function newGame(initial)
         DoesCamExist = function(cam) return bool(world.cams[assert(cam, 'no camera')]) end,
         DestroyCam = function(cam) world.cams[cam] = nil end,
         SetCamCoord = calls('SetCamCoord', function(_, x, y, z) world.camPos = { x = x, y = y, z = z } end),
-        PointCamAtCoord = calls('PointCamAtCoord'),
-        SetCamFov = calls('SetCamFov'),
+        PointCamAtCoord = calls('PointCamAtCoord', function(_, x) world.camLookX = x end),
+        SetCamFov = calls('SetCamFov', function(_, fov) world.fov = fov end),
         SetRainLevel = function(level) world.rainOverride = level end,
         SetOverrideWeather = function(name) world.weatherOverride = name end,
         ClearOverrideWeather = function() world.weatherOverride = nil end,
@@ -262,7 +266,7 @@ local function newGame(initial)
         NetworkIsClockTimeOverridden = function() return bool(world.hourOverride) end,
         CreateRuntimeTxd = function() return 1 end,
         CreateRuntimeTextureFromImage = function() return 1 end,
-        GetFrameTime = function() return 10.0 end, -- long enough for the camera to arrive
+        GetFrameTime = calls('GetFrameTime', function() return 10.0 end), -- enough for the camera to arrive
         DoScreenFadeIn = calls('DoScreenFadeIn'),
         GetNumHeadOverlayValues = function() return 0 end,
         GetNumberOfPedDrawableVariations = function() return 0 end,
@@ -625,6 +629,329 @@ end
 
 -- Character editor and creator.
 do
+    local world = inLobby()
+    local sb = world.sb
+    sb:nuiCall('editCharacter', {})
+    sb:nuiCall('cancelEdit', {})
+    local ped = world.me
+    world:take()
+    local reponse = sb:nuiCall('previewCharacter', { gender = 'female', seed = 59, skin = 1 })
+    local bilan = world:take()
+    T.check(reponse and reponse.ok, 'le callback tardif répond à la page')
+    T.equal(world.me, ped, 'aucun changement de modèle après annulation')
+    T.equal(#bilan.applied, 0, 'aucune tenue appliquée après annulation')
+    T.equal(bilan.scene, 0, 'aucune modification de scène après annulation')
+    T.equal(world:receive(newState()).scene, 0, 'le dernier état du lobby reste valable')
+    sb:emit('gf_lobby:close', {})
+    sb:nuiCall('previewCharacter', { gender = 'female', seed = 60, skin = 1 })
+    world:receive(newState({ creator = true }))
+    T.equal(world.peds[world.me].model, MALE, 'un aperçu hors lobby ne contamine pas une prochaine création')
+end
+
+for _, creation in ipairs({ true, false }) do
+    local world = newGame({ model = 7 })
+    local erreurs = 0
+    world.sb.env.AddEventHandler('gf_ui:notify', function(data)
+        if data.text == 'Modèle de personnage indisponible.' then erreurs = erreurs + 1 end
+    end)
+    world.loaded[MALE] = nil
+    local debut = world.sb.now
+    world:receive(newState({ creator = creation }))
+    T.equal(erreurs, 1, 'modèle absent signalé une fois')
+    T.check(world.sb.now - debut >= 5000 and world.sb.now - debut < 5016, 'délai de chargement inchangé')
+    world.loaded[MALE] = true
+    world:receive(newState({ creator = creation }))
+    T.equal(erreurs, 1, 'aucune alerte quand le modèle est revenu')
+    T.equal(world.peds[world.me].model, MALE, 'modèle rétabli à l’état suivant')
+end
+
+do
+    local world = inLobby()
+    local sb = world.sb
+    sb:nuiCall('editCharacter', {})
+    local message = sb.nuiMessages[#sb.nuiMessages]
+    T.equal(message.type, 'creator', 'formulaire ouvert en édition')
+    T.equal(message.data.mode, 'edit', 'mode de l’éditeur')
+    T.equal(message.data.character.name, '', 'nom de repli')
+    T.check(type(message.data.character.appearance) == 'table', 'aperçu normalisé à l’ouverture')
+end
+
+do
+    local world = newGame({ model = 7 })
+    local demandes = 0
+    world.loaded[MALE] = nil
+    world.sb.env.RequestModel = function() demandes = demandes + 1 end
+    world.waits = function()
+        world.waits = nil
+        world.loaded[MALE] = true
+        world.sb:emit('gf_lobby:state', newState({ creator = true, online = 8 }))
+    end
+    world:receive(newState({ creator = true }))
+    T.equal(demandes, 1, 'un seul chargement malgré un état pendant le téléchargement')
+end
+
+for _, creation in ipairs({ true, false }) do
+    local world = inLobby({ creator = creation })
+    local sb = world.sb
+    if not creation then sb:nuiCall('editCharacter', {}) end
+    sb.nuiMessages = {}
+    world.loaded[FEMALE] = nil
+    world.waits = function()
+        world.waits = nil
+        world.loaded[FEMALE] = true
+        sb:nuiCall('ready', {})
+        sb:advance(250)
+    end
+    sb:nuiCall('previewCharacter', { gender = 'female', seed = 49, skin = 1 })
+    local nombre, dernier = 0, {}
+    for _, m in ipairs(sb.nuiMessages) do
+        if m.type == 'creator' then nombre, dernier = nombre + 1, m.data.character end
+    end
+    T.equal(nombre, 1, 'formulaire restauré malgré un aperçu en vol au rechargement')
+    T.equal(dernier.seed, 49, 'dernière tenue encore présente au rechargement')
+    T.equal(dernier.gender, 'female', 'dernier modèle conservé au rechargement')
+end
+
+-- Rechargement de la page : le modèle peut rendre la main avant ou après
+-- SetPlayerModel. Un autre événement peut alors avoir remplacé toute la scène.
+local function reloadCreator(beforeChange, during)
+    local world = inLobby({ creator = true })
+    local sb = world.sb
+    sb.nuiMessages = {}
+    sb:nuiCall('ready', {})
+    world:take()
+    world.peds[world.me].model = FEMALE
+    if beforeChange then world.loaded[MALE] = nil end
+    local attente = false
+    world.waits = function()
+        world.waits = nil
+        attente = true
+        world.loaded[MALE] = true
+        during(world, sb)
+    end
+    sb:advance(250)
+    T.check(attente, 'le modèle est bien en chargement')
+    local messages = { creator = 0, state = 0 }
+    for _, m in ipairs(sb.nuiMessages) do
+        if messages[m.type] then messages[m.type] = messages[m.type] + 1 end
+        if m.type == 'state' then messages.online = m.data.online end
+    end
+    return world, messages
+end
+
+for _, avant in ipairs({ true, false }) do
+    for _, creation in ipairs({ true, false }) do
+        local ecran = inLobby({ creator = creation })
+        local sb = ecran.sb
+        if not creation then sb:nuiCall('editCharacter', {}) end
+        ecran:take()
+        if avant then ecran.loaded[FEMALE] = nil end
+        ecran.waits = function()
+            ecran.waits = nil
+            ecran.loaded[FEMALE] = true
+            sb:nuiCall('previewCharacter', { gender = 'male', seed = 67, skin = 1 })
+        end
+        sb:nuiCall('previewCharacter', { gender = 'female', seed = 66, skin = 2 })
+        local apercu = ecran:take()
+        T.equal(#apercu.applied, 1, 'seul le dernier aperçu est appliqué')
+        T.equal(apercu.applied[1].seed, 67, 'tenue du dernier clic')
+        T.equal(ecran.peds[ecran.me].model, MALE, 'modèle du dernier clic')
+        T.equal(#ecran:receive(newState({ creator = creation })).applied, 0, 'le cache reflète le dernier clic')
+    end
+    local world, messages = reloadCreator(avant, function(_, sb) sb:emit('gf_lobby:close', {}) end)
+    T.equal(next(world.cams), nil, 'aucune caméra réactivée après fermeture')
+    T.equal(world:rain(), 0.7, 'météo rendue après fermeture')
+    T.equal(messages.creator, 0, 'aucun formulaire après fermeture')
+    T.equal(messages.state, 0, 'aucun état envoyé après fermeture')
+    local compte = world:take().count
+    T.equal(compte.SetPlayerModel or 0, avant and 0 or 1, 'ne pas changer le modèle après fermeture')
+    T.equal(compte.SetEntityCoordsNoOffset or 0, 0, 'aucune remise en place après fermeture')
+
+    world, messages = reloadCreator(avant, function(_, sb)
+        sb:emit('gf_lobby:state', newState({ creator = true, online = 17 }))
+    end)
+    T.equal(messages.creator, 1, 'un seul formulaire malgré un nouvel état pendant ready')
+    T.equal(messages.online, 17, 'dernier état transmis')
+    T.equal(#world.applied, 1, 'un seul aperçu malgré un nouvel état pendant ready')
+
+    world, messages = reloadCreator(avant, function(_, sb)
+        sb:emit('gf_lobby:state', newState({ gender = 'female', online = 18 }))
+    end)
+    T.equal(messages.creator, 0, 'la validation du personnage annule l’ancien chargement')
+    T.equal(messages.online, 18, 'état du personnage validé')
+    T.equal(world.peds[world.me].model, FEMALE, 'modèle du personnage validé')
+    T.equal(cameraDistance(world), 4.4, 'caméra du lobby après validation')
+
+    world, messages = reloadCreator(avant, function(_, sb)
+        sb:emit('gf_core:modeChanged', 'redzone')
+        sb:emit('gf_core:modeChanged', 'lobby')
+        sb:emit('gf_lobby:state', newState({ creator = true, online = 19 }))
+    end)
+    T.equal(messages.creator, 1, 'le retour rapide réouvre une seule fois le créateur')
+    T.equal(messages.online, 19, 'seul le nouvel état reste affiché')
+    T.equal(#world.applied, 1, 'le retour annule le placement précédent')
+    T.equal(cameraDistance(world), 4.2, 'nouvelle caméra active au retour')
+end
+
+do
+    local world = newGame()
+    local env = world.sb.env
+    local apparence = env.GFLobbyAppearance
+    T.equal(apparence.key(nil), 'none', 'absence de personnage')
+    local character = { gender = 'male', seed = 12, skin = 1 }
+    T.check(type(apparence.preview(character).appearance) == 'table', 'normalisation du premier aperçu')
+    T.equal(apparence.preview(character).name, '', 'nom de repli lors de la première création')
+    character.name = 'Nom'
+    T.equal(apparence.preview(character).name, 'Nom', 'nom conservé en édition')
+    local cle = apparence.key(character)
+    character.appearance = { tattoos = { { collection = 'a', overlay = 'b' } } }
+    T.check(cle ~= apparence.key(character), 'le cache distingue les tatouages')
+    env.GFLobbyAppearanceSchema.key = nil
+    T.equal(apparence.key(character), 'male:12:1', 'apparence simple sans module de signature')
+    env.GFLobbyAppearanceSchema.normalize = nil
+    T.equal(apparence.preview(character).appearance, character.appearance, 'aperçu sans module de normalisation')
+    local ped = world.me
+    local existe = env.DoesEntityExist
+    env.DoesEntityExist = function(id)
+        assert(id and id ~= 0, 'éviter une requête pour un ped absent')
+        return existe(id)
+    end
+    world.me = nil
+    T.equal(apparence.catalog('male'), nil, 'ped inconnu')
+    world.me = 0
+    T.equal(apparence.catalog('male'), nil, 'aucun catalogue pour un ped absent')
+    world.me = 9999
+    T.equal(apparence.catalog('male'), nil, 'aucun catalogue pour un ped inconnu')
+    world.me = ped
+    local appels = 0
+    env.GetNumberOfPedDrawableVariations = function(_, id)
+        appels = appels + 1
+        if id == 3 then return 2 end
+    end
+    env.GetNumberOfPedTextureVariations = function(_, _, i) if i == 0 then return 4 end end
+    env.GetNumberOfPedPropDrawableVariations = function(_, id) if id == 1 then return 2 end end
+    env.GetNumberOfPedPropTextureVariations = function(_, _, i) if i == 1 then return 7 end end
+    env.GetNumHeadOverlayValues = function(i) if i == 5 then return 9 end end
+    local catalogue = apparence.catalog('male')
+    T.equal(catalogue.components['3'].count, 2, 'vêtements du modèle')
+    T.equal(catalogue.components['3'].textures[1], 4, 'textures du vêtement')
+    T.equal(catalogue.components['3'].textures[2], 0, 'texture absente')
+    T.equal(catalogue.props['1'].count, 2, 'accessoires du modèle')
+    T.equal(catalogue.props['1'].textures[1], 0, 'texture d’accessoire absente')
+    T.equal(catalogue.props['1'].textures[2], 7, 'textures de l’accessoire')
+    T.equal(catalogue.overlays['5'], 9, 'détails du modèle')
+    T.equal(apparence.catalog('male'), catalogue, 'catalogue réutilisé')
+    T.equal(appels, 11, 'une seule lecture des onze composants')
+    T.check(apparence.catalog('female') ~= catalogue, 'catalogue spécifique au modèle')
+    T.equal(appels, 22, 'lecture pour le second modèle')
+end
+
+do
+    local world = newGame({ model = 7 })
+    world.waits = function()
+        world.waits = nil
+        world.sb:emit('gf_lobby:state', newState({ creator = true, online = 8 }))
+    end
+    local result = world:receive(newState({ creator = true }))
+    T.equal(#result.applied, 1, 'un état pendant le changement de modèle ne double pas la création')
+    local messages = 0
+    for _, m in ipairs(world.sb.nuiMessages) do
+        if m.type == 'creator' then messages = messages + 1 end
+    end
+    T.equal(messages, 1, 'une seule initialisation du formulaire pendant un chargement')
+end
+
+do
+    local world = inLobby({ creator = true })
+    local sb = world.sb
+    local function messages(kind)
+        local n, last = 0
+        for _, m in ipairs(sb.nuiMessages) do
+            if m.type == kind then n, last = n + 1, m.data end
+        end
+        return n, last
+    end
+    T.equal(messages('creator'), 1, 'créateur ouvert à la première connexion')
+    T.equal(messages('creatorCatalog'), 1, 'catalogue envoyé une fois')
+    sb:nuiCall('previewCharacter', { gender = 'female', seed = 49, skin = 1 })
+    sb:nuiCall('previewAngle', { angle = -35 })
+    local applications, placements = 0, 0
+    for i = 1, 30 do
+        local result = world:receive(newState({ creator = true, online = i }))
+        applications = applications + #result.applied
+        placements = placements + (result.count.ClearPedTasksImmediately or 0)
+    end
+    T.equal(applications, 0, '30 états sans réappliquer la tenue du créateur')
+    T.equal(placements, 0, '30 états sans replacer le personnage')
+    T.equal(messages('state'), 31, 'les états continuent à être transmis')
+    T.equal(messages('creator'), 1, 'ne pas écraser le formulaire en cours')
+    T.equal(messages('creatorCatalog'), 2, 'seul le changement de modèle redonne le catalogue')
+    T.equal(world.peds[world.me].heading, 325, 'rotation préservée')
+
+    -- Un autre script déplace le ped. Réparer la scène sans réinitialiser la saisie.
+    world.peds[world.me].x = 5.0
+    world:receive(newState({ creator = true }))
+    T.equal(world.peds[world.me].x, 0.0, 'position restaurée')
+    T.equal(world.peds[world.me].heading, 325, 'rotation restaurée')
+    T.equal(messages('creator'), 1, 'formulaire intact après réparation')
+    world.cams = {}
+    world.commands.lobbyui()
+    T.check(next(world.cams), 'caméra du créateur restaurée')
+    T.equal(messages('creator'), 1, 'lobbyui ne remplace pas le formulaire')
+    sb:emit('gf_core:spawned', {})
+    sb:advance(200)
+    T.equal(world.peds[world.me].heading, 325, 'rotation après apparition')
+    T.equal(messages('creator'), 1, 'apparition sans nouvelle saisie')
+
+    -- La page a été rechargée. Le dernier aperçu doit arriver sur cette nouvelle page.
+    sb:nuiCall('ready', {})
+    sb:advance(250)
+    local count, data = messages('creator')
+    T.equal(count, 2, 'nouvelle page initialisée')
+    T.equal(data.character.seed, 49, 'aperçu conservé après rechargement')
+    T.equal(data.character.gender, 'female', 'genre conservé après rechargement')
+    T.equal(messages('creatorCatalog'), 3, 'catalogue réenvoyé à la nouvelle page')
+    world:receive(newState())
+    T.equal(cameraDistance(world), 4.4, 'caméra du lobby restaurée')
+    world:receive(newState({ creator = true }))
+    T.equal(messages('creator'), 3, 'créateur réinitialisé après suppression du personnage')
+end
+
+do
+    local world = newGame()
+    world.sb:nuiCall('ready', {})
+    world:receive(newState({ creator = true }))
+    world.sb:advance(250)
+    local ouvertures = 0
+    for _, m in ipairs(world.sb.nuiMessages) do
+        if m.type == 'creator' then ouvertures = ouvertures + 1 end
+    end
+    T.equal(ouvertures, 1, 'état reçu pendant le démarrage de la page, une seule ouverture')
+    world.sb:emit('gf_lobby:close', {})
+    local result = world:receive(newState({ creator = true }))
+    T.equal(result.count.ClearPedTasksImmediately, 1, 'le créateur revient après fermeture')
+    T.equal(#result.printed, 0, 'réouverture sans erreur')
+    local affichages = 0
+    for _, m in ipairs(world.sb.nuiMessages) do
+        if m.type == 'creator' then affichages = affichages + 1 end
+    end
+    T.equal(affichages, 2, 'nouvel affichage du formulaire après fermeture')
+    world.sb:nuiCall('ready', {})
+    world:take()
+    world.sb:advance(250)
+    T.equal(#world:take().printed, 0, 'réinitialisation sans erreur')
+end
+
+do
+    local world = newGame()
+    world.applyOk = false
+    world:receive(newState({ creator = true }))
+    world.applyOk = true
+    T.equal(#world:receive(newState({ creator = true })).applied, 1, 'nouvel essai de tenue du créateur')
+    T.equal(#world:receive(newState({ creator = true })).applied, 0, 'plus de tentative après réussite')
+end
+
+do
     local message = 'editor cancelled after a rotation'
     local world = inLobby()
     world.sb:nuiCall('editCharacter', {})
@@ -766,6 +1093,55 @@ do
 end
 
 -- The guard looks at the ped on every frame in the lobby, and idles outside.
+do
+    local world = newGame()
+    local sb = world.sb
+    for id = 21, 29 do world.players[id] = world.ped(200 + id) end
+    local reads, hidden, collisions
+    local calculations, visible = 0, sb.env.GFLobbyScene.visible
+    sb.env.GFLobbyScene.visible = function(...)
+        calculations = calculations + 1
+        return visible(...)
+    end
+    sb.env.PlayerPedId = function() reads = reads + 1 return world.me end
+    sb.env.SetEntityLocallyInvisible = function(ped) hidden[ped] = true end
+    sb.env.SetEntityNoCollisionEntity = function(me, ped, frame)
+        T.equal(me, world.me, 'collision du ped courant')
+        T.check(frame and hidden[ped], 'collision limitée à cette image et ce joueur')
+        collisions = collisions + 1
+    end
+    local function frame()
+        reads, hidden, collisions = 0, {}, 0
+        world.waits = function() error(F.STOP, 0) end
+        sb:runThread(world.guard)
+        world.waits = nil
+        T.equal(reads, 1, 'une lecture du ped local par image')
+    end
+    reads = 0
+    world:receive(newState({ slot = 9, count = 10 }))
+    frame()
+    T.equal(collisions, 6, 'six hors cadre')
+    T.check(hidden[224] and hidden[229] and not hidden[223], 'place neuf et les trois premiers visibles')
+    calculations = 0
+    world.players[24], world.players[29] = world.ped(800), nil
+    frame()
+    T.equal(calculations, 0, 'aucune place à recalculer pour le même groupe')
+    T.equal(collisions, 5, 'joueur absent du réseau ignoré')
+    T.check(hidden[800] and not hidden[224], 'changement de ped pris en compte à la prochaine image')
+    world.players[24], world.players[29] = world.me, 0
+    frame()
+    T.equal(collisions, 4, 'ne masquer ni soi-même ni un ped absent')
+    world.players[24] = 800
+    world:receive(newState({ slot = 1, count = 10 }))
+    frame()
+    T.check(not hidden[223] and hidden[800], 'changement de place')
+    world:receive(newState({ count = 3 }))
+    calculations = 0
+    frame()
+    T.equal(collisions, 0, 'aucun masquage après réduction du groupe')
+    T.equal(calculations, 0, 'aucun filtrage avant la cinquième place')
+end
+
 do
     local message = 'guard pace'
     local world = inLobby()
@@ -994,6 +1370,91 @@ do
 end
 
 -- ------------------------------------------------------------------ Light
+do
+    local world = inLobby()
+    local sb = world.sb
+    local ratio, draws, calculations, vectors, corner = 16/9, 0, 0, 0
+    sb.env.vector3 = function(...)
+        vectors = vectors + 1
+        return vector3(...)
+    end
+    sb.env.GetAspectRatio = function(physical)
+        assert(physical == false, 'format du jeu')
+        return ratio
+    end
+    sb.env.Citizen.InvokeNative = function(_, x)
+        corner, draws = x, draws + 1
+    end
+    local quad = sb.env.GFLobbyBackdrop.quad
+    sb.env.GFLobbyBackdrop.quad = function(...)
+        calculations = calculations + 1
+        return quad(...)
+    end
+    local backdrop = #sb.threads
+    local function frame()
+        cameraDistance(world)
+        world.waits = function() error(F.STOP, 0) end
+        sb:runThread(backdrop)
+        world.waits = nil
+    end
+    world:take()
+    for _ = 1, 60 do frame() end
+    local calls = world:take().count
+    T.equal(draws, 120, 'deux triangles visibles sur chacune des 60 images')
+    T.equal(calls.DrawLightWithRange, 120, 'éclairage maintenu sur les 60 images')
+    T.equal(calculations, 1, 'une géométrie pour 60 images fixes')
+    T.check(vectors <= 4, 'pas de reconstruction du repère de la scène à chaque image, vecteurs ' .. vectors)
+    T.equal(calls.SetCamCoord or 0, 0, 'aucune réécriture de la caméra immobile')
+    T.equal(calls.GetFrameTime or 0, 0, 'aucun calcul de déplacement à l’arrêt')
+    local previous = corner
+    ratio = 4/3
+    frame()
+    T.check(corner ~= previous, 'recalcul immédiat du fond quand le format change')
+    previous = corner
+    world:receive(newState({ count = 2 }))
+    frame()
+    T.check(corner ~= previous, 'le fond accompagne le déplacement de la caméra')
+    T.equal(calculations, 3, 'une géométrie par changement de format ou de caméra')
+    for _ = 1, 10 do frame() end
+    T.equal(calculations, 3, 'le cache reprend une fois la caméra arrivée')
+    T.equal(world:take().count.GetFrameTime, 2, 'fin des calculs à la première image sans mouvement')
+end
+
+-- Le créateur peut conserver le cadre du groupe et ne décaler qu'un seul axe.
+for _, axe in ipairs({ 'creatorOffset', 'creatorLookOffset' }) do
+    local world = inLobby()
+    local config = world.sb.env.Config.Stage.camera
+    config.creatorFov, config.creatorDistance, config.creatorHeight = config.fov, config.baseDistance, config.height
+    config[axe] = 0.3
+    world:receive(newState({ creator = true }))
+    cameraDistance(world)
+    local valeur = axe == 'creatorOffset' and world.camPos.x or world.camLookX
+    T.check(math.abs(math.abs(valeur) - 0.3) < 1e-8, 'déplacement isolé de ' .. axe)
+end
+
+do
+    local world = inLobby({ creator = true })
+    cameraDistance(world)
+    T.equal(world.fov, 40, 'champ de vision du créateur à la première ouverture')
+end
+
+do
+    local world = inLobby()
+    world.sb.env.GetFrameTime = function() return 1/60 end
+    world:receive(newState({ count = 2 }))
+    T.check(math.abs(cameraDistance(world) - (4.4 + 0.95 * 0.12)) < 1e-8, 'interpolation du cadrage')
+    world:receive(newState({ creator = true }))
+    cameraDistance(world)
+    T.check(math.abs(world.fov - (42 - 2 * 0.12)) < 1e-8, 'interpolation du champ de vision')
+    for _ = 1, 500 do cameraDistance(world) end
+    T.check(math.abs(world.camPos.y - 4.2) < 1e-8 and math.abs(world.fov - 40) < 1e-8, 'arrivée sur le créateur')
+    world:take()
+    for _ = 1, 60 do cameraDistance(world) end
+    local calls = world:take().count
+    T.equal(calls.SetCamFov or 0, 0, 'plus de calculs du champ de vision après le déplacement')
+    T.equal(calls.SetCamCoord or 0, 0, 'plus de déplacement après stabilisation')
+end
+
 -- gf_core owns the clock even while the lobby releases its weather.
 do
     local message = 'light in the lobby'

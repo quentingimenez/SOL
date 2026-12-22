@@ -51,16 +51,22 @@ local MODULE = scriptsServeur()
 -- options.config(Config) règle la configuration avant le chargement de server.lua.
 local function nouveau(options)
     options = options or {}
+    local controles = {}
     local sb = F.sandbox({
         exports = {
             jeu_test = {
-                AllowDamage = function(_, _, victime) return victime ~= HORS_ZONE end,
+                -- Le premier argument de l'export est son receveur Cfx.
+                AllowDamage = function(_, tireur, victime)
+                    controles[#controles + 1] = { tireur, victime }
+                    return victime ~= HORS_ZONE
+                end,
             },
         },
     })
     local env = sb.env
     env._G = env
     local h = { sb = sb, annulations = 0, touches = {}, morts = {}, journal = {} }
+    h.controles = controles
 
     env.print = function(texte) h.journal[#h.journal + 1] = tostring(texte) end
     env.CancelEvent = function() h.annulations = h.annulations + 1 end
@@ -369,6 +375,17 @@ local function tropFort() return { weaponDamage = 51 } end
 local function plafond(config)
     config.ShotValidation.damageCaps = { WEAPON_PISTOL = { body = 50, head = 50 } }
     config.ShotValidation.actions['degat-plafond'] = 'refuser'
+end
+
+-- Une règle par victime distincte, dans l'ordre des cibles, même lorsque
+-- l'événement répète un identifiant et que la cible du milieu est interdite.
+do
+    local h = nouveau()
+    h.tirer({ netId(ENNEMI2), netId(HORS_ZONE), netId(ENNEMI), netId(ENNEMI2) })
+    T.deepEqual(h.controles, {
+        { TIREUR, ENNEMI2 }, { TIREUR, HORS_ZONE }, { TIREUR, ENNEMI },
+    }, 'export de dégâts, tireur puis victime pour chaque cible distincte')
+    mixte(h, { ENNEMI2, ENNEMI }, { { victime = HORS_ZONE, raison = 'regle-mode' } }, 'règle par cible')
 end
 
 -- Interdits liés à la victime : l'ennemi seul serait permis.

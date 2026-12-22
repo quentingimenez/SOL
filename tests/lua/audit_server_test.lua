@@ -64,11 +64,17 @@ local function ouvrir(presents)
             GetPlayerName = function(src) return s.joueurs[src] and 'joueur' .. src or nil end,
             GetPlayerPed = compter('GetPlayerPed', function(src)
                 local j = s.joueurs[src]
+                if j and j.deconnecte then error('joueur déconnecté') end
                 return j and not j.sansPed and 1000 + src or 0
             end),
-            GetEntityHealth = compter('GetEntityHealth', function(ped) return joueurDuPed(ped).sante or 200 end),
+            GetEntityHealth = compter('GetEntityHealth', function(ped)
+                local j = joueurDuPed(ped)
+                if j.supprime then error('entité supprimée') end
+                return j.sante or 200
+            end),
             GetPedArmour = compter('GetPedArmour', function(ped) return joueurDuPed(ped).armure or 0 end),
             IsEntityDead = compter('IsEntityDead', function(ped)
+                if joueurDuPed(ped).sansNatifMort then error('natif indisponible') end
                 return (joueurDuPed(ped).sante or 200) <= 0
             end),
             GetEntityCoords = compter('GetEntityCoords', function(ped)
@@ -246,6 +252,20 @@ do
     s.joueurs[7].x = s.joueurs[7].x + 900
     T.equal(s.tic(2).deplacements(), 0, 'corps déplacé')
 
+    s = ouvrir().rejoindre(7).tic(3)
+    s.joueurs[7].sansNatifMort, s.joueurs[7].sante = true, 0
+    s.joueurs[7].x = s.joueurs[7].x + 900
+    T.equal(s.tic(2).deplacements(), 0, 'vie à zéro suffisante si IsEntityDead échoue')
+
+    s = ouvrir().rejoindre(7).tic(3)
+    s.joueurs[7].sansNatifMort, s.joueurs[7].supprime = true, true
+    s.joueurs[7].x = s.joueurs[7].x + 900
+    T.equal(s.tic().deplacements(), 0, 'état de mort illisible, aucun déplacement imputé au joueur')
+    s.joueurs[7].sansNatifMort, s.joueurs[7].sante = false, 0
+    s.appels = {}
+    T.equal(s.tic().deplacements(), 0, 'mort confirmée même si la lecture de vie lève une erreur')
+    T.equal(s.appels.GetEntityCoords, 1, 'position du corps prise en compte après confirmation')
+
     -- Véhicule : 100 m en une seconde, possible en voiture, pas à pied.
     s = ouvrir().rejoindre(7).tic(3)
     s.joueurs[7].vehicule = 55
@@ -354,6 +374,25 @@ end
 
 -- ------------------------------------------------------------------ Coût
 do
+    local s = ouvrir().rejoindre(1).rejoindre(2).rejoindre(3).rejoindre(4).tic(2)
+    s.joueurs[1].deconnecte = true
+    s.joueurs[2].supprime, s.joueurs[2].casse = true, true
+    s.joueurs[3].sansPed = true
+    s.joueurs[4].x = s.joueurs[4].x + 800
+    s.appels = {}
+    local ok = pcall(s.tic)
+    T.check(ok, 'déconnexion ou disparition du ped pendant la mesure : la boucle continue')
+    T.equal(s.appels.GetEntityHealth, 2, 'aucune lecture de vie sur un ped absent ou déconnecté')
+    T.equal(s.appels.IsEntityDead, 2, 'aucune validation de mort sur un ped absent ou déconnecté')
+    T.equal(s.appels.GetPedArmour, 1, 'seul le joueur encore lisible a une mesure complète')
+    T.equal(s.deplacements(), 1, 'les autres mesures restent actives')
+    s.quitter(1).quitter(2).quitter(3)
+    s.appels = {}
+    s.tic()
+    T.equal(s.appels.GetPlayerPed, 1, 'les joueurs déconnectés ne sont plus audités')
+end
+
+do
     local s = ouvrir()
     for src = 1, 300 do s.rejoindre(src, src % 2 == 0 and 'attack' or 'redzone') end
     s.appels, s.exports = {}, {}
@@ -362,7 +401,9 @@ do
     for _, n in pairs(s.appels) do natifs = natifs + n end
     T.deepEqual(s.exports, {}, '300 joueurs, 10 passes : aucun export')
     T.equal(s.appels.GetPlayers, nil, 'aucune liste de joueurs reconstruite')
-    T.check(natifs / 3000 <= 9, ('natifs par joueur et par seconde : %.1f'):format(natifs / 3000))
+    T.equal(s.appels.GetPlayerPed, 3000, 'un ped lu par joueur et par passe')
+    T.equal(s.appels.GetEntityHealth, 3000, 'une vie lue par joueur et par passe')
+    T.check(natifs / 3000 <= 7, ('natifs par joueur et par seconde : %.1f'):format(natifs / 3000))
     T.equal(s.deplacements(), 0, '300 joueurs immobiles : aucune anomalie')
     T.equal(#s.sb.threads, 1, 'une seule boucle')
     print(('  natifs par joueur et par seconde : %.1f'):format(natifs / 3000))
@@ -378,7 +419,7 @@ do
     s.tic(10)
     local pireCas = 0
     for _, n in pairs(s.appels) do pireCas = pireCas + n end
-    T.check(pireCas / 3000 <= 11, ('en véhicule : natifs par joueur et par seconde %.1f'):format(pireCas / 3000))
+    T.check(pireCas / 3000 <= 9, ('en véhicule : natifs par joueur et par seconde %.1f'):format(pireCas / 3000))
     T.equal(s.deplacements(), 0, '300 joueurs en véhicule immobiles : aucune anomalie')
     print(('  en véhicule, propriétaire distant : %.1f natifs par joueur et par seconde'):format(pireCas / 3000))
 

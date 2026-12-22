@@ -24,6 +24,12 @@
   `;
 
   let sheet, active;
+  let pending = false;
+  let duration;
+  function seconds(value) {
+    if (!duration) duration = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 3});
+    return duration.format(value) + ' s';
+  }
   function hide() {
     if (sheet) sheet.remove();
     sheet = active = null;
@@ -36,13 +42,22 @@
   function move(e) {
     if (!sheet) return;
     const x = e.clientX + 16;
-    sheet.style.left = Math.max(6, x + sheet.offsetWidth < innerWidth ? x : x - sheet.offsetWidth - 32) + 'px';
-    sheet.style.top = Math.max(6, Math.min(e.clientY + 12, innerHeight - sheet.offsetHeight - 8)) + 'px';
+    const width = sheet.offsetWidth, height = sheet.offsetHeight;
+    sheet.style.left = Math.max(6, x + width < innerWidth ? x : x - width - 32) + 'px';
+    sheet.style.top = Math.max(6, Math.min(e.clientY + 12, innerHeight - height - 8)) + 'px';
+  }
+  // Plusieurs cartes peuvent se succéder avant l'image suivante.
+  // Le contrôle déjà prévu s'applique à la dernière carte survolée.
+  function scheduleWatch() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(watch);
   }
   function watch() {
+    pending = false;
     if (!active) return;
     if (!active.isConnected || !active.matches(':hover') || !active.getClientRects().length) hide();
-    else requestAnimationFrame(watch);
+    else scheduleWatch();
   }
   window.SolCard = function (card, w, badge = true) {
     if (!w || w.kind === 'vehicule') return;
@@ -87,7 +102,6 @@
       row('Dégâts', p.pellets > 1 ? p.pellets + ' × ' + p.damage : p.damage);
       if (p.interval && p.shots > 1) row('Cadence', Math.round(60 / p.interval) + ' tirs/min');
       if (p.range) row('Portée maximale', p.range + ' m');
-      const seconds = value => value.toLocaleString('fr-FR', {maximumFractionDigits: 3}) + ' s';
       if (p.shots > 1 && p.interval && p.pellets === 1) {
         row('Temps pour éliminer :', seconds((p.shots - 1) * p.interval));
       }
@@ -106,7 +120,7 @@
         p.full ? 'Dégâts pleins jusqu’à ' + p.full + ' m. Plus de tirs nécessaires à distance.' : 'Estimation à courte distance.'));
       document.body.appendChild(sheet);
       move(e);
-      requestAnimationFrame(watch);
+      scheduleWatch();
     });
     card.addEventListener('mousemove', move);
     card.addEventListener('mouseleave', hide);

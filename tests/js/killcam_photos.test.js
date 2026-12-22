@@ -8,11 +8,12 @@ const path = require('node:path');
 const HTML = path.join(__dirname, '..', '..', 'server-data', 'resources', '[sol]', 'gf_killcam', 'html');
 const Photos = require(path.join(HTML, 'photos.js'));
 const Incrustation = require(path.join(HTML, 'incrustation.js'));
+const HudEtat = require(path.join(HTML, 'hud_etat.js'));
 const URL_A = 'https://cfx-nui-gf_thumbs/thumbs/weapons/A.png';
 const vider = () => new Promise(r => setImmediate(() => setImmediate(r)));
 
-function creer(options) {
-  const env = { demandes: [], fermees: [], changements: 0, erreurs: [] };
+function reseau() {
+  const env = { demandes: [], decodees: [], fermees: [], changements: 0, erreurs: [] };
   function verifier(objet) {
     if (objet !== undefined && objet !== globalThis) throw new TypeError('Illegal invocation');
   }
@@ -22,8 +23,14 @@ function creer(options) {
   };
   env.bitmap = function (blob) {
     verifier(this);
+    env.decodees.push(blob);
     return Promise.resolve({ width: 4, height: 2, blob, close() { env.fermees.push(blob); } });
   };
+  return env;
+}
+
+function creer(options) {
+  const env = reseau();
   env.photos = Photos.creer(Object.assign({ fetch: env.fetch, createImageBitmap: env.bitmap, onChange: () => { env.changements += 1; } }, options));
   return env;
 }
@@ -157,4 +164,149 @@ test('photos absentes ou en erreur : l image est quand meme composee', () => {
   casse.inc.composer(casse.c, 0, 0, 0);
   assert.equal(casse.c.ctx2d.images, 1);
   assert.equal(casse.erreurs.length, 1);
+});
+
+// Vraie chaîne de normalisation et de décodage. Seuls le réseau, le navigateur
+// et le dessin final sont simulés. Le calque lit aussi l'arme secondaire.
+function video() {
+  const env = reseau();
+  const c = { largeur: 10, hauteur: 5, canvasHud: {}, ctxHud: { clearRect() {} }, ctx2d: { drawImage() {} } };
+  let images, terminees = 0;
+  env.copies = 0;
+  const inc = Incrustation.creer({
+    HudEtat: { creer() {
+      const etat = HudEtat.creer();
+      return { ...etat, vue(t) { env.copies++; return etat.vue(t); } };
+    } },
+    Photos, fetch: env.fetch, createImageBitmap: env.bitmap,
+    HudDessin: { dessiner(ctx, vue, w, h, lire) {
+      images = (vue.weapons || []).map(a => lire(a.name)?.blob || null);
+    } },
+    maintenantMs: () => 0, onError: e => env.erreurs.push(e)
+  });
+  env.inc = inc;
+  env.afficher = () => {
+    inc.composer(c, 0, 0, 0);
+    assert.deepEqual(env.erreurs, []);
+    return images;
+  };
+  env.recevoir = async () => {
+    await vider();
+    while (terminees < env.demandes.length) env.demandes[terminees++].ok();
+    await vider();
+  };
+  return env;
+}
+
+function catalogue() {
+  return Object.fromEntries(Array.from({ length: 100 }, (_, i) => ['N' + i, URL_A + i]));
+}
+
+function armes(i, clip = 30) {
+  return [{ name: 'N0', active: true, clip }, { name: 'N' + i, active: false }];
+}
+
+test('killcam avec 100 photos et deux armes équipées, munitions et nouvel instantané', async () => {
+  const env = video(), photos = catalogue(), weapons = armes(99);
+  env.inc.hudEtat({ photos, weapons });
+  photos.N27 = URL_A + 'mutation';
+  weapons[0].name = 'N5';
+  await env.recevoir();
+  assert.equal(env.demandes.length, 2);
+  assert.deepEqual(env.decodees, [URL_A + 0, URL_A + 99]);
+  assert.deepEqual(env.afficher(), env.decodees);
+  const avantTirs = env.copies;
+  for (let n = 29; n >= 0; n--) env.inc.hud({ type: 'weapons', data: armes(99, n) });
+  assert.equal(env.copies, avantTirs, 'pas de copie du HUD pour les munitions avant le dessin');
+  env.inc.hud({ type: 'weapons', data: armes(27) });
+  await env.recevoir();
+  assert.deepEqual(env.afficher(), [URL_A + 0, URL_A + 27]);
+  env.inc.reinitialiser();
+  env.inc.hudEtat({ photos: catalogue(), weapons: armes(99) });
+  await env.recevoir();
+  assert.equal(env.demandes.length, 3);
+  assert.equal(env.decodees.length, 3);
+  assert.deepEqual(env.afficher(), [URL_A + 0, URL_A + 99]);
+});
+
+test('catalogue avant les armes, masquage, remplacement en attente et réponse tardive', async () => {
+  const env = video();
+  env.inc.hud({ type: 'weapon_photos', data: catalogue() });
+  await vider();
+  assert.equal(env.demandes.length, 0);
+  env.inc.hud({ type: 'weapons', data: armes(99) });
+  await vider();
+  assert.equal(env.demandes.length, 2);
+  env.inc.hud({ type: 'weapon_photos', data: { N0: URL_A + '?neuve', N22: URL_A + '?autre' } });
+  await vider();
+  assert.equal(env.demandes.length, 3);
+  env.demandes[2].ok();
+  env.demandes[1].ok();
+  await vider();
+  env.demandes[0].ok();
+  await vider();
+  assert.deepEqual(env.afficher(), [URL_A + '?neuve', URL_A + 99]);
+  assert.deepEqual(env.fermees, [URL_A + 0]);
+  env.inc.hud({ type: 'weapons', data: null });
+  env.inc.hud({ type: 'weapon_photos', data: { N0: URL_A + '?suite' } });
+  await vider();
+  assert.equal(env.demandes.length, 3);
+  assert.deepEqual(env.afficher(), []);
+  env.inc.hud({ type: 'weapons', data: armes(22) });
+  await env.recevoir();
+  assert.deepEqual(env.afficher(), [URL_A + '?suite', URL_A + '?autre']);
+});
+
+test('armes avant les photos, chargement après silhouette et libération à la fermeture', async () => {
+  const env = video();
+  env.inc.hud({ type: 'weapons', data: armes(99) });
+  assert.deepEqual(env.afficher(), [null, null]);
+  env.inc.hud({ type: 'weapon_photos', data: { N0: URL_A, N99: 'https://exemple.test/refus' } });
+  await env.recevoir();
+  assert.deepEqual(env.afficher(), [URL_A, null]);
+  env.inc.hud({ type: 'weapon_photos', data: { N99: URL_A + '?ancienne' } });
+  await vider();
+  assert.equal(env.demandes.length, 2);
+  env.inc.oublier();
+  assert.deepEqual(env.fermees, [URL_A]);
+  env.inc.hudEtat({ weapons: armes(99), photos: { N99: URL_A + '?nouvelle' } });
+  await env.recevoir();
+  assert.equal(env.demandes.length, 3);
+  assert.deepEqual(env.afficher(), [null, URL_A + '?nouvelle']);
+  assert.deepEqual(env.fermees, [URL_A, URL_A + '?ancienne']);
+});
+
+test('éviction à 32 images sans perdre l’arme principale ni les URL du catalogue', async () => {
+  const env = video();
+  env.inc.hudEtat({ photos: catalogue(), weapons: armes(1) });
+  await env.recevoir();
+  for (let i = 2; i <= 33; i++) {
+    env.inc.hud({ type: 'weapons', data: armes(i) });
+    await env.recevoir();
+    assert.deepEqual(env.afficher(), [URL_A + 0, URL_A + i]);
+  }
+  assert.equal(env.demandes.length, 34);
+  assert.deepEqual(env.fermees, [URL_A + 1, URL_A + 2]);
+  env.inc.hud({ type: 'weapons', data: armes(1) });
+  await env.recevoir();
+  assert.equal(env.demandes.length, 35);
+  assert.deepEqual(env.afficher(), [URL_A + 0, URL_A + 1]);
+});
+
+test('suppression explicite, catalogue remplacé et retour au même emplacement', async () => {
+  const env = video();
+  env.inc.hudEtat({ photos: catalogue(), weapons: armes(99) });
+  await env.recevoir();
+  assert.deepEqual(env.afficher(), [URL_A + 0, URL_A + 99]);
+  env.inc.hud({ type: 'weapon_photos', data: { N99: false } });
+  assert.deepEqual(env.afficher(), [URL_A + 0, null]);
+  env.inc.hudEtat({ photos: {}, weapons: armes(99) });
+  assert.deepEqual(env.afficher(), [null, null]);
+  assert.deepEqual(env.fermees, [URL_A + 99, URL_A + 0]);
+  env.inc.hud({ type: 'weapons', data: armes(20) });
+  await env.recevoir();
+  assert.equal(env.demandes.length, 2, 'aucune URL de l’ancien instantané');
+  env.inc.hud({ type: 'weapon_photos', data: { N0: URL_A + 0 } });
+  await env.recevoir();
+  assert.deepEqual(env.afficher(), [URL_A + 0, null]);
 });

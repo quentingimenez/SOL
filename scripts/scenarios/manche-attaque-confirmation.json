@@ -1,0 +1,11 @@
+{
+  "nom": "Refus de startround sur serveur vide avec confirmation des matchs activée",
+  "etapes": [
+    {"rcon": "startround"},
+    {
+      "attendre": "[gf_attack] Rejoins le lobby avec ton escouade pour lancer le vote.",
+      "delai": 30
+    },
+    {"absent": "SCRIPT ERROR"}
+  ]
+}
