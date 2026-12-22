@@ -5,8 +5,9 @@ local equipe, invites, demandes = {}, {}, {}
 SetRoutingBucketPopulationEnabled(900001, false)
 
 function Service.actif(id)
-    return equipe[id] == true and core:GetMode(id) == 'staff'
-        and GetPlayerRoutingBucket(id) == 900001
+    local mode = equipe[id]
+    return mode ~= nil and core:GetMode(id) == mode
+        and (mode ~= 'staff' or GetPlayerRoutingBucket(id) == 900001)
 end
 
 function Service.invite(id) return invites[id] ~= nil end
@@ -24,9 +25,17 @@ local function liberer(id)
 end
 
 local function entrer(id, responsable)
-    if core:GetMode(id) ~= 'lobby' or exports.gf_lobby:EnRecherche(id) then return false end
+    local mode = core:GetMode(id)
+    if not mode or mode == 'staff' then return false end
+    if not responsable and mode ~= 'lobby' then
+        -- En partie, garder le mode, l'instance, la vie et l'équipe intacts.
+        equipe[id] = mode
+        TriggerClientEvent('gf_admin:enService', id, true, true)
+        return true
+    end
+    if responsable and (mode ~= 'lobby' or exports.gf_lobby:EnRecherche(id)) then return false end
     if not core:SetMode(id, 'staff') then return false end
-    if responsable then invites[id] = responsable else equipe[id] = true end
+    if responsable then invites[id] = responsable else equipe[id] = 'staff' end
     if not responsable then TriggerClientEvent('gf_admin:enService', id) end
     local angle = (id % 24) * math.pi / 12
     local rayon = responsable and 4 or 7
@@ -39,36 +48,38 @@ local function entrer(id, responsable)
 end
 
 function Service.convoquer(id, cible)
-    return Service.actif(id) and id ~= cible and core:Peut(id, 'bring', cible)
+    return equipe[id] == 'staff' and Service.actif(id) and id ~= cible and core:Peut(id, 'bring', cible)
         and entrer(cible, id)
+end
+
+local function sortir(id)
+    local terrasse = core:GetMode(id) == 'staff'
+    if not terrasse and not equipe[id] then return end
+    liberer(id)
+    if terrasse then core:SetMode(id, 'lobby')
+    else TriggerClientEvent('gf_admin:enService', id, false) end
 end
 
 RegisterNetEvent('gf_admin:service', function(entrerEnService)
     local id = tonumber(source)
     if not id or id < 1 or not GetPlayerName(id) then return end
     if entrerEnService == false then
-        if core:GetMode(id) == 'staff' then
-            liberer(id)
-            core:SetMode(id, 'lobby')
-        end
+        sortir(id)
         return
     end
     local now = GetGameTimer()
     if entrerEnService ~= true or (demandes[id] and now - demandes[id] < 1000) then return end
     demandes[id] = now
     if not core:Peut(id, 'panneau') then return end
-    if not entrer(id) then core:Notify(id, 'Reviens à l’accueil et quitte la file pour prendre ton service.') end
+    if not entrer(id) then core:Notify(id, 'Prise de service indisponible pour le moment.') end
 end)
 
 AddEventHandler('gf_admin:roleRetire', function(id)
-    if equipe[id] and core:GetMode(id) == 'staff' then
-        liberer(id)
-        core:SetMode(id, 'lobby')
-    end
+    if equipe[id] then sortir(id) end
 end)
 
 AddEventHandler('gf:modeLeft', function(id, mode)
-    if mode == 'staff' then liberer(id) end
+    if mode == 'staff' or equipe[id] then liberer(id) end
 end)
 AddEventHandler('playerDropped', function()
     local id = tonumber(source)

@@ -116,8 +116,14 @@ local function envoyerEtat(src)
         -- Le joueur peut partir pendant l'attente de gf_stats : ne rien envoyer
         -- à une session déconnectée.
         if not GetPlayerName(src) then return end
+        local profil
+        if GetResourceState('gf_admin') == 'started' then
+            local ok, fiche = pcall(function() return exports.gf_admin:GetPublicProfile(src) end)
+            if ok then profil = fiche end
+        end
         local ctx = {
             id = src,
+            uid = profil and profil.uid,
             name = nom,
             mode = mode,
             build = buildSha(),
@@ -127,7 +133,7 @@ local function envoyerEtat(src)
             now = GetGameTimer(),
             joinedAt = session.joinedAt,
             isAdmin = isAdmin,
-            avatar = photoCfx(src),
+            avatar = (profil and profil.avatar) or photoCfx(src),
         }
         TriggerClientEvent('gf_menu:state', src, GFMenuState.buildState(ctx))
     end)

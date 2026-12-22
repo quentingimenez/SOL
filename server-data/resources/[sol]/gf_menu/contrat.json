@@ -2,6 +2,7 @@
   "ressource": "gf_menu",
   "exports": [],
   "consomme": [
+    "gf_admin:GetPublicProfile",
     "gf_core:GetMode",
     "gf_core:Peut",
     "gf_lobby:GetCfxProfile",
@@ -41,6 +42,7 @@
       "gf_ui"
     ],
     "optionnelles": [
+      "gf_admin",
       "gf_lobby",
       "gf_redzone",
       "gf_screen",

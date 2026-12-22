@@ -1,6 +1,7 @@
 {
   "ressource": "gf_admin",
   "exports": [
+    "GetPublicProfile",
     "LogAction"
   ],
   "consomme": [

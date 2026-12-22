@@ -78,21 +78,21 @@ RegisterNetEvent('gf_admin:requestData', function()
 
     -- Filtrer les répétitions avant la lecture des permissions.
     local maintenant = GetGameTimer()
-    if DERNIERE_DEMANDE[src] and maintenant - DERNIERE_DEMANDE[src] < DELAI_MS then
+    -- La confirmation et l'ouverture du panneau sont deux étapes distinctes.
+    local actif = Service.actif(src)
+    local precedente = DERNIERE_DEMANDE[src]
+    if precedente and precedente.actif == actif and maintenant - precedente.instant < DELAI_MS then
         return
     end
-    DERNIERE_DEMANDE[src] = maintenant
+    DERNIERE_DEMANDE[src] = { instant = maintenant, actif = actif }
 
     -- Les droits sont vérifiés avant toute lecture de données.
     local okAdmin, admin = pcall(function() return core:Peut(src, 'panneau') end)
     if not okAdmin or admin ~= true then return end
 
-    if not Service.actif(src) then
-        if core:GetMode(src) == 'lobby' then
-            TriggerClientEvent('gf_admin:proposerService', src)
-        else
-            core:Notify(src, 'Prends ton service depuis l’accueil avec F10.')
-        end
+    if not actif then
+        local mode = core:GetMode(src)
+        if mode and mode ~= 'staff' then TriggerClientEvent('gf_admin:proposerService', src) end
         return
     end
 
@@ -339,7 +339,7 @@ RegisterCommand('bring', function(src, args)
         reply(src, 'Tu ne peux pas te ramener toi-même.')
         return
     end
-    if Service.actif(src) and core:GetMode(cible) ~= 'staff' then
+    if Service.actif(src) and core:GetMode(src) == 'staff' and core:GetMode(cible) ~= 'staff' then
         if Service.convoquer(src, cible) then
             reply(src, nom .. ' rejoint la zone staff.')
             core:Notify(cible, 'Tu as été convoqué dans la zone staff. /lobby pour revenir.')

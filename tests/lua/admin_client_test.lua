@@ -24,15 +24,19 @@ end
 
 local function panneau()
     local rien = function() end
+    local commandes = {}
     local sb = F.sandbox({
+        source = 65535,
         resource = 'gf_admin',
         exports = { gf_ui = { PushLayer = rien, PopLayer = rien } },
         globals = {
-            TerrassePrete = true, SetNuiFocusKeepInput = rien, RegisterCommand = rien, RegisterKeyMapping = rien,
+            TerrassePrete = true, SetNuiFocusKeepInput = rien, RegisterKeyMapping = rien,
+            RegisterCommand = function(k, fn) commandes[k] = fn end,
             GetResourceState = function() return 'stopped' end,
         },
     })
     sb:load(DOSSIER .. 'client.lua')
+    sb.commandes = commandes
     return sb
 end
 
@@ -43,6 +47,28 @@ local function ouvrir(sb, donnees)
     for i = #sb.nuiMessages, 1, -1 do
         if sb.nuiMessages[i].type == 'data' then return sb.nuiMessages[i].data end
     end
+end
+
+-- Service sur place : reproduire le second F10 sans charger la terrasse.
+for _, mode in ipairs({ 'attack', 'redzone', 'domination' }) do
+    local sb = panneau()
+    sb.env.TerrassePrete = false
+    sb:emit('gf_core:modeChanged', mode)
+    sb.commandes.admin()
+    sb:emit('gf_admin:proposerService')
+    egal(sb.focus[1], true, mode .. ' : confirmation')
+    sb:nuiCall('service', { entrer = true })
+    egal(sb.focus[1], false, mode .. ' : retour au jeu')
+    sb:emit('gf_admin:enService', true, true)
+    sb.commandes.admin()
+    egal(sb.sent[#sb.sent].nom, 'gf_admin:requestData', 'second F10')
+    verifier(ouvrir(sb, {players={}}) ~= nil, mode .. ' : données reçues')
+    egal(sb.focus[1], true, mode .. ' : panneau ouvert')
+    sb:nuiCall('close', {})
+    egal(sb.focus[1], false, mode .. ' : fermeture')
+    sb:emit('gf_admin:enService', false)
+    sb:emit('gf_admin:data', {})
+    egal(sb.focus[1], false, mode .. ' : réponse tardive ignorée')
 end
 
 -- Droits : transmis tels quels, sans quoi le panneau cache bans, rôles et journal.

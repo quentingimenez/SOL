@@ -31,6 +31,7 @@ dependencies { 'oxmysql', 'gf_core', 'gf_ui', 'gf_lobby' }
 files {
     'stream/sol_staff_types_v2.ytyp',
     'html/index.html',
+    'html/etiquettes.html',
     'html/style.css',
     'html/service.js',
     'html/identite.js',

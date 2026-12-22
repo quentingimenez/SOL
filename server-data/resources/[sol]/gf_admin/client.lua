@@ -6,6 +6,7 @@
 -- =============================================================================
 
 local ouvert = false
+local serviceSurPlace = false
 local spectateEnCours = false
 
 -- FiveM transmet le callback NUI comme référence de fonction : une table avec
@@ -46,6 +47,12 @@ local function fermer()
 end
 
 AddEventHandler('gf_admin:repriseVol', fermer)
+
+RegisterNetEvent('gf_admin:enService', function(actif, enPartie)
+    if tonumber(source) ~= 65535 then return end
+    serviceSurPlace = actif == true and enPartie == true
+    if actif == false then fermer() end
+end)
 
 RegisterNetEvent('gf_admin:proposerService', function()
     ouvrir('proposerService')
@@ -88,6 +95,7 @@ end)
 -- ---------------------------------------------------------------------- État
 
 RegisterNetEvent('gf_core:modeChanged', function(mode)
+    serviceSurPlace = false
     if ouvert then fermer() end
 end)
 
@@ -147,7 +155,7 @@ end)
 
 RegisterNetEvent('gf_admin:data', function(data)
     if type(data) ~= 'table' then return end
-    if not TerrassePrete then return end
+    if not serviceSurPlace and not TerrassePrete then return end
     if not ouvert then ouvrir() end
 
     local players = type(data.players) == 'table' and data.players or {}

@@ -64,7 +64,7 @@
     var me = state && state.me && typeof state.me === 'object' ? state.me : null;
     var stats = state && state.statsAvailable === true && state.stats ? state.stats : null;
     var name = value(me && me.name);
-    var id = value(me && me.id);
+    var id = value(me && me.uid);
 
     put('avatar', name === DASH ? DASH : name.charAt(0).toUpperCase());
     put('profile-name', name);

@@ -131,6 +131,7 @@ function GFMenuState.buildState(ctx)
         isAdmin = isAdmin,
         me = {
             id = contexte.id,
+            uid = contexte.uid,
             name = contexte.name or TIRET,
             mode = contexte.mode,
             modeLabel = GFMenuState.modeLabel(contexte.mode),

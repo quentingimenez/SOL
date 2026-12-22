@@ -26,6 +26,15 @@ local function enregistrer(id)
     return cache[id]
 end
 
+-- Profil public commun au panneau, aux étiquettes et au menu Échap.
+local function profilPublic(id)
+    local entree = cache[id]
+    if not entree then return end
+    local cfx = exports.gf_lobby:GetCfxProfile(id)
+    return { uid = entree.uid, nom = GetPlayerName(id) or entree.nom, avatar = (cfx and cfx.avatar) or entree.photo }
+end
+exports('GetPublicProfile', profilPublic)
+
 local requetes = {}
 RegisterNetEvent('gf_admin:demandeIdentites', function()
     local id = tonumber(source)
@@ -35,9 +44,9 @@ RegisterNetEvent('gf_admin:demandeIdentites', function()
     requetes[id] = now + 1000
     if not core:Peut(id,'panneau') then return end
     local ids = {}
-    for cible, profil in pairs(cache) do
+    for cible in pairs(cache) do
         if GetPlayerRoutingBucket(cible) == GetPlayerRoutingBucket(id) then
-            ids[tostring(cible)] = profil.uid
+            ids[tostring(cible)] = profilPublic(cible)
         end
     end
     TriggerClientEvent('gf_admin:identites',id,ids)
@@ -66,7 +75,10 @@ end)
 function Service.completer(joueurs)
     for _, joueur in ipairs(joueurs) do
         local ok, profil = pcall(enregistrer, joueur.id)
-        if ok and profil then joueur.uid, joueur.avatar = profil.uid, profil.photo end
+        if ok and profil then
+            joueur.uid, joueur.avatar = profil.uid, profil.photo
+            joueur.name = profil.nom
+        end
     end
 end
 

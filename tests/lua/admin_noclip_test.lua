@@ -7,10 +7,11 @@ vector.__add = function(a,b) return vec(a.x+b.x,a.y+b.y,a.z+b.z) end
 vector.__mul = function(a,b) return vec(a.x*b,a.y*b,a.z*b) end
 vector.__len = function(a) return math.sqrt(a.x^2+a.y^2+a.z^2) end
 local pos = vec(0,0,1551)
+local screenX, frames, demandes = 0.5, {}, 0
 local env = setmetatable({
     AddEventHandler=hook, RegisterNetEvent=hook, RegisterNUICallback=hook, CreateThread=function(f) hooks.tick=f end,
-    Wait=coroutine.yield, GetResourceKvpInt=function() return 0 end, SendNUIMessage=noop,
-    TriggerEvent=function(k) if k=='gf_admin:repriseVol' then closed=true end end, TriggerServerEvent=noop,
+    Wait=coroutine.yield, GetResourceKvpInt=function() return 0 end, SendNUIMessage=function(m) assert(m.type~="etiquettes") end,
+    TriggerEvent=function(k) if k=='gf_admin:repriseVol' then closed=true end end, TriggerServerEvent=function() demandes=demandes+1 end,
     PlayerPedId=function() return 11 end, PlayerId=function() return 1 end, GetPlayerPed=function(i) return i+10 end,
     DoesEntityExist=function() return true end, IsEntityDead=noop, IsNuiFocused=noop, IsPauseMenuActive=noop,
     IsPedInAnyVehicle=noop, NetworkIsInSpectatorMode=noop, GetGameTimer=function() return 5000 end,
@@ -19,10 +20,15 @@ local env = setmetatable({
     GetEntityCoords=function() return pos end, SetEntityCoordsNoOffset=function(_,x,y,z) pos=vec(x,y,z) end,
     GetGroundZFor_3dCoord=function() return true,1550 end, GetActivePlayers=function() return {1,2} end,
     GetPlayerServerId=function(i) return i end, GetPlayerName=function(i) return 'J'..i end,
-    GetEntityHealth=function() return 178 end, GetEntityMaxHealth=function() return 200 end,
-    GetPedBoneCoords=function() return pos end, GetScreenCoordFromWorldCoord=function() return true,.5,.5 end,
-    SetTextScale=noop, SetTextCentre=noop, SetTextOutline=noop, BeginTextCommandDisplayText=noop,
-    EndTextCommandDisplayText=noop, AddTextComponentSubstringPlayerName=function(s) labels[#labels+1]=s end,
+    GetPedArmour=function(ped) return ped==11 and 0 or 96 end, GetEntityHealth=function() return 178 end, GetEntityMaxHealth=function() return 200 end,
+    GetPedBoneCoords=function() return pos end, GetScreenCoordFromWorldCoord=function() return true,screenX,.5 end,
+    GetAspectRatio=function() return 16/9 end,
+    CreateDui=function() return 1 end, IsDuiAvailable=function() return true end,
+    CreateRuntimeTxd=function() return 1 end, CreateRuntimeTextureFromDuiHandle=noop, GetDuiHandle=noop,
+    DestroyDui=function() labels.destroyed=true end,
+    json={encode=function(v) return v end},
+    SendDuiMessage=function(_,updates) for _,v in ipairs(updates) do labels[#labels+1]=v end end,
+    DrawSpriteUv=function(_,_,x) frames[#frames+1]=x end,
     vector3=vec, GetGameplayCamRot=function() return vec(0,0,0) end,
     IsDisabledControlPressed=function(_,k) return k==32 or k==21 end,
     DisableControlAction=noop, IsDisabledControlJustPressed=noop, SetEntityHeading=noop,
@@ -41,12 +47,42 @@ assert(math.abs(pos.y-5)<0.001, '75 m/s à 15 FPS')
 toggle('vol')
 assert(not frozen and collision and alpha==255)
 toggle('noms')
-hooks['gf_admin:identites']({['1']=101,['2']=202})
+hooks['gf_admin:identites']({['1']={uid=101,nom='Moi',avatar='photo'},['2']={uid=202,nom='Super Joueur'}})
 coroutine.wrap(hooks.tick)()
-assert(#labels==2 and labels[1]:find('101') and labels[1]:find('J1') and labels[2]:find('202') and labels[2]:find('78 PV'))
+assert(#frames==0)
+coroutine.wrap(hooks.tick)()
+assert(#labels==2 and labels[1].nom=='Moi' and labels[1].uid==101 and labels[1].armure==0 and labels[1].avatar=='photo')
+assert(labels[2].nom=='Super Joueur' and labels[2].uid==202 and labels[2].vie==78 and labels[2].armure==96)
+-- Même milliseconde, caméra déplacée : nouvelle position sans nouvel appel serveur.
+screenX=0.73
+coroutine.wrap(hooks.tick)()
+assert(#labels==2 and #frames==4 and frames[1]==0.5 and frames[3]==screenX and demandes==1)
+labels={}
 toggle('vol')
 hooks['gf_admin:avantSpectate']()
+assert(labels.destroyed)
 assert(alpha==255 and not frozen and collision)
 toggle('vol')
 hooks['gf_core:modeChanged']('lobby')
 assert(alpha==255 and not frozen and collision)
+
+coroutine.wrap(hooks.tick)()
+assert(#labels==0)
+env.TerrassePrete=false
+pos=vec(412,-836,14.7)
+hooks['gf_admin:enService'](true,true)
+assert(not frozen and collision)
+toggle('vol')
+assert(frozen and not collision)
+local input=env.IsDisabledControlPressed
+env.IsDisabledControlPressed=noop
+coroutine.wrap(hooks.tick)()
+assert(pos.x==412 and pos.y==-836 and pos.z==14.7,'immobile hors terrasse')
+env.IsDisabledControlPressed=input
+coroutine.wrap(hooks.tick)()
+assert(pos.x==412 and pos.y==-831 and pos.z==14.7,'vol local sans déplacement vers la terrasse')
+hooks['gf_admin:enService'](false)
+assert(pos.x==412 and pos.y==-831 and pos.z==14.7)
+assert(not frozen and collision and alpha==255)
+toggle('vol')
+assert(not frozen)
