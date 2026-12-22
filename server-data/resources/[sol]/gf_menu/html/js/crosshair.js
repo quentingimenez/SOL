@@ -7,6 +7,35 @@
 (function () {
   'use strict';
 
+  // Un calque indépendant du panneau Échap, centré en pixels physiques.
+  var cible, formesJeu;
+  function afficherCible() {
+    if (!cible) {
+      cible = document.createElement('canvas');
+      cible.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;pointer-events:none';
+      document.body.appendChild(cible);
+    }
+    cible.hidden = !formesJeu;
+    if (!formesJeu) return;
+    var scale = window.innerHeight / 1080;
+    var centre = Math.ceil(92 * scale);
+    cible.width = cible.height = 2 * centre;
+    var ctx = cible.getContext('2d');
+    formesJeu.forEach(function (f) {
+      var w = Math.max(1, Math.round(f.w * scale));
+      var h = Math.max(1, Math.round(f.h * scale));
+      ctx.fillStyle = 'rgba(' + [f.r, f.g, f.b, f.a / 255].join(',') + ')';
+      ctx.fillRect(centre + Math.round(f.x * scale) - Math.floor(w / 2),
+        centre + Math.round(f.y * scale) - Math.floor(h / 2), w, h);
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'reticuleJeu') return;
+    formesJeu = e.data.formes;
+    afficherCible();
+  });
+  window.addEventListener('resize', function () { if (formesJeu) afficherCible(); });
+
   var COULEURS = ['#3dff57', '#ffffff', '#00e5ff', '#ffe600', '#ff3df5', '#ff4d5e'];
   // Aperçu à la taille réelle : mêmes pixels et même arrondi que versEcran()
   // de crosshair_regles.lua (référence 1080p mise à l'échelle de l'écran).

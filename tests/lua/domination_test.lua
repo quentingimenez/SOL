@@ -12,6 +12,11 @@ assert(not LobbyQueue.pick(ready('attack'),20,30))
 assert(#LobbyQueue.pick(ready('domination'),12,20)==12)
 dofile(base..'gf_domination/config.lua')
 dofile(base..'gf_domination/rules.lua')
+assert(Dom.procheCloture({x=6000,y=9987.4}))
+assert(Dom.procheCloture({x=5946.1,y=10005.2}))
+assert(Dom.procheCloture({x=6041,y=10030}))
+for _,p in ipairs(Dom.flags) do assert(not Dom.procheCloture(p)) end
+for _,p in ipairs(Dom.bases) do assert(not Dom.procheCloture(p)) end
 local teams,n=Dom.teams({{1,2,3,4},{5,6,7},{8,9,10},{11,12}})
 assert(n==6 and teams[1]==teams[4] and teams[5]==teams[10])
 local _,balanced=Dom.teams({{1,2,3,4,5,6},{7,8,9,10,11,12},{13,14,15,16,17,18}})
@@ -20,6 +25,18 @@ for i,base in ipairs(Dom.bases) do
     local flag=Dom.flags[i==1 and 1 or 3]
     assert(math.abs(base.x-flag.x)-0.8>Dom.radius)
 end
+local game={flags={{owner=1},{owner=0},{owner=2}},sides={1,2}}
+Dom.rotate(game,{{0,0},{1,0}},1000)
+assert(game.sides[1]==1, 'un éclaireur ne suffit pas')
+game.flags[3].owner=1
+Dom.rotate(game,{{0,0},{1,0}},2000)
+assert(game.sides[1]==2 and game.sides[2]==1, 'C volé')
+Dom.rotate(game,{{0,0},{0,3}},3000)
+assert(game.sides[1]==2, 'temporisation')
+Dom.rotate(game,{{0,0},{0,3}},16000)
+assert(game.sides[1]==1, 'pression inverse')
+Dom.rotate(game,{{0,3},{0,4}},30000)
+assert(game.sides[1]==1, 'ne pas basculer vers un camp plus occupé')
 local f={owner=0,progress=0}
 for _=1,19 do Dom.step(f,1,0) end
 assert(f.owner==0)

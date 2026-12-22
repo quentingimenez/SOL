@@ -27,7 +27,7 @@ local function partie(options)
     local h = { annulations = 0, touches = {}, logs = {}, distance = 10.0, vie = {}, pedAbsent = {} }
     h.regle = function() return true end
     local reglages = { resource = 'gf_core', source = 1 }
-    reglages.exports = { gf_test = { Regle = function(...) return h.regle(...) end } }
+    reglages.exports = { gf_test = { Regle = function(_, ...) return h.regle(...) end } }
     reglages.globals = {
         print = function(ligne) h.logs[#h.logs + 1] = tostring(ligne) end,
         CancelEvent = function() h.annulations = h.annulations + 1 end,

@@ -277,6 +277,7 @@ end)
 
 RegisterNUICallback('ready', function(data, cb)
     pagePret = true
+    if type(GFCrosshairRegles) == 'table' then GFCrosshairRegles.pagePrete() end
     repondre(cb, { ok = true })
     if menuOuvert and etatEnAttente then
         SendNUIMessage({ type = 'state', data = etatEnAttente })

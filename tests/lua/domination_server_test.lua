@@ -67,7 +67,19 @@ run(10)
 assert(states[1].scores[teams[1]]==0)
 run(1)
 assert(states[1].scores[teams[1]]==1)
-run(199*20-1)
+-- L'équipe 2 prend A en force. Les morts de l'équipe 1 repartent côté C.
+for id=2,12 do coords[id]=env.Dom.flags[2] end
+coords[7],coords[8]=env.Dom.flags[1],env.Dom.flags[1]
+hooks['gf:playerKilled'](1,7,1,'domination')
+hooks['gf:playerKilled'](9,2,1,'domination')
+hooks['gf:playerKilled'](13,20,1,'domination')
+run(8)
+assert(coords[1].x>6040 and coords[9].x<5964 and coords[13].x<5964)
+assert(teams[1]==1 and teams[9]==2 and states[1].flags[1].owner==1)
+-- Reprendre le scénario de score, sans autre capture.
+for id=2,12 do coords[id]={x=6000,y=10015,z=13} end
+coords[1]=env.Dom.flags[1]
+run(199*20-1-8)
 assert(not result)
 run(1)
 assert(result and #result.participants==12 and states[1].winner==teams[1])

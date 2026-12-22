@@ -75,3 +75,24 @@ test('maximum : jamais plus de formes que la limite acceptée par le client Lua'
   assert.equal(r.length, 18);
   assert.ok(r.length <= geo.MAX_RECTS);
 });
+
+test('viseur au premier plan, réglages et résolution conservés', () => {
+  const handlers = {}, rects = [];
+  const ctx = {fillRect: (...args) => rects.push(args)};
+  const canvas = {style: {}, getContext: () => ctx};
+  const window = {innerHeight: 1080, addEventListener: (k, f) => { handlers[k] = f; }};
+  const document = {createElement: () => canvas, body: {appendChild() {}}};
+  const source = require('node:fs').readFileSync(path.join(path.dirname(GEO_JS), 'crosshair.js'), 'utf8');
+  require('node:vm').runInNewContext(source, {window, document});
+  const formes = [{x: 0, y: 0, w: 4, h: 4, r: 0, g: 255, b: 0, a: 255}];
+  handlers.message({data: {type: 'reticuleJeu', formes}});
+  assert.match(canvas.style.cssText, /pointer-events:none/);
+  assert.deepEqual(rects.pop(), [90, 90, 4, 4]);
+  handlers.message({data: {type: 'close'}});
+  assert.equal(canvas.hidden, false);
+  window.innerHeight = 2160;
+  handlers.resize();
+  assert.deepEqual(rects.pop(), [180, 180, 8, 8]);
+  handlers.message({data: {type: 'reticuleJeu', formes: false}});
+  assert.equal(canvas.hidden, true);
+});
