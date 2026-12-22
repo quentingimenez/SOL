@@ -153,9 +153,7 @@
         });
       }
       card.appendChild(actions);
-      if (!admin && weapon.accessories && Object.keys(weapon.accessories).some(function (kind) {
-        return !weapon.accessories[kind].hidden;
-      })) {
+      if (!admin && window.SolCard && window.SolCard.customizable(weapon)) {
         var customize = el('button', 'btn weapon-accessories', 'ACCESSOIRES');
         customize.type = 'button';
         customize.addEventListener('click', function () {
@@ -184,19 +182,7 @@
     stage.replaceChildren(weaponPanel(kind, data, photos));
   }
 
-  function accessoryLabel(kind, name, index) {
-    if (kind === 'clip' && /^GF_[A-Z0-9_]+_CLIP_60$/.test(name)) return 'Chargeur 60 balles';
-    if (kind === 'clip') return index === 0 ? 'Chargeur standard' : index === 1 ? 'Chargeur allongé' : 'Chargeur grande capacité';
-    if (kind === 'sight' && name.indexOf('MACRO') >= 0) return 'Viseur compact';
-    if (kind === 'sight' && name === 'SCARH_AIMPOINT') return 'Viseur Aimpoint';
-    if (kind === 'sight' && name === 'SCARH_EOTECH') return 'Viseur EOTech';
-    if (kind === 'sight' && (name === 'COMPONENT_AT_SCOPE_MAX' || name === 'GF_SCARH_SCOPE_TALL')) return 'Lunette de sniper';
-    if (kind === 'sight' && name.indexOf('LARGE') >= 0) return 'Lunette longue portée';
-    if (kind === 'sight' && name.indexOf('MEDIUM') >= 0) return 'Viseur moyen';
-    return (kind === 'sight' ? 'Viseur' : kind === 'grip' ? 'Poignée' : kind === 'light' ? 'Lampe' : kind === 'laser' ? 'Laser' : 'Silencieux') + (index ? ' ' + (index + 1) : '');
-  }
-
-  function showAccessories(data, photos) {
+  function showAccessories(data, photos, fromLobby) {
     var stage = $('stage');
     var weapon = (data.weapons || []).find(function (item) { return item.id === accessoryWeaponId; });
     if (!weapon) { accessoryWeaponId = null; showWeapons('locker', data, photos); return; }
@@ -219,7 +205,7 @@
         var none = el('option', '', 'Aucun'); none.value = ''; select.appendChild(none);
       }
       (group.options || []).forEach(function (name, index) {
-        var option = el('option', '', accessoryLabel(kind, name, index));
+        var option = el('option', '', window.SolCard.accessoryLabel(kind, name, index));
         option.value = name; select.appendChild(option);
       });
       select.value = Object.prototype.hasOwnProperty.call(selections, kind) ? selections[kind] : (group.default || '');
@@ -235,6 +221,7 @@
     var actions = el('div', 'accessory-actions');
     var back = el('button', 'btn', 'RETOUR'); back.type = 'button';
     back.addEventListener('click', function () {
+      if (fromLobby) { send('close', {}); hide(); return; }
       send('closeAccessoryPreview', {});
       document.body.classList.remove('accessory-preview-active');
       accessoryWeaponId = null;
@@ -573,6 +560,13 @@
     if (message.type === 'open') {
       show();
       resetStage();
+      if (data.accessoire) {
+        accessoryWeaponId = data.accessoire.id;
+        accessoryPreviewRevision = 0;
+        send('previewAccessories', { id: accessoryWeaponId, choices: data.accessoire.selections || {} });
+        showAccessories({ weapons: [data.accessoire] }, {}, true);
+        return;
+      }
       window.GFMenuNav.ouvrir(navItems, data.onglet, setFocus, activate);
       return;
     }

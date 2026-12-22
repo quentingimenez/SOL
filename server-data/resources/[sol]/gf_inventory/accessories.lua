@@ -18,6 +18,9 @@ local bones = { wapclip = 'clip', aapclip = 'clip', wapscop = 'sight', wapscop_2
     wapsupp = 'suppressor', wapgrip = 'grip', wapflsh = 'light', wapflshlasr = 'light', waplaser = 'laser' }
 -- Ce composant est facultatif pour GTA mais reste installé initialement en jeu.
 local optionalDefaults = {
+    WEAPON_SCARH = {
+        sight = 'SCARH_AIMPOINT', grip = 'COMPONENT_AT_AR_AFGRIP', light = 'SCARH_FLASH',
+    },
     WEAPON_QUEENBEE16YELLOW = { suppressor = 'COMPONENT_AT_QUEENBEE16YELLOW_SUPP' },
     WEAPON_RRC3_ACHROMIC = {
         suppressor = 'did_rrc3_achromic_supp',
@@ -29,7 +32,7 @@ local optionalDefaults = {
 -- Chargeurs GTA d'origine, sans chargeur de 60 ajouté.
 local stockMagazines = { WEAPON_APPISTOL = true }
 
-function WeaponAccessories.catalog(name)
+function WeaponAccessories.catalog(name, rarete)
     local result = {}
     local data = vanilla[name]
     if data then
@@ -93,6 +96,9 @@ function WeaponAccessories.catalog(name)
                 if component ~= original and component ~= extended then aliases[component] = extended end
             end
             clip.options = { original, extended }
+            if rarete == 'legendaire' or rarete == 'mythique' then
+                clip.default, clip.applyDefault = extended, true
+            end
             if next(aliases) then clip.aliases = aliases end
         end
     end

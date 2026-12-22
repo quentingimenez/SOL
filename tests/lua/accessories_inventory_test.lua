@@ -1,7 +1,7 @@
 local root = os.getenv('GF_ROOT') or '.'
 local base = root .. '/server-data/resources/[sol]/'
 local handlers, localEvents, exported, changes, saves = {}, {}, {}, 0, 0
-local stored
+local stored = { sight = 'COMPONENT_AT_SCOPE_MEDIUM' }
 local casierEnvoye
 local equipements = {}
 local clientEvents = {}  -- { { nom, cible, data } } hors casier
@@ -10,6 +10,7 @@ local customsEnregistrees = {}
 local mode, outside, tick = 'redzone', false, 0
 local core = {
     OwnsWeapon = function(_, _, id) return id == 'special' end,
+    GetWeaponCatalog = function() return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } } end,
     GetOwnedWeapons = function() return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } } end,
     GetMode = function() return mode end,
     Notify = function() end,
@@ -67,6 +68,8 @@ assert(saves == 0, 'zone de combat : écriture refusée')
 outside = true
 set('special', { sight = 'COMPONENT_AT_PI_SUPP' })
 assert(saves == 0, 'composant incompatible refusé')
+local _, anciennes = exported.GetWeaponAccessories(1,'special','WEAPON_SPECIALCARBINE')
+assert(#anciennes==0,'ancien réglage ignoré')
 set('other', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })
 assert(saves == 0, 'arme non possédée refusée')
 set('special', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })

@@ -33,7 +33,7 @@
 					<Group>GROUP_SHOTGUN</Group>
 					<AmmoInfo ref="AMMO_SHOTGUN"/>
 					<AimingInfo ref="RIFLE_LO_BASE_STRAFE"/>
-					<ClipSize value="8"/>
+					<ClipSize value="24"/>
 					<AccuracySpread value="2.500000"/>
 					<AccurateModeAccuracyModifier value="0.500000"/>
 					<RunAndGunAccuracyModifier value="2.000000"/>

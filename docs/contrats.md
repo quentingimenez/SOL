@@ -454,6 +454,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_inventory:equip
   - gf_inventory:equipVehicle
   - gf_inventory:requestLocker
+  - gf_menu:openAccessories
   - gf_menu:openCrosshair
   - gf_pass:buyPremium
   - gf_pass:claim

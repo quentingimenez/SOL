@@ -267,6 +267,13 @@ RegisterNUICallback('settingsSet', function(data, cb)
     repondre(cb, { ok = true, prefs = prefsAffichage() })
 end)
 
+RegisterNUICallback('hubAccessories', function(data, cb)
+    if lockerOuvert and menuDemarre() and type(data) == 'table' and type(data.id) == 'string' then
+        TriggerEvent('gf_menu:openAccessories', data.id)
+    end
+    repondre(cb)
+end)
+
 RegisterNUICallback('settingsCrosshair', function(_, cb)
     local ouvert = menuDemarre()
     if ouvert then TriggerEvent('gf_menu:openCrosshair') end

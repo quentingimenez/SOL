@@ -76,6 +76,15 @@ recharger. Les barres vie/armure de GTA sous la minimap sont masquées. Chiffre 
 chaque touche, son de kill, messages **DOUBLÉ / TRIPLÉ / QUADRUPLÉ / QUINTUPLÉ…** et kill feed propre
 au mode (en haut à droite).
 
+## Personnaliser une arme à l’accueil
+
+Dans **Inventaire → Armes**, choisis le coloris puis **Accessoires** sous
+l’arme. L’aperçu sur la Maze Bank utilise un double de ton personnage.
+**Retour** ou **Échap** annule les changements. **Enregistrer** les conserve
+et rend la main au lobby. Les fusils d’assaut compatibles proposent le
+chargeur de 60 balles. Sun Chaser, Sun Chaser Easter et Winter Drum rouge
+ont un tambour de 24 cartouches.
+
 ## Lobby et personnage
 
 À sa première connexion, le joueur compose son personnage (visage, cheveux,

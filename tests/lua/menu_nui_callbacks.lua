@@ -50,6 +50,7 @@ local function loadClient()
         GetCurrentResourceName = function() return 'gf_menu' end,
         -- Pile des calques NUI de gf_ui : le menu y pousse/retire sa page (C22).
         exports = { gf_ui = { PushLayer = stub, PopLayer = stub } },
+        LocalPlayer = { state = { gf_mode = 'lobby' } },
         SetNuiFocus = stub,
         SetNuiFocusKeepInput = stub,
         DisableFrontendThisFrame = stub,
@@ -222,6 +223,19 @@ check('gf_lobby:state, modeChanged et spawned sans effet de bord', function()
     equal(true, okMode, 'gf_core:modeChanged')
     equal(true, okSpawn, 'gf_core:spawned')
     equal(before, #messages, 'aucun message NUI')
+end)
+
+check('accessoires du lobby : arme possédée et retour', function()
+    local weapon = { id = 'scar', name = 'WEAPON_SCARH', accessories = { sight = {} } }
+    events['gf_inventory:locker']({ weapons = { weapon } })
+    local before = #messages
+    events['@gf_menu:openAccessories']('inconnue')
+    equal(before, #messages, 'refus hors casier')
+    events['@gf_menu:openAccessories']('scar')
+    equal('open', messages[before + 1].type, 'ouverture')
+    equal(weapon, messages[before + 1].data.accessoire, 'arme choisie')
+    invoke('close', {})
+    equal('close', messages[#messages].type, 'fermeture')
 end)
 
 print(('%d passed, %d failed'):format(passed, failed))

@@ -226,6 +226,11 @@
       actions.appendChild(b);
     });
     card.appendChild(actions);
+    if (window.SolCard && window.SolCard.customizable(weapon)) {
+      var extra = el('div', 'hub-card-actions');
+      extra.appendChild(button('btn small ghost', 'ACCESSOIRES', () => Lobby.send('hubAccessories', { id: weapon.id })));
+      card.appendChild(extra);
+    }
     return card;
   }
 

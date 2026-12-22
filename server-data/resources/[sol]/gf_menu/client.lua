@@ -176,7 +176,7 @@ end)
 
 -- `onglet` (facultatif) : clé de l'item du rail à ouvrir d'emblée (data-key de
 -- html/index.html). Sans lui, le menu s'ouvre sur son accueil.
-local function ouvrirMenu(onglet)
+local function ouvrirMenu(onglet, accessoire)
     if menuOuvert then return end
     menuOuvert = true
     generationOuverture = generationOuverture + 1
@@ -186,7 +186,7 @@ local function ouvrirMenu(onglet)
     SetNuiFocusKeepInput(false)
     -- Mode courant envoyé avec l'ouverture : le bouton RETOUR AU MENU s'affiche
     -- dans la même image que les autres, sans attendre l'état du serveur.
-    SendNUIMessage({ type = 'open', data = { mode = modeCourant(), casier = casierAutorise(), onglet = onglet } })
+    SendNUIMessage({ type = 'open', data = { mode = modeCourant(), casier = casierAutorise(), onglet = onglet, accessoire = accessoire } })
     TriggerServerEvent('gf_menu:requestState')
     if etatEnAttente then
         SendNUIMessage({ type = 'state', data = etatEnAttente })
@@ -365,6 +365,13 @@ end)
 -- en calque au-dessus du lobby (qui garde Échap pour lui, voir la boucle
 -- d'entrée). Événement local : seul un script client peut le déclencher. La
 -- fermeture rend le calque (fermerMenu), le lobby reprend alors le focus.
+AddEventHandler('gf_menu:openAccessories', function(id)
+    local weapon = armesCasier[id]
+    if menuOuvert or modeCourant() ~= 'lobby' or not weapon or not weapon.accessories then return end
+    exports.gf_ui:PushLayer(GetCurrentResourceName())
+    ouvrirMenu(nil, weapon)
+end)
+
 AddEventHandler('gf_menu:openCrosshair', function()
     if menuOuvert then return end
     exports.gf_ui:PushLayer(GetCurrentResourceName())
