@@ -111,6 +111,19 @@
     card.addEventListener('mousemove', move);
     card.addEventListener('mouseleave', hide);
   };
+  window.SolCard.customizable = w => w.accessories && Object.values(w.accessories).some(group => !group.hidden);
+  window.SolCard.accessoryLabel = function accessoryLabel(kind, name, index) {
+    if (kind === 'clip' && /^GF_[A-Z0-9_]+_CLIP_60$/.test(name)) return 'Chargeur 60 balles';
+    if (kind === 'clip') return index === 0 ? 'Chargeur standard' : index === 1 ? 'Chargeur allongé' : 'Chargeur grande capacité';
+    if (kind === 'sight' && name.indexOf('MACRO') >= 0) return 'Viseur compact';
+    if (kind === 'sight' && name === 'SCARH_AIMPOINT') return 'Viseur Aimpoint';
+    if (kind === 'sight' && name === 'SCARH_EOTECH') return 'Viseur EOTech';
+    if (kind === 'sight' && (name === 'COMPONENT_AT_SCOPE_MAX' || name === 'GF_SCARH_SCOPE_TALL')) return 'Lunette de sniper';
+    if (kind === 'sight' && name.indexOf('LARGE') >= 0) return 'Lunette longue portée';
+    if (kind === 'sight' && name.indexOf('MEDIUM') >= 0) return 'Viseur moyen';
+    return (kind === 'sight' ? 'Viseur' : kind === 'grip' ? 'Poignée' : kind === 'light' ? 'Lampe' : kind === 'laser' ? 'Laser' : 'Silencieux') + (index ? ' ' + (index + 1) : '');
+  };
+
   window.addEventListener('blur', hide);
   window.addEventListener('keydown', hide);
   window.addEventListener('mousedown', hide);
