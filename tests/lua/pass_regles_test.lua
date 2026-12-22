@@ -46,6 +46,17 @@ verifier('niveauAtteint : palier en cours, plafonné à 30, invalide 0', functio
     assert(P.niveauAtteint(nil) == 0)
 end)
 
+verifier('seuils et niveaux : les deux côtés de chaque limite de palier', function()
+    local total, paliers = 0, Config.Pass.Paliers
+    for i = 1, paliers.nombre do
+        total = total + paliers.base + (i - 1) * paliers.croissance
+        assert(P.seuil(i) == total)
+        assert(P.niveauAtteint(total - 1) == i - 1)
+        assert(P.niveauAtteint(total) == i)
+        assert(P.niveauAtteint(total + 1) == i)
+    end
+end)
+
 verifier('etat : niveau, prochain seuil, reste et progression du palier courant', function()
     local debut = P.etat(0)
     assert(debut.niveau == 0 and debut.prochainSeuil == 80 and debut.reste == 80 and debut.progression == 0)

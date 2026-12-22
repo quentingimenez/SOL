@@ -49,6 +49,7 @@ Le [tableau des tests](tests.md) recense les contrôles et les commandes associ�
 | [`chantiers-techniques.md`](chantiers-techniques.md) | tu cherches ce qui doit être revu, corrigé ou ajouté pour que le code existant respecte ces règles |
 | [`anti-triche.md`](anti-triche.md) | tu veux savoir ce que le serveur décide, ce que le client applique encore et ce qui reste ouvert avant une ouverture au grand public |
 | [`qualite.md`](qualite.md) | tu modifies du code et tu veux savoir ce que la CI vérifie |
+| [`performances.md`](performances.md) | tu veux reproduire les mesures par mode, vérifier le coût des interfaces et préparer un essai à plusieurs |
 | [`debug-test.md`](debug-test.md) | tu veux les accès (ports, logs, console, admin) et les scénarios de test local |
 | [`pieges-fivem.md`](pieges-fivem.md) | tu touches au rendu, à la caméra, au ped ou à un natif, ou tu dois tester en jeu vite (outils d'essai, pièges mesurés) |
 | [`ajouter-un-modele.md`](ajouter-un-modele.md) | tu ajoutes un véhicule (ou une autre famille de modèles) et sa photo dans les menus |

@@ -22,6 +22,7 @@ local cache = {}     -- [kind] = { [id] = dataURL | false }
 local pending = {}   -- [reqId] = promise
 local nextReq = 0
 local requestBusy = false
+local activeKind, updated
 
 RegisterNetEvent('gf_thumbs:data', function(reqId, kind, result)
     local p = pending[reqId]
@@ -35,6 +36,8 @@ local refaites = {} -- [kind] = { [id] = true }
 
 RegisterNetEvent('gf_thumbs:updated', function(kind, id)
     if cache[kind] then cache[kind][id] = nil end
+    -- Une réponse déjà en route ne doit pas repeupler le cache avec l'ancienne photo.
+    if activeKind == kind then updated[id] = true end
     refaites[kind] = refaites[kind] or {}
     refaites[kind][id] = true
 end)
@@ -42,11 +45,9 @@ end)
 -- Fichier livré avec la ressource (files { 'thumbs/**/*.png' }) : affiché
 -- directement depuis le cache du jeu.
 local LOCAL_URL = 'https://cfx-nui-' .. GetCurrentResourceName() .. '/%s/%s/%s.png'
-local function urlLocale(kind, id)
-    if refaites[kind] and refaites[kind][id] then return nil end
-    if type(id) ~= 'string' or not id:match('^[%w_]+$') then return nil end
+local function urlLocale(kind, id, index)
     -- Liste publiée par le serveur (index.lua) : aucune lecture de fichier.
-    local livree = ThumbsIndex.livree(GlobalState.gf_thumbs_fichiers, kind, id)
+    local livree = ThumbsIndex.livree(index, kind, id)
     if livree == false then return nil end
     if livree == nil then
         local chemin = ('%s/%s/%s.png'):format(Config.Folder, kind, id)
@@ -55,23 +56,55 @@ local function urlLocale(kind, id)
     return LOCAL_URL:format(Config.Folder, kind, id)
 end
 
+-- Une lecture du state bag désérialise la liste entière. La lire au premier
+-- défaut du cache seulement et la libérer avant toute attente réseau.
+local function chercher(kind, ids, photos, out)
+    local index, indexLu, demandes
+    local recentes = refaites[kind]
+    local missing = {}
+    for _, id in ipairs(ids) do
+        local v = photos[id]
+        if v == nil and not (demandes and demandes[id]) then
+            if not (recentes and recentes[id]) and type(id) == 'string' and id:match('^[%w_]+$') then
+                if not indexLu then
+                    index = GlobalState.gf_thumbs_fichiers
+                    indexLu = true
+                end
+                v = urlLocale(kind, id, index)
+            end
+            if v then
+                photos[id] = v
+            else
+                demandes = demandes or {}
+                demandes[id] = true
+                missing[#missing + 1] = id
+            end
+        end
+        if v then out[id] = v end
+    end
+    return missing
+end
+
 local function get(kind, ids)
     if type(kind) ~= 'string' or type(ids) ~= 'table' then return {}, false end
     local debut = GetGameTimer()
     cache[kind] = cache[kind] or {}
-    local missing, out = {}, {}
-    for _, id in ipairs(ids) do
-        local v = cache[kind][id]
-        if v == nil then
-            v = urlLocale(kind, id)
-            if v then cache[kind][id] = v end
+    local photos, out = cache[kind], {}
+    local missing = chercher(kind, ids, photos, out)
+    if #missing > 0 and requestBusy then
+        repeat Wait(50) until not requestBusy
+        -- Le premier menu a pu recevoir les mêmes images (ou leur absence).
+        -- Une demande expirée ne laisse rien en cache et reste à envoyer.
+        local reste = {}
+        for _, id in ipairs(missing) do
+            local v = photos[id]
+            if v == nil then reste[#reste + 1] = id
+            elseif v then out[id] = v end
         end
-        if v == nil then missing[#missing + 1] = id
-        elseif v then out[id] = v end
+        missing = reste
     end
     if #missing == 0 then return out, true end
     local complete = true
-    while requestBusy do Wait(50) end
     requestBusy = true
     -- Des petits lots évitent les délais dépassés pour les catalogues volumineux.
     for start = 1, #missing, 8 do
@@ -82,6 +115,7 @@ local function get(kind, ids)
         nextReq = nextReq + 1
         local p = promise.new()
         pending[nextReq] = p
+        activeKind, updated = kind, {}
         TriggerServerEvent('gf_thumbs:request', nextReq, kind, batch)
         local reqId = nextReq
         SetTimeout(30000, function()
@@ -93,10 +127,11 @@ local function get(kind, ids)
         else
             local res = reply.result or {}
             for _, id in ipairs(batch) do
-                cache[kind][id] = res[id] or false
+                if not updated[id] then photos[id] = res[id] or false end
                 if res[id] then out[id] = res[id] end
             end
         end
+        activeKind, updated = nil, nil
     end
     requestBusy = false
     -- Repère de lenteur (journal client) : photos demandées au serveur.

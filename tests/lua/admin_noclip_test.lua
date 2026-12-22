@@ -76,8 +76,17 @@ toggle('vol')
 assert(frozen and not collision)
 local input=env.IsDisabledControlPressed
 env.IsDisabledControlPressed=noop
+local lirePosition, horloge, cap = env.GetEntityCoords, env.GetFrameTime, env.SetEntityHeading
+local lectures, deltas, caps, bloques = 0, 0, 0, 0
+env.GetEntityCoords=function() lectures=lectures+1 return pos end
+env.GetFrameTime=function() deltas=deltas+1 return 1/60 end
+env.SetEntityHeading=function(_,a) assert(a==0) caps=caps+1 end
+env.DisableControlAction=function(_,_,on) assert(on) bloques=bloques+1 end
 coroutine.wrap(hooks.tick)()
 assert(pos.x==412 and pos.y==-836 and pos.z==14.7,'immobile hors terrasse')
+assert(caps==1 and bloques==12, 'cap et contrôles même sans mouvement')
+assert(lectures==0 and deltas==0, ('immobile, position %d et durée %d'):format(lectures,deltas))
+env.GetEntityCoords, env.GetFrameTime, env.SetEntityHeading = lirePosition, horloge, cap
 env.IsDisabledControlPressed=input
 coroutine.wrap(hooks.tick)()
 assert(pos.x==412 and pos.y==-831 and pos.z==14.7,'vol local sans déplacement vers la terrasse')
@@ -86,3 +95,21 @@ assert(pos.x==412 and pos.y==-831 and pos.z==14.7)
 assert(not frozen and collision and alpha==255)
 toggle('vol')
 assert(not frozen)
+-- Même sans mouvement, la limite de terrasse et la molette restent actives.
+hooks['gf_admin:enService'](true,false)
+env.TerrassePrete=true
+pos=vec(150,0,1800)
+env.IsDisabledControlPressed=noop
+env.IsDisabledControlJustPressed=function(_,k) return k==15 end
+toggle('vol')
+coroutine.wrap(hooks.tick)()
+assert(math.abs(pos.x-120)<1e-6 and pos.z==1650)
+env.IsDisabledControlJustPressed=noop
+env.IsDisabledControlPressed=function(_,k) return k==34 end
+coroutine.wrap(hooks.tick)()
+assert(math.abs(pos.x-117)<1e-6, 'la molette à l’arrêt change le cran')
+env.IsDisabledControlPressed=function(_,k) return k==36 end
+coroutine.wrap(hooks.tick)()
+assert(math.abs(pos.z-1647)<1e-6)
+toggle('vol')
+hooks['gf_admin:enService'](false)

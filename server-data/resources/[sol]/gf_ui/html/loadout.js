@@ -9,7 +9,8 @@ const LoadoutGrid = (() => {
     const ORDER = ["Fusil d'assaut", 'Mitraillette', 'Fusil à pompe', 'Pistolet', 'Précision'];
     const HEX = /^#[0-9a-f]{6}$/i;
     let coloris = {};
-    let weapons = [];
+    let weapons = new Map();
+    let all = [], lastGrid, lastCategory;
     let category = '';
     const shown = {}; // famille -> id du coloris affiché
 
@@ -18,7 +19,7 @@ const LoadoutGrid = (() => {
         return entry && typeof entry.famille === 'string' && HEX.test(entry.couleur) ? entry.famille : null;
     }
 
-    function byId(id) { return weapons.find(w => w.id === id); }
+    function byId(id) { return weapons.get(id); }
 
     // Deux coloris différents d'une même arme : on n'en garde qu'un dans le choix.
     function sameFamily(a, b) {
@@ -46,13 +47,15 @@ const LoadoutGrid = (() => {
     }
 
     function setData(list, colors) {
-        weapons = Array.isArray(list) ? list : [];
+        weapons = new Map((Array.isArray(list) ? list : []).map(w => [w.id, w]));
         if (colors && typeof colors === 'object') coloris = colors;
+        all = groups();
+        lastGrid = null;
     }
 
     function groups() {
         const list = [];
-        const byFamily = {};
+        const byFamily = Object.create(null);
         weapons.forEach(weapon => {
             const fam = familyOf(weapon);
             if (fam && byFamily[fam]) { byFamily[fam].members.push(weapon); return; }
@@ -65,9 +68,7 @@ const LoadoutGrid = (() => {
 
     function categoryOf(group) { return group.members[0].category || 'Autre'; }
 
-    // grid : conteneur des cartes ; bar : conteneur des onglets ; selected : ids choisis
-    function render({ grid, bar, selected, el, weaponIcon, onPick }) {
-        const all = groups();
+    function tabs(grid, bar, el, onPick) {
         const count = { '': all.length };
         const cats = [];
         all.forEach(g => {
@@ -92,14 +93,29 @@ const LoadoutGrid = (() => {
                 bar.appendChild(chip);
             });
         }
+    }
 
+    // Un clic peut déplacer deux numéros, modifier un coloris, ou laisser
+    // toutes les cartes intactes. Les miniatures arrivent aussi après coup.
+    function render({ grid, bar, selected, el, weaponIcon, onPick, photos }) {
         const scrollTop = grid.scrollTop;
-        grid.replaceChildren();
+        const rebuild = lastGrid !== grid || lastCategory !== category;
+        if (rebuild) {
+            tabs(grid, bar, el, onPick);
+            grid.replaceChildren();
+            lastGrid = grid;
+            lastCategory = category;
+        }
         all.forEach(group => {
             if (category && categoryOf(group) !== category) return;
             const picked = group.members.find(w => selected.includes(w.id));
             const weapon = picked || group.members.find(w => w.id === shown[group.family]) || group.members[0];
             const index = selected.indexOf(weapon.id);
+            const photo = photos?.[weapon.name];
+            if (group.weapon === weapon && group.index === index && group.photo === photo) {
+                if (rebuild) grid.appendChild(group.card);
+                return;
+            }
             const card = el('div', 'lo-card' + (index >= 0 ? ' on' : ''));
             card.setAttribute('role', 'button');
             card.setAttribute('aria-pressed', index >= 0 ? 'true' : 'false');
@@ -127,12 +143,17 @@ const LoadoutGrid = (() => {
                 });
                 card.appendChild(row);
             }
-            grid.appendChild(card);
+            if (rebuild) grid.appendChild(card);
+            else grid.replaceChild(card, group.card);
+            group.card = card;
+            group.weapon = weapon;
+            group.index = index;
+            group.photo = photo;
         });
-        grid.scrollTop = scrollTop;
+        if (rebuild) grid.scrollTop = scrollTop;
     }
 
-    return { setData, sameFamily, place, render };
+    return { setData, byId, sameFamily, place, render };
 })();
 
 // Tests node (tests/js/loadout_place.test.js) : sans effet dans le jeu.

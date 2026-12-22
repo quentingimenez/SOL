@@ -106,7 +106,7 @@ local function publicLoadout(row, catalog, defaults)
 end
 
 local function equipment(rows)
-    if GetResourceState('gf_core') ~= 'started' then return end
+    if #rows == 0 or GetResourceState('gf_core') ~= 'started' then return end
     local ok, weapons, defaults = pcall(function()
         return exports.gf_core:GetWeaponCatalog(), exports.gf_core:GetStarterWeapons()
     end)
@@ -141,18 +141,12 @@ local function requete(methode, sql, params, suite)
     end
 end
 
-local function joueursEnLigne()
-    local liste, parIdentifiant = {}, {}
+local function joueursEnLigne(visiter)
     for _, id in ipairs(GetPlayers()) do
         local src = tonumber(id)
         local identifiant = src and GFStats.identifierOf(src)
-        if identifiant then
-            local joueur = { id = src, nom = GFStats.nameOf(src), identifiant = identifiant }
-            liste[#liste + 1] = joueur
-            parIdentifiant[identifiant] = joueur
-        end
+        if identifiant then visiter(src, identifiant) end
     end
-    return liste, parIdentifiant
 end
 
 local function listeAmis(src, suite)
@@ -164,7 +158,14 @@ end
 
 local function envoyerAmis(src)
     listeAmis(src, function(lignes)
-        local _, enLigne = joueursEnLigne()
+        local enLigne = {}
+        if #lignes > 0 then
+            local amis = {}
+            for _, ligne in ipairs(lignes) do amis[ligne.friend_identifier] = true end
+            joueursEnLigne(function(joueur, id)
+                if amis[id] then enLigne[id] = { id = joueur, nom = GFStats.nameOf(joueur) } end
+            end)
+        end
         local client, identifiants = GFSocial.amis(lignes, enLigne)
         derniereListe[src] = identifiants
         envoyer(src, 'friends', client)
@@ -182,13 +183,27 @@ RegisterNetEvent('gf_stats:leaderboard', function()
     ]], { GFSocial.TAILLE_CLASSEMENT }, function(lignes)
         local top = GFSocial.classement(type(lignes) == 'table' and lignes or {})
         equipment(top)
-        local _, online = joueursEnLigne()
-        for index, row in ipairs(top) do
-            local player = online[lignes[index].identifier]
-            if player then row.onlineId = player.id end
-        end
         local moi = GFStats.identifierOf(src)
+        local parId = {}
+        for index, row in ipairs(top) do
+            local id = lignes[index].identifier
+            if id then parId[id] = row end
+        end
+        if #top > 0 then
+            joueursEnLigne(function(joueur, id)
+                local row = parId[id]
+                if row then row.onlineId = joueur end
+            end)
+        end
         if not moi then return envoyer(src, 'leaderboard', { top = top }) end
+        -- Le ORDER BY départage aussi les ex æquo par identifiant, comme le
+        -- COUNT ci-dessous. Le rang est donc déjà connu dans le top.
+        local maLigne = parId[moi]
+        if maLigne then
+            return envoyer(src, 'leaderboard', {
+                top = top, me = { rank = maLigne.rank, attackWins = maLigne.attackWins },
+            })
+        end
         requete('single', [[
             SELECT attack_wins, 1 + (SELECT COUNT(*) FROM gf_stats_players o
                 WHERE o.matches > 0 AND (
@@ -218,7 +233,10 @@ RegisterNetEvent('gf_stats:search', function(texte)
     listeAmis(src, function(lignes)
         local amis = {}
         for _, ligne in ipairs(lignes) do amis[ligne.friend_identifier] = true end
-        local joueurs = joueursEnLigne()
+        local joueurs = {}
+        joueursEnLigne(function(joueur, id)
+            joueurs[#joueurs + 1] = { id = joueur, nom = GFStats.nameOf(joueur), identifiant = id }
+        end)
         envoyer(src, 'search', GFSocial.rechercher(joueurs, src, texte, amis))
     end)
 end)

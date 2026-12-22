@@ -19,7 +19,7 @@ function T.nouveau(reglages)
         reglages = reglages,
         version = 1,  -- augmente à chaque changement de score
         lu = nil,     -- dernier tableau lu, réutilisé tant que la version ne change pas
-        joueurs = {}, -- [src] = { ouvert, cle, complet, legerA, completA }
+        joueurs = {}, -- [src] = { ouvert, cle, verifie, complet, legerA, completA }
     }
 end
 
@@ -106,11 +106,13 @@ function T.envois(etat, joueurs, maintenant, fin, lecture)
             if j.complet ~= etat.version and passe(j.completA, R.fullMs, maintenant) then
                 local lu = lire(etat, lecture)
                 j.complet, j.cle, j.completA = etat.version, cleLegere(lu, src), maintenant
+                j.verifie = etat.version
                 liste[#liste + 1] = { src = src, data = tableau(lu, lu.data.rows, src) }
             end
-        elseif passe(j.legerA, R.lightMs, maintenant) then
+        elseif j.verifie ~= etat.version and passe(j.legerA, R.lightMs, maintenant) then
             local lu = lire(etat, lecture)
             local cle = cleLegere(lu, src)
+            j.verifie = etat.version
             if cle ~= j.cle then
                 local lignes = lignesLegeres(etat, lu, src)
                 j.cle, j.legerA = cle, maintenant

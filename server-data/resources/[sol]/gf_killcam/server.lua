@@ -78,9 +78,12 @@ local function identifiantValide(valeur)
 end
 
 -- Joueur connecté : identifiant entier de 1 au moins, présent sur le serveur.
+-- Le nom vaut pour ce contrôle uniquement. Relire la présence après chaque attente.
 local function joueurConnecte(src)
     local id = entier(src)
-    return id ~= nil and id >= 1 and GetPlayerName(src) ~= nil
+    if id == nil or id < 1 then return false end
+    local nom = GetPlayerName(src)
+    return nom ~= nil, nom
 end
 
 -- Vrai si le joueur a le droit de voir la liste. Sous pcall : une ressource gf_core indisponible
@@ -209,7 +212,8 @@ AddEventHandler('gf:playerKilled', function(victime, tueur, arme, mode, depart)
     if type(mode) ~= 'string' or Config.Modes[mode] ~= true then return end
     local id = entier(victime)
     if id == nil or id < 1 then return end
-    if not joueurConnecte(tueur) or tueur == victime then return end
+    local present, nomTueur = joueurConnecte(tueur)
+    if not present or tueur == victime then return end
 
     local maintenant = GetGameTimer()
     -- Durée demandée au tueur : bornée à 3..12 secondes.
@@ -219,16 +223,17 @@ AddEventHandler('gf:playerKilled', function(victime, tueur, arme, mode, depart)
     -- Une victime qui a coupé la killcam est traitée comme une victime absente :
     -- rien ne lui est annoncé ni relayé, et elle n'attend pas. Le clip reste
     -- demandé au tueur, pour les admins.
-    local victimeAbsente = not joueurConnecte(id) or SansKillcam[id] == true
+    local nomVictime = GetPlayerName(id)
+    local victimeAbsente = nomVictime == nil or SansKillcam[id] == true
 
     Tickets[ticket] = {
         victime = id,
         tueur = tueur,
         meta = {
             durationMs = durationMs,
-            killerName = GetPlayerName(tueur),
+            killerName = nomTueur,
             killerId = tueur,
-            victimName = GetPlayerName(id) or '?',
+            victimName = nomVictime or '?',
             victimId = id,
             weapon = entier(arme) or 0,
             mode = mode,
@@ -247,7 +252,7 @@ AddEventHandler('gf:playerKilled', function(victime, tueur, arme, mode, depart)
     -- aussitôt l'écran d'attente.
     if not victimeAbsente then
         Attentes[id] = { id = ticket, fin = maintenant + Config.Video.WaitMs }
-        TriggerClientEvent('gf_killcam:pending', id, ticket, GetPlayerName(tueur) or '?')
+        TriggerClientEvent('gf_killcam:pending', id, ticket, nomTueur or '?')
     end
     SetTimeout(Config.Video.WaitMs, function()
         abandonner(ticket)

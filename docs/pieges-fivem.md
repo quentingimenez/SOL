@@ -304,11 +304,18 @@ essai**.
   `type(def.canJoin) ~= 'function'`, et le registre refuse le contrat
   (`RegisterMode refusé : attack par gf_attack (canJoin invalide)`, vu au
   démarrage après C23). Le contrat nomme donc l'export à appeler
-  (`canJoinExport = 'CanJoin'`) et gf_core appelle
-  `exports[def.resource][def.canJoinExport](...)`, sans connaître la ressource
-  ni la fonction.
-- **Même règle pour les callbacks de dégâts** : `allowDamageExport` remplace la
-  fonction `allowDamage` du contrat.
+  (`canJoinExport = 'CanJoin'` ou `allowDamageExport = 'AllowDamage'`).
+- **Un export Lua appelé par son nom attend un receveur.** L'écriture
+  `ressource:AllowDamage(tireur, victime)` le fournit automatiquement.
+  Avec un nom dynamique, écrire `local ressource = exports[def.resource]`
+  puis `ressource[def.allowDamageExport](ressource, tireur, victime)`.
+  Le relais Cfx retire le premier argument. Le défaut passe inaperçu
+  pour un export sans paramètre comme `CanJoin()`. Sur le serveur de test,
+  l'appel sans receveur pour les joueurs 21 et 32 ne transmettait que 32.
+  Le registre refusait alors un adversaire en Domination. En Redzone,
+  la lecture d'une victime absente pouvait déclencher le traitement d'erreur
+  du mode. Le harnais `tests/lua/lib/monde.lua` reproduit le comportement
+  du relais dans `tests/lua/performance_modes_test.lua`.
 - **Un rappel (`cb`, `suite`) reçu de FiveM n'est pas `type(cb) == 'function'`.**
   Passé à l'export d'une autre ressource, ou donné à un callback NUI, il arrive
   comme une référence de fonction : une table avec `__call` (`funcref_mt` dans

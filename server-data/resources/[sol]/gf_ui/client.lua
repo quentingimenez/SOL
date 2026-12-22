@@ -357,16 +357,20 @@ local weaponPhotoRequests = {}
 local currentWeapons = nil
 
 requestWeaponPhotos = function(list)
-    if type(list) ~= 'table' or GetResourceState('gf_thumbs') ~= 'started' then return end
-    local names = {}
+    if type(list) ~= 'table' then return end
+    local names
     for _, weapon in ipairs(list) do
         local name = weapon.name
-        if type(name) == 'string' and name:match('^[%w_]+$') and not weaponPhotoRequests[name] then
+        if type(name) == 'string' and not weaponPhotoRequests[name] and name:match('^[%w_]+$') then
+            if not names then
+                if GetResourceState('gf_thumbs') ~= 'started' then return end
+                names = {}
+            end
             weaponPhotoRequests[name] = true
             names[#names + 1] = name
         end
     end
-    if #names == 0 then return end
+    if not names then return end
     CreateThread(function()
         local ok, photos = pcall(function() return exports.gf_thumbs:Get('weapons', names) end)
         if not ok or type(photos) ~= 'table' then

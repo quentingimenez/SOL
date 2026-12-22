@@ -57,8 +57,9 @@ local function vec(x, y, z)
 end
 
 local function nouveauServeur()
-    local sv = { ms = 1000000, envois = {}, journal = {}, noms = {} }
-    local handlers, commandes, boucle, centre = {}, {}, nil, nil
+    local sv = { ms = 1000000, envois = {}, journal = {}, noms = {}, api = {}, ecarts = {},
+        tris = 0, assemblages = 0, peds = 0, positions = 0, lecturesNoms = 0 }
+    local handlers, commandes, boucle, echantillon, centre = {}, {}, nil, nil, nil
     local function ecouter(nom, fn)
         handlers[nom] = handlers[nom] or {}
         table.insert(handlers[nom], fn)
@@ -69,7 +70,11 @@ local function nouveauServeur()
         Peut = function() return true end,
     }, { __index = function() return function() end end })
     local env = setmetatable({
-        exports = setmetatable({ gf_core = core }, { __call = function() end }),
+        exports = setmetatable({ gf_core = core }, { __call = function(_, nom, fn) sv.api[nom] = fn end }),
+        table = setmetatable({
+            sort = function(...) sv.tris = sv.tris + 1 return table.sort(...) end,
+            concat = function(...) sv.assemblages = sv.assemblages + 1 return table.concat(...) end,
+        }, { __index = table }),
         os = setmetatable({ time = function() return sv.ms // 1000 end }, { __index = os }),
         print = function(texte) sv.journal[#sv.journal + 1] = texte end,
         vector2 = vec, vector3 = vec,
@@ -80,14 +85,20 @@ local function nouveauServeur()
             if nom == 'gf_redzone:map' then centre = data.center end
             sv.envois[#sv.envois + 1] = { nom = nom, cible = cible, data = data }
         end,
-        CreateThread = function(fn) boucle = coroutine.create(fn) end,
+        CreateThread = function(fn) echantillon, boucle = boucle, coroutine.create(fn) end,
         Wait = function(ms) coroutine.yield(ms) end,
         SetTimeout = function() end,
         GetGameTimer = function() return sv.ms end,
-        GetPlayerName = function(src) return sv.noms[src] or ('Joueur_%04d'):format(src) end,
-        GetPlayerPed = function(src) return src end,
-        GetEntityCoords = function() return vec(centre.x, centre.y, 0.0) end,
-        GetVehiclePedIsIn = function() return 0 end,
+        GetPlayerName = function(src)
+            sv.lecturesNoms = sv.lecturesNoms + 1
+            return sv.noms[src] or ('Joueur_%04d'):format(src)
+        end,
+        GetPlayerPed = function(src) sv.peds = sv.peds + 1 return sv.absent == src and 0 or src end,
+        GetEntityCoords = function(src)
+            sv.positions = sv.positions + 1
+            return vec(centre.x + (sv.ecarts[src] or 0), centre.y, 0.0)
+        end,
+        GetVehiclePedIsIn = function(src) return sv.vehicule == src and 7 or 0 end,
         GetResourceState = function() return 'stopped' end,
         GetCurrentResourceName = function() return 'gf_redzone' end,
         GetPlayers = function() return {} end,
@@ -98,6 +109,12 @@ local function nouveauServeur()
         assert(loadfile(chemin, 't', env))()
     end
     assert(coroutine.resume(boucle))
+    assert(coroutine.resume(echantillon))
+    function sv.echantillonner()
+        sv.ms = sv.ms + 100
+        local ok, delai = coroutine.resume(echantillon)
+        assert(ok and delai == 100)
+    end
 
     function sv.emettre(nom, src, ...)
         env.source = src
@@ -141,6 +158,92 @@ local function ligneDe(data, nom)
     for _, ligne in ipairs(data.rows) do
         if ligne.cells[2] == nom then return ligne end
     end
+end
+
+-- Les lectures du tireur ne sont pas répétées et un tir impossible
+-- n'interroge jamais la victime. Carte initiale de rayon 70 m.
+do
+    local sv = partie(48)
+    local function tir(attendu, peds, positions, motif)
+        sv.peds, sv.positions = 0, 0
+        T.equal(sv.api.AllowDamage(1, 2), attendu, motif)
+        T.equal(sv.peds, peds, motif .. ' / personnages')
+        T.equal(sv.positions, positions, motif .. ' / positions')
+    end
+    sv.absent = 1
+    tir(false, 1, 0, 'tireur absent')
+    sv.absent, sv.vehicule = nil, 1
+    tir(false, 1, 0, 'tireur en voiture')
+    sv.vehicule, sv.ecarts[1] = nil, 71.01
+    tir(false, 1, 1, 'tireur dehors')
+    sv.peds = 0
+    sv.ecarts[101] = 80
+    T.check(not sv.api.CanChangeWeapons(101), 'pas de casier Redzone pour un non-participant')
+    T.equal(sv.peds, 0, 'aucune lecture pour un non-participant')
+    T.check(sv.api.CanChangeWeapons(1), 'casier hors marge')
+    T.equal(sv.peds, 1, 'un personnage pour le casier')
+    sv.ecarts[1] = 71
+    T.check(not sv.api.CanChangeWeapons(1), 'casier à la limite')
+    tir(true, 2, 2, 'tireur juste dans la marge')
+    sv.absent = 2
+    tir(false, 2, 1, 'victime absente')
+    sv.absent, sv.ecarts[2] = nil, 70
+    tir(false, 2, 2, 'victime à la limite')
+    sv.ecarts[2] = 68
+    sv.echantillonner()
+    tir(true, 2, 2, 'victime dedans')
+    sv.ecarts[2] = 69.5
+    sv.echantillonner()
+    tir(false, 2, 2, 'victime en sortie rapide')
+    sv.commande('endgame')
+    tir(false, 0, 0, 'fin de partie')
+    sv.echantillonner()
+    T.equal(sv.positions, 0, 'aucune vitesse à échantillonner pendant le podium')
+    sv.commande('nextmap')
+    tir(true, 2, 2, 'nouvelle carte sans la vitesse de la précédente')
+end
+
+-- Une seule version du classement pour le HUD, le tableau et le podium.
+do
+    local sv = partie(100)
+    local function hud(src)
+        for i = #sv.envois, 1, -1 do
+            local e = sv.envois[i]
+            if e.nom == 'gf_ui:hud' and e.cible == src then return e.data end
+        end
+    end
+    T.equal(sv.tris, 1, 'un tri initial malgré deux affichages')
+    sv.tris, sv.assemblages = 0, 0
+    sv.secondes(60)
+    T.equal(sv.tris, 0, 'aucun tri pendant une minute stable')
+    T.equal(sv.assemblages, 0, 'aucune clé de tableau reconstruite sans changement')
+    T.equal(hud(1).timer, 535, 'le décompte continue')
+    sv.lecturesNoms = 0
+    for i = 2, 6 do sv.tuer(i, 1) end
+    T.equal(sv.lecturesNoms, 1, 'un nom pour annoncer la série à tous')
+    sv.ouvrir(1, true)
+    sv.secondes(4)
+    T.equal(sv.tris, 1, 'un seul tri après les kills, y compris à l’ouverture')
+    T.equal(hud(1).subtitle, 'Classement : 1er / 100', 'premier du classement')
+    T.equal(hud(1).left.value, 5, 'HUD actualisé à la série')
+    T.equal(hud(2).right.value, 1, 'la victime aussi')
+    sv.partir(2)
+    sv.secondes(1)
+    T.equal(hud(1).subtitle, 'Classement : 1er / 99', 'HUD après départ')
+    sv.rejoindre(2)
+    sv.secondes(1)
+    T.equal(hud(2).right.value, 0, 'retour sans la mort précédente')
+    T.equal(hud(1).subtitle, 'Classement : 1er / 100', 'HUD après retour')
+    sv.tris, sv.assemblages = 0, 0
+    sv.commande('endgame')
+    T.equal(sv.assemblages, 1, 'un seul assemblage du podium')
+    sv.secondes(1)
+    T.equal(sv.tris, 0, 'aucun tri supplémentaire pour le podium')
+    T.equal(hud(1).subtitle, 'Nouvelle partie dans', 'fin malgré le classement inchangé')
+    sv.commande('nextmap')
+    sv.secondes(1)
+    T.equal(hud(1).title, 'Redzone · Vespucci Beach', 'titre de la nouvelle carte')
+    T.equal(hud(1).left.value, 0, 'nouvelle carte sans la série précédente')
 end
 
 -- Une mort toutes les 45 s par joueur, victime tirée au sort.

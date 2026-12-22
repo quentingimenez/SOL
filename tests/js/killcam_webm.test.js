@@ -191,6 +191,52 @@ function construire(chunks, options) {
 
 /* --- Tests ---------------------------------------------------------------- */
 
+test('aucun nouveau tri des 240 images déjà ordonnées par l’anneau', () => {
+  const ring = createRing();
+  for (const chunk of serie(240)) ring.push(chunk);
+  const extrait = ring.select(1e7, 1e7, 3e7);
+  assert.equal(extrait.length, 240);
+  const trier = Array.prototype.sort;
+  let clip, tris = 0;
+  try {
+    Array.prototype.sort = function (...args) {
+      tris += 1;
+      return trier.apply(this, args);
+    };
+    clip = construire(extrait);
+  } finally {
+    Array.prototype.sort = trier;
+  }
+  assert.equal(tris, 0);
+  assert.equal(analyser(clip).blocs.flatMap(c => c.blocs).length, 240);
+});
+
+test('WebM identique à l’octet près, y compris désordre, égalités et limite du temps relatif', () => {
+  // Référence produite avant optimisation. À 32767 ms le bloc reste dans
+  // le premier cluster. À 32768 ms le temps relatif signé déborderait.
+  const reference = Buffer.from(
+    '1a45dfa39f4286810142f7810142f2810442f381084282847765626d428781024285810218538067' +
+    '01ffffffffffffff1549a966ac2ad7b1830f42404d808a67665f6b696c6c63616d57418a67665f6b' +
+    '696c6c63616d44898840e00560000000001654ae6ba8aea6d7810173c581018381019c8100868556' +
+    '5f56503823e38384027bc86be088b0820356ba8201e01f43b675abe78100a3868100008000ffa386' +
+    '8100000001fea3868100000002fda3868100010003fca386817fff0004fb1f43b6758ce7828000a3' +
+    '868100000005fa1f43b67594e7828001a3868100008006f9a3868100000007f8', 'hex');
+  const offsets = [0, 0, 499, 500, 32767499, 32767500, 32768500, 32768500];
+  const chronologie = offsets.map((us, i) => Object.freeze({
+    timestampUs: 55112233 + us,
+    keyFrame: i === 0 || i === 6,
+    data: Uint8Array.of(i, 255 - i),
+  }));
+  const desordre = [4, 0, 6, 2, 7, 5, 1, 3].map(i => chronologie[i]);
+  for (const source of [Object.freeze(chronologie), Object.freeze(desordre)]) {
+    const clip = construire(source, { maxClipBytes: reference.length });
+    assert.deepEqual(Buffer.from(clip), reference);
+    assert.throws(() => construire(source, { maxClipBytes: reference.length - 1 }), /trop volumineux/);
+  }
+  const tri = construire(chronologie);
+  assert.deepEqual(analyser(tri).blocs.map(c => c.timecode), [0, 32768, 32769]);
+});
+
 test('en-tete EBML : magie et DocType webm', () => {
   const bytes = construire(serie(4));
   assert.deepEqual(Array.from(bytes.subarray(0, 4)), [0x1A, 0x45, 0xDF, 0xA3]);
@@ -314,6 +360,13 @@ test('options par defaut et entrees invalides', () => {
   assert.throws(() => buildWebm([{ timestampUs: 0 }], {}), /donnees absentes/);
   assert.throws(() => buildWebm([{ data: new Uint8Array([1]) }], {}), /horodatage invalide/);
   assert.throws(() => buildWebm(null, {}), /aucun chunk/);
+  for (const timestampUs of [-1, Infinity, NaN, '0']) {
+    assert.throws(() => construire([chunkAt(0), { timestampUs, data: Uint8Array.of(1) }]),
+      /horodatage invalide a l index 1/);
+  }
+  for (const data of [null, new Uint8Array(0), { length: '3' }]) {
+    assert.throws(() => construire([chunkAt(0), { timestampUs: 1, data }]), /donnees absentes a l index 1/);
+  }
 });
 
 test('la signature binaire est fixe, la taille du premier élément reste variable', () => {

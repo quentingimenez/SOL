@@ -23,6 +23,14 @@
     return w > 0 && w <= 1280 && h > 0 && h <= 4096;
   }
 
+  function octets(texte) {
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(texte);
+    const binaire = atob(texte);
+    const data = new Uint8Array(binaire.length);
+    for (let i = 0; i < binaire.length; i++) data[i] = binaire.charCodeAt(i);
+    return data;
+  }
+
   function creer(canvas, session, affichee, demanderCle) {
     const ctx = canvas.getContext('2d', { alpha: false });
     const lots = new Map(), infos = new Map(), file = [];
@@ -135,9 +143,7 @@
           continue;
         }
         try {
-          const binaire = atob(f.data);
-          const data = new Uint8Array(binaire.length);
-          for (let i = 0; i < binaire.length; i++) data[i] = binaire.charCodeAt(i);
+          const data = octets(f.data);
           if (!valide(data, f.key)) {
             liberer();
             signalerPerte();

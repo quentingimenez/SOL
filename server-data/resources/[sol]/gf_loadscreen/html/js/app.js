@@ -78,36 +78,61 @@
   taille();
   for (let i = 0; i < 60; i++) {
     parts.push({ x: Math.random(), y: Math.random(), v: 0.015 + Math.random() * 0.04,
-      r: 0.8 + Math.random() * 2.2, ph: Math.random() * 6.28, blanc: Math.random() < 0.3 });
+      r: 0.8 + Math.random() * 2.2, ph: Math.random() * 6.28, couleur: Math.random() < 0.3 ? '#e1ffe1' : '#3dff57' });
   }
 
   // ---------- boucle ----------
   const etape = $('etape');
   const pourcent = $('pourcent');
   const remplissage = $('remplissage');
+  let precedent, cible, libelle, largeur, entier, fini;
+  function progression(dt) {
+    // Les événements de FiveM changent la cible. Le lissage continue entre
+    // deux événements, sans réécrire les éléments dont le rendu est identique.
+    if (etat !== precedent) {
+      precedent = etat;
+      cible = C.cible(etat);
+      const texte = C.libelle(etat);
+      if (texte !== libelle) etape.textContent = libelle = texte;
+    } else if (affiche === cible) {
+      return;
+    }
+    affiche = C.lisser(affiche, cible, dt);
+    const tailleBarre = affiche.toFixed(2) + '%';
+    const pc = Math.floor(affiche);
+    const complet = C.termine(etat) && affiche >= 99.9;
+    if (tailleBarre !== largeur) remplissage.style.width = largeur = tailleBarre;
+    if (pc !== entier) {
+      entier = pc;
+      pourcent.textContent = pc + ' %';
+    }
+    if (complet !== fini) {
+      fini = complet;
+      corps.classList.toggle('fini', fini);
+    }
+  }
+
   let avant = performance.now();
   function image(maintenant) {
     const dt = Math.min((maintenant - avant) / 1000, 0.1);
     avant = maintenant;
 
-    affiche = C.lisser(affiche, C.cible(etat), dt);
-    remplissage.style.width = affiche.toFixed(2) + '%';
-    pourcent.textContent = Math.floor(affiche) + ' %';
-    etape.textContent = C.libelle(etat);
-    corps.classList.toggle('fini', C.termine(etat) && affiche >= 99.9);
+    progression(dt);
 
     ctx.clearRect(0, 0, W, H);
+    let couleur;
     for (const p of parts) {
       p.y -= p.v * dt;
       if (p.y < -0.05) { p.y = 1.05; p.x = Math.random(); }
       p.ph += dt;
       const x = (p.x + Math.sin(p.ph * 0.6) * 0.01) * W;
-      const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(p.ph * 1.7));
-      ctx.fillStyle = p.blanc ? `rgba(225,255,225,${a})` : `rgba(61,255,87,${a})`;
+      if (couleur !== p.couleur) ctx.fillStyle = couleur = p.couleur;
+      ctx.globalAlpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(p.ph * 1.7));
       ctx.beginPath();
       ctx.arc(x, p.y * H, p.r, 0, 6.2832);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
     requestAnimationFrame(image);
   }
   requestAnimationFrame(image);

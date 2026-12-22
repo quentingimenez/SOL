@@ -92,11 +92,13 @@ local function camPosition()
     return p, view
 end
 
-local function updateCam()
+local function updateCam(still)
     if not E.cam then return end
-    local p, view = camPosition()
-    SetCamCoord(E.cam, p.x, p.y, p.z)
-    SetCamRot(E.cam, view.pitch, 0.0, view.yaw, 2)
+    if not still then
+        local p, view = camPosition()
+        SetCamCoord(E.cam, p.x, p.y, p.z)
+        SetCamRot(E.cam, view.pitch, 0.0, view.yaw, 2)
+    end
     SetFocusPosAndVel(E.pos.x, E.pos.y, E.refZ, 0.0, 0.0, 0.0)
 end
 
@@ -181,8 +183,9 @@ local function stateForUi()
     }
 end
 
-local function sendState()
-    SendNUIMessage({ type = 'state', state = stateForUi(), maps = E.maps })
+-- La page conserve le catalogue entre l'ouverture et ses mises à jour.
+local function sendState(maps)
+    SendNUIMessage({ type = 'state', state = stateForUi(), maps = maps })
 end
 
 local function toast(msg, isError)
@@ -224,7 +227,7 @@ local function openEditor(maps)
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(false)
     holdPlayer()
-    sendState()
+    sendState(E.maps)
 end
 
 local function stopEditing()
@@ -455,13 +458,13 @@ RegisterNetEvent('gf_maps:saved', function(maps, id)
     elseif not id then
         toast('Map supprimée')
     end
-    sendState()
+    sendState(E.maps)
 end)
 
 -- Liste mise à jour (map cochée / décochée)
 RegisterNetEvent('gf_maps:list', function(maps)
     E.maps = maps
-    sendState()
+    sendState(E.maps)
 end)
 
 RegisterNUICallback('toggle', function(d, cb)
@@ -479,14 +482,17 @@ local function marker(t, x, y, z, sx, sy, sz, r, g, b, a, faceCam)
         false, faceCam or false, 2, false, nil, nil, false)
 end
 
-local function thickLine(a, b, w, r, g, bl, al)
-    local dx, dy = b.x - a.x, b.y - a.y
-    local len = math.sqrt(dx * dx + dy * dy)
-    if len < 0.01 then return end
-    local px, py = -dy / len * w, dx / len * w
-    local za, zb = a.z + 0.6, b.z + 0.6
-    local x1, y1, x2, y2 = a.x + px, a.y + py, b.x + px, b.y + py
-    local x3, y3, x4, y4 = b.x - px, b.y - py, a.x - px, a.y - py
+-- Une ligne par point de départ. La clé faible libère les points retirés.
+local lines = setmetatable({}, { __mode = 'k' })
+local function thickLine(a, b, w, r, g, bl, al, arrow)
+    local s = lines[a]
+    if not s or s.to ~= b or s.width ~= w or s.arrow ~= arrow then
+        s = GFMapsCamera.segment(a, b, w, arrow)
+        lines[a] = s
+    end
+    if not s or not IsSphereVisible(s.x, s.y, s.z, s.radius) then return end
+    local za, zb = s.za, s.zb
+    local x1, y1, x2, y2, x3, y3, x4, y4 = s.x1, s.y1, s.x2, s.y2, s.x3, s.y3, s.x4, s.y4
     DrawPoly(x1, y1, za, x2, y2, zb, x3, y3, zb, r, g, bl, al)
     DrawPoly(x3, y3, zb, x4, y4, za, x1, y1, za, r, g, bl, al)
     DrawPoly(x3, y3, zb, x2, y2, zb, x1, y1, za, r, g, bl, al)
@@ -512,11 +518,7 @@ local function drawEdit()
         for _, sp in ipairs(m.garages) do
             marker(1, sp.x, sp.y, sp.z - 1.0, s * 2.0, s * 2.0, 3.0, 70, 150, 255, 200)
             marker(36, sp.x, sp.y, sp.z + s, s, s, s, 70, 150, 255, 230, true)
-            if m.center then
-                local h = math.rad(headingTo(sp, m.center))
-                local tip = { x = sp.x - math.sin(h) * s * 4.0, y = sp.y + math.cos(h) * s * 4.0, z = sp.z }
-                thickLine(sp, tip, s * 0.25, 70, 150, 255, 220)
-            end
+            if m.center then thickLine(sp, m.center, s * 0.25, 70, 150, 255, 220, s * 4.0) end
         end
         if E.hover and E.step <= 3 then
             marker(1, E.hover.x, E.hover.y, E.hover.z - 1.0, s, s, 3.0, 255, 255, 255, 150)
@@ -551,7 +553,7 @@ end
 
 -- ---------------------------------------------------------------- Boucle de l'éditeur
 CreateThread(function()
-    local nextGround = 0
+    local nextGround, height = 0, nil
     while true do
         if not E.open then
             Wait(300)
@@ -562,23 +564,27 @@ CreateThread(function()
             HideHudAndRadarThisFrame()
 
             if E.editing and E.cam then
-                local dt = GetFrameTime()
                 local lr = GetDisabledControlNormal(0, 30)  -- gauche / droite
                 local ud = GetDisabledControlNormal(0, 31)  -- avant / arrière
-                local speed = E.height * 1.1 * dt
-                if IsDisabledControlPressed(0, 21) then speed = speed * 2.5 end
-                local dx, dy = GFMapsCamera.move(lr, ud, speed, camView().yaw)
-                E.pos = vector2(E.pos.x + dx, E.pos.y + dy)
-
-                if GetGameTimer() > nextGround then
-                    nextGround = GetGameTimer() + 500
+                local moving = lr ~= 0 or ud ~= 0
+                if moving then
+                    local speed = E.height * 1.1 * GetFrameTime()
+                    if IsDisabledControlPressed(0, 21) then speed = speed * 2.5 end
+                    local dx, dy = GFMapsCamera.move(lr, ud, speed, camView().yaw)
+                    E.pos = vector2(E.pos.x + dx, E.pos.y + dy)
+                end
+                local now = GetGameTimer()
+                local sample = now > nextGround
+                if sample then
+                    nextGround = now + 500
                     local g = groundAt(E.pos.x, E.pos.y)
                     if g then E.refZ = E.refZ + (g - E.refZ) * 0.5 end
                     local p = camPosition()
                     E.camGround = groundAt(p.x, p.y)
                 end
 
-                updateCam()
+                updateCam(not moving and not sample and height == E.height)
+                height = E.height
                 drawEdit()
             end
             Wait(0)

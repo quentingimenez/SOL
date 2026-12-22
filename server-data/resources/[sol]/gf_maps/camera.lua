@@ -101,3 +101,26 @@ function GFMapsCamera.move(lr, ud, speed, yawDeg)
     local right = lr * speed
     return fx * forward + rx * right, fy * forward + ry * right
 end
+
+-- Trait épais dans le monde, projeté par la caméra de l'éditeur. Pour un
+-- garage, le trait est horizontal et pointe de a vers b sur la longueur voulue.
+-- Les points du tracé sont remplacés, jamais déplacés en place.
+function GFMapsCamera.segment(a, b, width, arrow)
+    local bx, by, bz = b.x, b.y, b.z
+    if arrow then
+        local h = math.atan(-(b.x - a.x), b.y - a.y)
+        bx, by, bz = a.x - math.sin(h) * arrow, a.y + math.cos(h) * arrow, a.z
+    end
+    local dx, dy, dz = bx - a.x, by - a.y, bz - a.z
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < 0.01 then return nil end
+    local px, py = -dy / len * width, dx / len * width
+    return {
+        to = b, width = width, arrow = arrow,
+        x1 = a.x + px, y1 = a.y + py, x2 = bx + px, y2 = by + py,
+        x3 = bx - px, y3 = by - py, x4 = a.x - px, y4 = a.y - py,
+        za = a.z + 0.6, zb = bz + 0.6,
+        x = (a.x + bx) / 2, y = (a.y + by) / 2, z = (a.z + bz) / 2 + 0.6,
+        radius = math.sqrt(len * len + dz * dz) / 2 + width + 0.01,
+    }
+end

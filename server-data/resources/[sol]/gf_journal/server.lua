@@ -12,7 +12,7 @@ local PLATEAU_LIGNES = 20000
 local TAILLE_LOT = 200
 local MAX_TENTATIVES = 3
 
-local tampon = Journal.nouveau()
+local tampon = Journal.nouveau(PLATEAU_LIGNES)
 local idsMatch = {}        -- id de match courant par mode et instance
 local manches = {}         -- numéro de manche courant par mode
 local compteurMatch = 0
@@ -75,8 +75,7 @@ end
 --  Ajout dans le tampon
 -- ---------------------------------------------------------------------------
 
-local function logPlein()
-    local maintenant = GetGameTimer()
+local function logPlein(maintenant)
     if maintenant - dernierLogPlein < 60000 then return end
     dernierLogPlein = maintenant
     if perduesDepuisLog <= 0 then return end
@@ -97,22 +96,21 @@ end
 local function ajouter(typeLigne, mode, donnees, manche, instance)
     if type(mode) ~= 'string' or mode == '' then return end
 
+    local cle = cleMatch(mode, instance)
     local ligne = {
-        match_id = idsMatch[cleMatch(mode, instance)],
+        match_id = idsMatch[cle],
         mode = mode,
-        manche = manche ~= nil and manche or manches[cleMatch(mode, instance)],
+        manche = manche or manches[cle],
         t_ms = GetGameTimer(),
         type = typeLigne,
         donnees = donnees or {},
     }
-    Journal.ajouter(tampon, ligne)
-
-    while #tampon.lignes > PLATEAU_LIGNES do
-        table.remove(tampon.lignes, 1)
+    local _, perte = Journal.ajouter(tampon, ligne)
+    if perte then
         tampon.perdues = (tampon.perdues or 0) + 1
         perduesDepuisLog = perduesDepuisLog + 1
     end
-    logPlein()
+    logPlein(ligne.t_ms)
 end
 
 -- ---------------------------------------------------------------------------
@@ -186,12 +184,13 @@ local function abandonnerLot(lot)
         perduesDepuisLog = perduesDepuisLog + pertes
         print(('[gf_journal] lot abandonné après %d tentatives : %d lignes perdues'):format(
             MAX_TENTATIVES, pertes))
-        logPlein()
+        logPlein(GetGameTimer())
     end
     tentatives = 0
 end
 
 local function traiterLot()
+    if not lotEnAttente and #tampon.lignes == 0 then return end
     local okPret, pret = pcall(function()
         return exports.gf_db:Pret()
     end)

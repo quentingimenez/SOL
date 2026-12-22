@@ -17,7 +17,7 @@ première étape en échec.
 Codes de sortie : 0 scénario réussi, 1 étape en échec, 2 scénario invalide ou
 mot de passe rcon absent.
 
-  python scripts/scenario.py scripts/scenarios/manche-attaque.json
+  python scripts/scenario.py scripts/scenarios/manche-attaque-confirmation.json
 
 Le cœur ``executer_scenario`` est injectable (rcon et journal) et se teste sans
 réseau ni Docker.

@@ -16,13 +16,52 @@ sur le poste de développement avec Docker.
 | Contrat | En place dans la suite, `tests/test_contrats.py` et `tests/test_evenements.py` |
 | Lint | En place dans la suite, Luacheck, Ruff et ShellCheck |
 | Analyse statique | En place dans la suite, syntaxe Lua et JavaScript, Actionlint et Hadolint |
-| Acceptation | Sur serveur de développement, `python scripts/scenario.py scripts/scenarios/manche-attaque.json`, puis essais en jeu selon la matrice et [direct à deux joueurs](#direct-admin-à-deux-joueurs) et [killcam à deux joueurs](#killcam-à-deux-joueurs) |
+| Acceptation | Sur serveur de développement vide, [scénarios console d'Attaque](#scénarios-console-dattaque), puis [parcours des modes](performances.md#essai-en-jeu), [direct à deux joueurs](#direct-admin-à-deux-joueurs) et [killcam à deux joueurs](#killcam-à-deux-joueurs) |
 | Smoke | En place, `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate fxserver` avec TXADMIN=false et MAX_PLAYERS=48, puis lecture des journaux |
 | Configuration | En place dans la suite, contrôles de server.cfg et des manifestes par `tests/test_depot.py` et des ports de développement par `tests/test_runtime.py` |
 | Sécurité et modèle de menaces | En place dans la suite, Gitleaks, `DistributionClient`, essais de préparation et de [comparaison avec un export privé](protection-addons.md), y compris les fichiers de travail présents dans les deux copies et les données de jeu manquantes ou modifiées. Tout fichier fourni au joueur est considéré comme copiable. `lua5.4 tests/lua/screen_server_test.lua` vérifie les droits, la cible et les paquets tardifs ou mal formés. Pour les clips, `lua5.4 tests/lua/killcam_server_test.lua` couvre les droits et les changements de connexion, `node --test tests/js/killcam_lecteur.test.js` vérifie les limites vidéo avant décodage |
 | Performance et charge | `lua5.4 tests/lua/net_guard_test.lua` simule 20 000 demandes de création réparties entre huit joueurs et contrôle les plafonds et la reprise. `lua5.4 tests/lua/screen_flux_test.lua` vérifie le budget du direct avec le débit de la killcam sur 1 991 limites de réception et le coût inchangé en fragments des 130 496 tailles de lots possibles. Le test `node --test tests/js/screen_direct.test.js` rejoue les arrivées de lots en désordre et mesure les pauses. La suite exécute aussi `node --test tests/js/killcam_performance.test.js` sur un WebM de 2 Mo et `lua5.4 tests/lua/killcam_server_test.lua` avec 300 identifiants, 150 tickets et un fichier partagé. La capacité du serveur réel reste à mesurer |
 | Intégration | En place dans la suite, `lua5.4 tests/lua/screen_client_test.lua` relie deux clients Lua et le serveur pendant 60 secondes simulées. La pile d'interfaces est couverte par `lua5.4 tests/lua/screen_calque_test.lua` et les transitions du lobby par `lua5.4 tests/lua/lobby_scene_test.lua`. Sur le serveur du smoke, `docker compose logs fxserver` doit confirmer que gf_db a mis le schéma à jour |
-| Régression visuelle | Sur Windows avec FiveM, `python scripts/verifier_nui.py` |
+| Régression visuelle | Sur Windows avec FiveM, `python scripts/verifier_nui.py`. Avec un client de test déjà ouvert, `python scripts/verifier_nui.py --sans-client` prend aussi des captures. Les captures peuvent produire un clignotement noir sur le poste |
+
+## Tests de performance inclus dans la suite
+
+La [fiche de mesures par ressource](performances.md) distingue les opérations
+comptées des temps de calcul. La suite exécute les fichiers Lua de
+`tests/lua` et les `*.test.js` de `tests/js`. Les plafonds portent sur des
+opérations reproductibles pour que la charge du runner ne décide pas du résultat.
+Quelques commandes ciblées depuis la racine du projet suivent.
+
+| Pratique | Commande | Propriété vérifiée |
+|---|---|---|
+| Charge | `projet run "lua5.4 tests/lua/domination_server_test.lua"` | 40 joueurs, deux matchs, changements de zone, contestation et expiration des réservations |
+| Charge et intégration | `projet run "lua5.4 tests/lua/performance_modes_test.lua"` | 48 joueurs sur trois modes, deux instances de Domination, une minute de HUD, règles de tir, attribution des morts et destinataires |
+| Régression | `projet run "lua5.4 tests/lua/core_tirs_test.lua && lua5.4 tests/lua/core_weapon_damage_test.lua"` | Ordre des deux identifiants dans l'export, refus sélectif des cibles et changement d'arme sans réapparition |
+| Mémoire et propriétés | `projet run "lua5.4 tests/lua/victimes_test.lua"` | Allocations Lua sur 4 096 impacts simples, dédoublonnage, refus et ordre des résultats sur les listes générées |
+| Charge | `projet run "lua5.4 tests/lua/performance_services_journal_test.lua"` | Saturation, reprises après erreur et ordre des lots |
+| Mémoire | `projet run "lua5.4 tests/lua/discord_cache_test.lua && lua5.4 tests/lua/lobby_cache_profils_test.lua"` | Libération des profils expirés, sans perte de la photo d'un joueur présent |
+| Intégration | `projet run "lua5.4 tests/lua/core_tirs_test.lua && lua5.4 tests/lua/performance_services_inventaire_test.lua"` | Filtre facultatif du casier, sélection, accessoires, droits et séparation des instances |
+| Propriétés et fuzz | `projet run "lua5.4 tests/lua/screen_base64_test.lua && node --test tests/js/killcam_webm.test.js"` | Octets, bourrage, groupes incomplets et ordre des images |
+| Fonctionnel | `projet run "node --test tests/js/lobby_inventaire.test.js tests/js/menu_casier.test.js tests/js/discord_reactions.test.js"` | Recherche, couleurs, changements de page et réactions Discord sans connexion réelle |
+| Couverture | `projet run "node --test --experimental-test-coverage tests/js/performance*.test.js tests/js/killcam_photos.test.js"` | Chemins des interfaces exercés, sans prétendre couvrir les natives graphiques |
+| Mutation | Dans une copie de test, inverser le filtre d'instance ou le contrôle de zone, puis lancer `projet run "lua5.4 tests/lua/core_tirs_test.lua && lua5.4 tests/lua/domination_server_test.lua"` | Une diffusion à une autre instance ou un changement de capture perdu fait échouer le test |
+
+## Scénarios console d'Attaque
+
+Sur un serveur de développement vide, avec txAdmin désactivé et la limite
+de 48 joueurs, lancer `python scripts/scenario.py scripts/scenarios/redemarrage-attack.json`.
+Vérifier ensuite le refus de `startround` avec le scénario qui correspond à
+`Config.Matchmaking.readySeconds` dans `gf_lobby/config_serveur.lua`.
+
+| Confirmation des matchs | Commande | Refus attendu |
+|---|---|---|
+| Activée, 10 s par défaut | `python scripts/scenario.py scripts/scenarios/manche-attaque-confirmation.json` | Rejoins le lobby avec ton escouade pour lancer le vote. |
+| Désactivée, 0 s | `python scripts/scenario.py scripts/scenarios/manche-attaque.json` | Aucun joueur dans le mode Attaque. |
+
+Chaque scénario vérifie le texte complet et l'absence de `SCRIPT ERROR`.
+Le délai de 30 secondes expire si le scénario ne correspond pas au réglage.
+
+## Distribution des fichiers du serveur
 
 Les migrations restent sur le disque du serveur. Le registre de gf_db les
 référence et le serveur les lit avec `LoadResourceFile`. Ne pas les ajouter

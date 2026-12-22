@@ -502,14 +502,16 @@ end
 CreateThread(function()
     while true do
         Wait(500)
-        if not launchPending and Config.Matchmaking.readySeconds > 0 then
+        -- Une session en cours doit encore être annulée si le dernier inscrit part.
+        local actif = not launchPending and (next(Queue.entries) or next(sessions))
+        if actif and Config.Matchmaking.readySeconds > 0 then
             for _, nom in ipairs({'attack','domination'}) do
                 local mode = findMode(nom)
                 if mode and isModeAvailable(mode) then
                     if not launchPending then actualiser(mode) end
                 elseif sessions[nom] then terminer(sessions[nom],false) end
             end
-        elseif not launchPending then
+        elseif actif then
             local dom = findMode('domination')
             if dom and isModeAvailable(dom) then
                 local ready = LobbyQueue.ready(Queue, Parties, isEligible, dom.id)

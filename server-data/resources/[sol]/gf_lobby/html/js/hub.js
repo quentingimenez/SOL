@@ -20,7 +20,7 @@
   var locker = null;
   var photos = {};
   var vehiclePhotos = {};
-  var vehicleText = '';
+  var carFilter = { text: '', category: '' };
   var RARITY = { commun: 'COMMUN', rare: 'RARE', epique: 'ÉPIQUE', legendaire: 'LÉGENDAIRE' };
   var coloris = {};
   var chosen = {};
@@ -144,14 +144,10 @@
     body.scrollTop = 0;
     setTabs(INV_TABS, tab, showInventory);
     body.replaceChildren();
-    if (tab === 'weapons') {
+    if (lockerTab(tab)) {
       // Dernier casier connu affiché tout de suite, rafraîchi en arrière-plan.
-      if (locker) renderWeapons();
-      else body.appendChild(empty('Chargement de tes armes…'));
-      Lobby.send('hubLocker');
-    } else if (tab === 'vehicles') {
-      if (locker) renderVehicles();
-      else body.appendChild(empty('Chargement de tes voitures…'));
+      if (locker) renderLocker();
+      else body.appendChild(empty(tab === 'weapons' ? 'Chargement de tes armes…' : 'Chargement de tes voitures…'));
       Lobby.send('hubLocker');
     } else {
       var perso = el('div', 'hub-perso');
@@ -180,7 +176,7 @@
     return groups;
   }
 
-  function weaponCard(group, weapon, slots) {
+  function weaponCard(group, weapon, slots, refresh) {
     var slot = slots[1] === weapon.id ? 1 : slots[2] === weapon.id ? 2 : 0;
     var card = el('div', 'hub-card' + (slot ? ' is-equipped' : ''));
     if (slot) card.appendChild(el('span', 'hub-card-slot', 'ARME ' + slot));
@@ -202,7 +198,7 @@
       group.members.forEach(function (other) {
         var dot = button('hub-swatch' + (other === weapon ? ' is-active' : ''), '', function () {
           chosen[group.family] = other.name;
-          renderWeapons();
+          refresh();
         });
         dot.style.backgroundColor = coloris[other.name].couleur;
         dot.title = other.label || other.name;
@@ -219,7 +215,7 @@
       var taken = !on && group.members.some(function (w) { return w !== weapon && w.id === slots[other]; });
       var label = on ? 'ÉQUIPÉE ' + slot : taken ? 'DÉJÀ EN ' + other : 'EMPLACEMENT ' + slot;
       var b = button('btn small' + (on ? ' primary' : ' ghost'), label, function () {
-        equip(slot, weapon.id);
+        equip(slot, weapon.id, refresh);
       });
       b.disabled = on || taken;
       if (taken) b.title = 'Cette arme est déjà équipée dans une autre couleur en emplacement ' + other + '.';
@@ -260,74 +256,40 @@
     }
   }
 
-  function equip(slot, id) {
+  function equip(slot, id, refresh) {
     if (!locker) return;
     if (pending) clearTimeout(pending.timer);
     pending = { slot: slot, id: id, tries: 0 };
     applyPending();
-    renderWeapons();
+    refresh();
     Lobby.send('hubEquip', { slot: slot, id: id });
     pending.timer = setTimeout(checkPending, 700);
   }
 
-  function renderWeapons() {
-    if (view !== 'inventory' || invTab !== 'weapons' || !locker) return;
-    var scroll = body.scrollTop;
-    var weapons = Array.isArray(locker.weapons) ? locker.weapons : [];
-    var slots = { 1: locker.slot1, 2: locker.slot2 };
-    var groups = families(weapons);
-    var counts = { '': groups.length };
-    var cats = [];
-    groups.forEach(function (g) {
-      var c = g.members[0].category || 'Autre';
-      if (!(c in counts)) { counts[c] = 0; cats.push(c); }
-      counts[c] += 1;
-    });
-    if (!(filter.category in counts)) filter.category = '';
-    cats.sort(function (a, b) {
-      var ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
-    });
-
-    body.replaceChildren();
-    var bar = el('div', 'hub-toolbar');
-    var search = el('input', 'hub-search');
-    search.type = 'search';
-    search.placeholder = 'Rechercher une arme…';
-    search.value = filter.text;
-    search.addEventListener('input', function () { filter.text = search.value; renderWeapons(); refocus(); });
-    bar.appendChild(search);
-    var chips = el('div', 'hub-chips');
-    [''].concat(cats).forEach(function (c) {
-      chips.appendChild(button('hub-chip' + (c === filter.category ? ' is-active' : ''), (c || 'Toutes') + ' (' + counts[c] + ')', function () {
-        filter.category = c;
-        renderWeapons();
-      }));
-    });
-    bar.appendChild(chips);
-    body.appendChild(bar);
-
-    var grid = el('div', 'hub-grid');
-    var query = norm(filter.text).trim();
-    groups.forEach(function (group) {
-      if (filter.category && (group.members[0].category || 'Autre') !== filter.category) return;
-      var matches = group.members.filter(function (w) { return !query || norm(w.label || w.name).indexOf(query) >= 0; });
-      if (!matches.length) return;
-      var names = group.members.map(function (w) { return w.name; });
-      var shown = group.members[names.indexOf(chosen[group.family])] ||
-        group.members.find(function (w) { return w.id === slots[1] || w.id === slots[2]; }) || group.members[0];
-      if (query && matches.indexOf(shown) < 0) shown = matches[0];
-      grid.appendChild(weaponCard(group, shown, slots));
-    });
-    if (!weapons.length) body.appendChild(empty('Tu n’as encore aucune arme.'));
-    else if (!grid.children.length) body.appendChild(empty('Aucune arme ne correspond.'));
-    else body.appendChild(grid);
-    body.scrollTop = scroll;
-
-    function refocus() {
-      var input = body.querySelector('.hub-search');
-      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  // Les cartes et les libellés de recherche appartiennent au relevé courant.
+  // Une recherche peut afficher un autre coloris sans effacer le choix du joueur.
+  function visibleCard(group, query, slots, refresh) {
+    if (group.car) {
+      if (query && !group.text.includes(query)) return;
+      if (!group.card) group.card = vehicleCard(group.car);
+      return group.card;
     }
+    var members = group.members;
+    var one = members.find(w => w.id === slots[1]);
+    var two = members.find(w => w.id === slots[2]);
+    var shown = members.find(w => w.name === chosen[group.family]) ||
+      members.find(w => w === one || w === two) || members[0];
+    if (query && !group.labels[members.indexOf(shown)].includes(query)) {
+      shown = members.find((w, i) => group.labels[i].includes(query));
+      if (!shown) return;
+    }
+    if (group.shown !== shown || group.one !== one || group.two !== two) {
+      group.card = weaponCard(group, shown, slots, refresh);
+      group.shown = shown;
+      group.one = one;
+      group.two = two;
+    }
+    return group.card;
   }
 
   // Onglet VOITURES : voitures du garage (gagnées en caisse ou données par un admin).
@@ -361,47 +323,86 @@
     return card;
   }
 
-  var carFilter = '';
-  function renderVehicles() {
-    if (view !== 'inventory' || invTab !== 'vehicles' || !locker) return;
-    var cars = Array.isArray(locker.vehicles) ? locker.vehicles : [];
-    body.replaceChildren();
-    if (!cars.length) {
-      body.appendChild(empty('Garage indisponible pour le moment.'));
-      return;
-    }
+  function renderLocker() {
+    if (view !== 'inventory' || !lockerTab(invTab) || !locker) return;
+    var cars = invTab === 'vehicles';
+    var items = Array.isArray(locker[invTab]) ? locker[invTab] : [];
+    if (cars && !items.length) { body.replaceChildren(empty('Garage indisponible pour le moment.')); return; }
+    var filters = cars ? carFilter : filter;
+    var groups = cars ? items.map(car => ({
+      car: car, category: car.rarete, text: norm((car.label || car.model) + ' ' + (car.marque || ''))
+    })) : families(items);
+    var counts = { '': groups.length };
+    groups.forEach(function (g) {
+      if (!cars) {
+        g.category = g.members[0].category || 'Autre';
+        g.labels = g.members.map(w => norm(w.label || w.name));
+      }
+      counts[g.category] = (counts[g.category] || 0) + 1;
+    });
+    if (!(filters.category in counts)) filters.category = '';
+    var cats = cars ? Object.keys(RARITY).filter(c => counts[c]) : Object.keys(counts).filter(Boolean);
+    if (!cars) cats.sort(function (a, b) {
+      var ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    });
+
+    var scroll = body.scrollTop;
+    var oldSearch = body.querySelector('.hub-search');
+    var focused = oldSearch && oldSearch === document.activeElement;
     var bar = el('div', 'hub-toolbar');
     var search = el('input', 'hub-search');
     search.type = 'search';
-    search.placeholder = 'Rechercher une voiture…';
-    search.value = vehicleText;
-    search.addEventListener('input', function () {
-      vehicleText = search.value;
-      renderVehicles();
-      var input = body.querySelector('.hub-search');
-      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
-    });
+    search.placeholder = cars ? 'Rechercher une voiture…' : 'Rechercher une arme…';
+    search.value = filters.text;
+    search.addEventListener('input', function () { filters.text = search.value; refresh(); });
     bar.appendChild(search);
     var chips = el('div', 'hub-chips');
-    if (!cars.some(function (car) { return car.rarete === carFilter; })) carFilter = '';
-    [''].concat(Object.keys(RARITY)).forEach(function (key) {
-      if (key && !cars.some(function (car) { return car.rarete === key; })) return;
-      chips.appendChild(button('hub-chip' + (carFilter === key ? ' is-active' : ''), RARITY[key] || 'Toutes', function () {
-        carFilter = key;
-        renderVehicles();
-      }));
+    [''].concat(cats).forEach(function (c) {
+      var label = cars ? RARITY[c] || 'Toutes' : (c || 'Toutes') + ' (' + counts[c] + ')';
+      var chip = button('hub-chip' + (c === filters.category ? ' is-active' : ''), label, function () {
+        chips.querySelector('.is-active').classList.remove('is-active');
+        chip.classList.add('is-active');
+        filters.category = c;
+        refresh();
+      });
+      chips.appendChild(chip);
     });
     bar.appendChild(chips);
-    bar.appendChild(el('span', 'hub-card-meta', cars.length + (cars.length > 1 ? ' voitures' : ' voiture')));
-    body.appendChild(bar);
-    var query = norm(vehicleText).trim();
+    if (cars) bar.appendChild(el('span', 'hub-card-meta', items.length + (items.length > 1 ? ' voitures' : ' voiture')));
     var grid = el('div', 'hub-grid');
-    cars.forEach(function (car) {
-      if (carFilter && car.rarete !== carFilter) return;
-      if (query && norm((car.label || car.model) + ' ' + (car.marque || '')).indexOf(query) < 0) return;
-      grid.appendChild(vehicleCard(car));
-    });
-    body.appendChild(grid.children.length ? grid : empty('Aucune voiture ne correspond.'));
+    var none = empty(cars ? 'Aucune voiture ne correspond.' :
+      items.length ? 'Aucune arme ne correspond.' : 'Tu n’as encore aucune arme.');
+    body.replaceChildren(bar);
+    refresh();
+    body.scrollTop = scroll;
+    if (focused) {
+      search.focus({ preventScroll: true });
+      search.setSelectionRange(oldSearch.selectionStart, oldSearch.selectionEnd);
+    }
+
+    function refresh() {
+      if (view !== 'inventory' || !bar.parentNode || !locker) return;
+      var query = norm(filters.text).trim();
+      var slots = { 1: locker.slot1, 2: locker.slot2 };
+      var cards = [];
+      groups.forEach(function (group) {
+        if (filters.category && group.category !== filters.category) return;
+        var card = visibleCard(group, query, slots, refresh);
+        if (card) cards.push(card);
+      });
+      if (cards.length) {
+        if (none.parentNode) body.removeChild(none);
+        if (!grid.parentNode) body.appendChild(grid);
+        var stable = cards.length === grid.children.length &&
+          cards.every((card, i) => !card.parentNode || card === grid.children[i]);
+        if (stable) cards.forEach((card, i) => { if (!card.parentNode) grid.replaceChild(card, grid.children[i]); });
+        else grid.replaceChildren(...cards);
+      } else {
+        if (grid.parentNode) body.removeChild(grid);
+        if (!none.parentNode) body.appendChild(none);
+      }
+    }
   }
 
   Lobby.on('hubLocker', function (payload) {
@@ -419,8 +420,7 @@
     if (payload && payload.vehiclePhotos) {
       Object.keys(payload.vehiclePhotos).forEach(function (k) { vehiclePhotos[k] = payload.vehiclePhotos[k]; });
     }
-    renderWeapons();
-    renderVehicles();
+    renderLocker();
   });
 
   // ------------------------------------------------------------ classement

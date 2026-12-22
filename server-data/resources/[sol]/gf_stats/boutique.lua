@@ -259,8 +259,15 @@ RegisterNetEvent('gf_stats:buyPack', function(packId)
         if panne then
             return repondreAchat(src, id, numero, { ok = false, id = idDemande, reason = 'error' })
         end
-        local armes, vehicules = armesPossedees(src), vehiculesPossedes(src)
-        local owned = pack ~= nil and possede(pack, armes, vehicules) or nil
+        -- Le garage relit les véhicules en base. Une arme ne le consulte pas.
+        local owned
+        if pack and not pack.soon then
+            if pack.kind == 'arme' then
+                owned = possede(pack, armesPossedees(src))
+            else
+                owned = possede(pack, nil, vehiculesPossedes(src))
+            end
+        end
         local decision = GFEconomie.achat(pack, solde, owned)
         if decision ~= 'ok' then
             return repondreAchat(src, id, numero, { ok = false, id = idDemande, reason = decision }, solde)

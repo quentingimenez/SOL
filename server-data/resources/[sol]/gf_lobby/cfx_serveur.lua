@@ -16,11 +16,13 @@ local Etat = GfLobbyEtat
 local Cfx = GFLobbyCfx
 
 local CACHE_S = 6 * 3600      -- un profil est redemandé au plus toutes les 6 h
+local ABSENCE_S = 60          -- une photo absente est redemandée après une minute
 local REGROUPEMENT_MS = 1500  -- arrivées proches : une seule requête au forum
 local ECHEC_S = 300           -- service injoignable : nouvel essai après 5 min
 local ENTETES = { ['Accept'] = 'application/json', ['User-Agent'] = 'SOLServer' }
 
-local cache = {}       -- ['source:id'] = { profil (ou false : rien trouvé), a }
+local cache = {}       -- ['source:id'] = { profil (ou false : rien trouvé), expiration }
+local prochainePurge = math.huge
 local echecs = {}      -- [source] = os.time() du dernier échec
 local attenteCfx = {}  -- [idCfx] = { [src] = true }
 local envoiPrevu = false
@@ -36,16 +38,32 @@ local function attribuer(src, profil)
     if party then Etat.broadcastParty(party.id) else Etat.sendState(src) end
 end
 
--- Cache : true si la clé est connue et fraîche (profil trouvé ou absence notée).
+-- Première arrivée après expiration, au plus un parcours par minute.
+-- Les joueurs présents gardent leur propre référence dans Etat.Cfx.
+local function purgerCache()
+    local maintenant = os.time()
+    if maintenant < prochainePurge then return end
+    local prochaine = math.huge
+    for cle, entree in pairs(cache) do
+        if maintenant >= entree.expiration then cache[cle] = nil
+        else prochaine = math.min(prochaine, entree.expiration) end
+    end
+    prochainePurge = math.max(maintenant + ABSENCE_S, prochaine)
+end
+
+-- Chaque lecture vérifie son échéance exacte, même entre deux purges.
 local function depuisCache(src, cle)
     local entree = cache[cle]
-    if not entree or os.time() - entree.a >= (entree.profil and CACHE_S or 60) then return false end
+    if not entree then return false end
+    if os.time() >= entree.expiration then cache[cle] = nil return false end
     if entree.profil then attribuer(src, entree.profil) end
     return true, entree.profil
 end
 
 local function noter(cle, profil)
-    cache[cle] = { profil = profil or false, a = os.time() }
+    local expiration = os.time() + (profil and CACHE_S or ABSENCE_S)
+    cache[cle] = { profil = profil or false, expiration = expiration }
+    prochainePurge = math.min(prochainePurge, expiration)
 end
 
 local function disponible(source)
@@ -190,6 +208,7 @@ end
 local function demander(src)
     src = tonumber(src)
     if not src or not GetPlayerName(src) then return end
+    purgerCache()
     sessions[src], Etat.Cfx[src] = {}, nil
     local identifiants = GetPlayerIdentifiers(src)
     if Cfx.premiereSource(identifiants, jetonDiscord() ~= '') == 'discord' then

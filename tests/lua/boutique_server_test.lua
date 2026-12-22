@@ -150,6 +150,7 @@ local function serveur(options)
     local journal = {}
     local obtenus = options.obtenus or {}
     local vehicules = options.vehicules or {}
+    local lectures = { armes = 0, garage = 0 }
     local sansIdentifiant = options.sansIdentifiant or {}
     local appels, notifications, sorties, commandes = {}, {}, {}, {}
 
@@ -159,8 +160,8 @@ local function serveur(options)
         exports = {
             oxmysql = db.oxmysql,
             gf_inventory = {
-                GetObtained = function(_, src) return obtenus[src] or {} end,
-                GetOwnedVehicles = function(_, src) return vehicules[src] or {} end,
+                GetObtained = function(_, src) lectures.armes = lectures.armes + 1 return obtenus[src] or {} end,
+                GetOwnedVehicles = function(_, src) lectures.garage = lectures.garage + 1 return vehicules[src] or {} end,
                 GiveWeaponToLocker = function(_, src, id, origine)
                     appels[#appels + 1] = { genre = 'arme', src = src, id = id, origine = origine }
                     if options.octroiArme then return options.octroiArme(src, id, origine) end
@@ -201,7 +202,7 @@ local function serveur(options)
 
     local s = {
         sb = sb, opts = opts, db = db, appels = appels, notifications = notifications,
-        sorties = sorties, commandes = commandes, joueurs = joueurs, journal = journal,
+        sorties = sorties, commandes = commandes, joueurs = joueurs, journal = journal, lectures = lectures,
     }
     TOUS[#TOUS + 1] = s
     return s
@@ -283,6 +284,7 @@ do
     local s = serveur({ obtenus = { [1] = { 'scarh' } }, vehicules = { [1] = { { model = 'keyhawk' } } } })
     s.db.soldes[ALICE] = 2000
     jouer(s, 1, 'gf_stats:boutique')
+    T.deepEqual(s.lectures, { armes = 1, garage = 1 }, 'catalogue complet, une lecture de chaque inventaire')
     local c = dernier(s, 1, 'boutique')
     T.check(c ~= nil, 'catalogue non envoyé au joueur')
     if c then
@@ -304,6 +306,7 @@ do
     local s = serveur()
     s.db.soldes[ALICE] = 2000
     acheter(s, 1, 'scarh')
+    T.deepEqual(s.lectures, { armes = 1, garage = 0 }, 'achat d’arme sans requête sur le garage')
     T.equal(s.db.soldes[ALICE], 500, 'solde après achat du SCAR-H (2000 - 1500)')
     T.equal(s.db.depenses[ALICE], 1500, 'dépenses après achat du SCAR-H')
     T.deepEqual(s.appels, { { genre = 'arme', src = 1, id = 'scarh', origine = 'boutique' } }, 'octroi au casier')
@@ -316,6 +319,7 @@ do
     local s = serveur()
     s.db.soldes[ALICE] = 3000
     acheter(s, 1, 'keyhawk')
+    T.deepEqual(s.lectures, { armes = 0, garage = 1 }, 'achat de voiture sans charger les armes')
     T.equal(s.db.soldes[ALICE], 0, 'solde après achat du Trackhawk (3000 - 3000)')
     T.deepEqual(s.appels, { { genre = 'vehicule', src = 1, id = 'keyhawk', origine = 'boutique' } }, 'octroi au garage')
     T.deepEqual(dernier(s, 1, 'boutiqueResult'), { ok = true, id = 'keyhawk', balance = 0 }, 'réponse d\'achat du véhicule')
@@ -357,12 +361,22 @@ do
 end
 
 do
+    local s = serveur({ vehicules = { [1] = { { model = 'keyhawk' } } } })
+    s.db.soldes[ALICE] = 5000
+    acheter(s, 1, 'keyhawk')
+    T.equal(s.db.compte.update or 0, 0, 'aucun débit si la voiture est déjà dans le garage')
+    T.deepEqual(dernier(s, 1, 'boutiqueResult'), { ok = false, id = 'keyhawk', reason = 'owned', balance = 5000 },
+        'refus du véhicule possédé')
+end
+
+do
     local s = serveur()
     s.db.soldes[ALICE] = 5000
     acheter(s, 1, 'astronmans')
     T.deepEqual(dernier(s, 1, 'boutiqueResult'), { ok = false, id = 'astronmans', reason = 'soon', balance = 5000 }, 'refus soon')
     s.sb:advance(500) -- anti-spam des achats : 400 ms entre deux demandes
     acheter(s, 1, 'inconnu')
+    T.deepEqual(s.lectures, { armes = 0, garage = 0 }, 'aucun inventaire pour les packs indisponibles ou inconnus')
     T.deepEqual(dernier(s, 1, 'boutiqueResult'), { ok = false, id = 'inconnu', reason = 'unknown', balance = 5000 }, 'refus unknown')
     T.equal(s.db.soldes[ALICE], 5000, 'débit malgré soon ou unknown')
     T.equal(s.db.compte.update or 0, 0, 'UPDATE émis pour soon ou unknown')

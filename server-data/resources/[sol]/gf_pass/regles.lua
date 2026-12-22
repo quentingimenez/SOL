@@ -29,9 +29,7 @@ function GFPass.seuil(niveau)
     local paliers = Config.Pass.Paliers
     local n = math.tointeger(tonumber(niveau))
     if not n or n < 1 or n > paliers.nombre then return nil end
-    local total = 0
-    for i = 1, n do total = total + paliers.base + (i - 1) * paliers.croissance end
-    return total
+    return n * paliers.base + (n * (n - 1) // 2) * paliers.croissance
 end
 
 --- Plus grand n tel que seuil(n) <= xp ; 0 sous le premier palier, plafonné
@@ -39,9 +37,10 @@ end
 function GFPass.niveauAtteint(xp)
     local total = tonumber(xp)
     if not total or total ~= total or total < 0 then return 0 end
-    local niveau = 0
-    for n = 1, GFPass.totalNiveaux() do
-        if total >= GFPass.seuil(n) then niveau = n else break end
+    local niveau, haut = 0, GFPass.totalNiveaux()
+    while niveau < haut do
+        local milieu = (niveau + haut + 1) // 2
+        if total >= GFPass.seuil(milieu) then niveau = milieu else haut = milieu - 1 end
     end
     return niveau
 end
@@ -85,13 +84,26 @@ function GFPass.saison(maintenant)
     }
 end
 
+-- La configuration ne change qu'au démarrage de la ressource.
+local recompenses = {}
+for _, r in ipairs(Config.Pass.Rewards) do
+    local palier = recompenses[r.niveau] or {}
+    palier[r.piste] = r
+    recompenses[r.niveau] = palier
+end
+
 --- Récompense d'un palier et d'une piste -> entrée de Config.Pass.Rewards
 --- (la table de la config), ou nil.
 function GFPass.recompense(niveau, piste)
-    for _, recompense in ipairs(Config.Pass.Rewards) do
-        if recompense.niveau == niveau and recompense.piste == piste then return recompense end
-    end
-    return nil
+    local palier = recompenses[niveau]
+    return palier and palier[piste]
+end
+
+--- Vérifie une récompense existante avec le niveau déjà établi par le serveur.
+function GFPass.disponible(recompense, niveauAtteint, premium, prise)
+    if niveauAtteint < recompense.niveau then return false end
+    if recompense.piste == 'premium' and premium ~= true then return false end
+    return not prise
 end
 
 --- Une récompense est-elle récupérable : palier atteint, piste premium
@@ -99,11 +111,11 @@ end
 --- pris } avec pris['<niveau>:<piste>'] = true pour les récompenses remises.
 function GFPass.recuperable(joueur, niveau, piste)
     if type(joueur) ~= 'table' then return false end
-    if GFPass.recompense(niveau, piste) == nil then return false end
-    if GFPass.niveauAtteint(joueur.xp) < niveau then return false end
-    if piste == 'premium' and joueur.premium ~= true then return false end
+    local r = GFPass.recompense(niveau, piste)
+    if r == nil then return false end
     local pris = type(joueur.pris) == 'table' and joueur.pris or {}
-    return not pris[tostring(niveau) .. ':' .. tostring(piste)]
+    local prise = pris[tostring(niveau) .. ':' .. tostring(piste)]
+    return GFPass.disponible(r, GFPass.niveauAtteint(joueur.xp), joueur.premium, prise)
 end
 
 --- Un joueur peut-il encore acheter la piste premium.

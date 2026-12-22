@@ -89,8 +89,8 @@ local function construireMeta(ped, w, h)
         if #weapon > 32 then weapon = weapon:sub(1, 32) end
     end
 
-    local clip = GetAmmoInClip(ped, hash)
-    if not nombreFini(clip) then clip = select(2, GetAmmoInClip(ped, hash)) end
+    local clip, compte = GetAmmoInClip(ped, hash)
+    if not nombreFini(clip) then clip = compte end
     if not nombreFini(clip) then clip = 0 end
     clip = borner(clip, 0, 9999)
     local ammo = GetAmmoInPedWeapon(ped, hash)

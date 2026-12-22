@@ -223,7 +223,11 @@ Désormais :
 1. `weaponDamageEvent` est émis par FXServer pour chaque dégât qu'un client
    annonce : ses champs viennent du client (S4). gf_core annule les dégâts
    interdits (coéquipier, joueur protégé, modes différents, lobby, règle
-   `AllowDamage` du mode). **Après tous les
+   `AllowDamage` du mode). Quand la règle du mode est consultée,
+   `AllowDamage(tireur, victime)` reçoit les deux identifiants serveur
+   dans cet ordre pour chaque cible distincte à vérifier. L'[appel Lua par
+   son nom](pieges-fivem.md#7-exports-entre-ressources) doit fournir le
+   receveur de l'export. **Après tous les
    `CancelEvent()`**, donc uniquement pour un dégât autorisé, il enregistre
    `lastDamager[victime] = { src = tireur, at = GetGameTimer(), weapon = ... }`
    si le tireur n'est pas la victime.

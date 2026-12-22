@@ -28,39 +28,53 @@ function formatTime(sec) {
 // ------------------------------------------------------------------ HUD
 // Bandeau du haut : un côté = libellé, détail (joueurs en vie, série…) et score
 // sur un bloc de la couleur du côté.
-function renderSide(node, side) {
-    if (!side) { node.classList.add('hidden'); return; }
-    node.classList.remove('hidden');
-    node.style.setProperty('--side', side.color || '#8d9a91');
-    $('.side-label', node).textContent = side.label ?? '';
-    $('.side-value', node).textContent = side.value ?? '';
-    $('.side-sub', node).textContent = side.sub ?? '';
+const hud = $('#hud');
+const hudTitle = $('.title', hud), hudSubtitle = $('.subtitle', hud);
+const hudTimer = $('.timer', hud), hudBadge = $('.badge', hud);
+
+function hudText(node, value) {
+    const text = String(value ?? '');
+    if (node.textContent !== text) node.textContent = text;
 }
 
+function hudColor(node, key, color) {
+    if (node.style.getPropertyValue(key) !== color) node.style.setProperty(key, color);
+}
+
+// Le bandeau est permanent. Un changement du chrono ne doit ni rechercher
+// ses descendants ni remplacer les textes et couleurs des deux équipes.
+function hudSide(node) {
+    const label = $('.side-label', node), value = $('.side-value', node), sub = $('.side-sub', node);
+    return (side) => {
+        node.classList.toggle('hidden', !side);
+        if (!side) return;
+        hudColor(node, '--side', side.color || '#8d9a91');
+        hudText(label, side.label);
+        hudText(value, side.value);
+        hudText(sub, side.sub);
+    };
+}
+const renderLeft = hudSide($('.side.left', hud));
+const renderRight = hudSide($('.side.right', hud));
+
 function renderHud(d) {
-    const hud = $('#hud');
-    if (!d) { hud.classList.add('hidden'); return; }
-    hud.classList.remove('hidden');
+    hud.classList.toggle('hidden', !d);
+    if (!d) return;
 
     hud.classList.toggle('redzone', /^redzone/i.test(d.title || ''));
-    $('.title', hud).textContent = d.title ?? '';
-    $('.subtitle', hud).textContent = d.subtitle ?? '';
+    hudText(hudTitle, d.title);
+    hudText(hudSubtitle, d.subtitle);
 
-    const timer = $('.timer', hud);
+    hudTimer.classList.toggle('hidden', typeof d.timer !== 'number');
     if (typeof d.timer === 'number') {
-        timer.textContent = formatTime(d.timer);
-        timer.classList.toggle('low', d.timer <= 10);
-        timer.classList.remove('hidden');
-    } else {
-        timer.classList.add('hidden');
+        hudText(hudTimer, formatTime(d.timer));
+        hudTimer.classList.toggle('low', d.timer <= 10);
     }
 
-    const badge = $('.badge', hud);
-    badge.textContent = d.badge?.text ?? '';
-    badge.style.setProperty('--badge', d.badge?.color || '#e9eeea');
-
-    renderSide($('.side.left', hud), d.left);
-    renderSide($('.side.right', hud), d.right);
+    hudText(hudBadge, d.badge?.text);
+    hudColor(hudBadge, '--badge', d.badge?.color || '#e9eeea');
+    renderLeft(d.left);
+    renderRight(d.right);
     hud.classList.toggle('solo', !d.left && !d.right);
 }
 
@@ -309,9 +323,7 @@ nui('prefs')
     .then(appliquerPrefs)
     .catch(() => {});
 
-const LO = { weapons: [], selected: [], cursor: 0, count: 2, endsAt: 0, total: 0, timer: null, done: false };
-
-function weaponById(id) { return LO.weapons.find(w => w.id === id); }
+const LO = { selected: [], cursor: 0, count: 2, endsAt: 0, total: 0, timer: null, done: false };
 
 function renderLoadout() {
     const slots = $('.lo-slots');
@@ -319,7 +331,7 @@ function renderLoadout() {
     // Emplacement que remplacera le prochain clic (même règle que LoadoutGrid.place)
     const next = LO.selected.length < LO.count ? LO.selected.length : LO.cursor;
     for (let i = 0; i < LO.count; i++) {
-        const weapon = weaponById(LO.selected[i]);
+        const weapon = LoadoutGrid.byId(LO.selected[i]);
         const target = !LO.done && i === next;
         const slot = el('div', 'lo-slot' + (weapon ? ' filled' : '') + (target ? ' next' : ''));
         slot.appendChild(el('span', 'lo-slot-n', i + 1));
@@ -338,7 +350,7 @@ function renderLoadout() {
 
     // Coloris réunis et catégories : loadout.js
     LoadoutGrid.render({
-        grid: $('.lo-grid'), bar: $('.lo-cats'), selected: LO.selected, el, weaponIcon,
+        grid: $('.lo-grid'), bar: $('.lo-cats'), selected: LO.selected, el, weaponIcon, photos: WEAPON_PHOTOS,
         onPick: id => (id ? pickWeapon(id) : renderLoadout()),
     });
 
@@ -359,19 +371,19 @@ function pickWeapon(id) {
 }
 
 function tickLoadout() {
-    const left = Math.max(0, Math.ceil((LO.endsAt - Date.now()) / 1000));
+    const remaining = Math.max(0, LO.endsAt - Date.now());
+    const left = Math.ceil(remaining / 1000);
     const t = $('.lo-timer');
-    $('.lo-timer-n', t).textContent = left;
+    hudText($('.lo-timer-n', t), left);
     t.classList.toggle('low', left <= 3);
     const total = Math.max(1, LO.total);
-    $('.lo-timer-bar i', t).style.width = Math.min(100, (Math.max(0, LO.endsAt - Date.now()) / total) * 100) + '%';
+    $('.lo-timer-bar i', t).style.width = Math.min(100, (remaining / total) * 100) + '%';
 }
 
 function openLoadout(d) {
     $('.lo-grid').scrollTop = 0;
-    LO.weapons = d.weapons || [];
-    LoadoutGrid.setData(LO.weapons, d.coloris);
-    LO.selected = (d.selected || []).filter(id => weaponById(id)).slice(0, d.count || 2);
+    LoadoutGrid.setData(d.weapons, d.coloris);
+    LO.selected = (d.selected || []).filter(LoadoutGrid.byId).slice(0, d.count || 2);
     LO.count = d.count || 2;
     LO.cursor = 0;
     LO.done = false;

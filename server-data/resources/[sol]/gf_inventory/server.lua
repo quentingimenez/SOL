@@ -30,7 +30,7 @@ local function completerColoris(entry)
     for _, weaponId in ipairs(manquants) do
         MySQL.prepare.await('INSERT IGNORE INTO gf_player_weapons (identifier, weapon_id, origin) VALUES (?, ?, ?)',
             { entry.id, weaponId, 'coloris' })
-        entry.obtained[weaponId] = true
+        entry.obtained[weaponId], entry.ordre = true, nil
     end
 end
 
@@ -121,7 +121,9 @@ end)
 
 local function adminData(src)
     local list = core:GetWeaponCatalog()
-    for _, weapon in ipairs(list) do weapon.owned = core:OwnsWeapon(src, weapon.id) end
+    local owned = {}
+    for _, weapon in ipairs(core:GetOwnedWeapons(src)) do owned[weapon.id] = true end
+    for _, weapon in ipairs(list) do weapon.owned = owned[weapon.id] == true end
     return list
 end
 
@@ -149,7 +151,7 @@ local function grantWeapon(target, weaponId, origin)
     -- connecté avec cet identifiant est mis à jour. Une panne des coloris ne défait
     -- pas la remise : le rattrapage de load les complète au prochain chargement.
     if GetPlayerName(target) and identifierOf(target) == entry.id then
-        entry.obtained[weaponId] = true
+        entry.obtained[weaponId], entry.ordre = true, nil
         local okColoris, erreur = pcall(completerColoris, entry)
         if not okColoris then
             print(('[gf_inventory] coloris non complétés après une remise : %s'):format(tostring(erreur)))
@@ -158,16 +160,33 @@ local function grantWeapon(target, weaponId, origin)
     return true, 'granted', chosen
 end
 
-exports('GetObtained', function(src)
+-- Sans filtre, l'ordre et les chargeurs du catalogue restent inchangés.
+-- Pour valider un choix, le noyau n'a besoin que des identifiants candidats.
+exports('GetObtained', function(src, filtre)
     local entry = cache[src]
-    local ids = {}
-    if entry then for id in pairs(entry.obtained) do ids[#ids + 1] = id end end
-    table.sort(ids)
-    local clips = {}
-    if entry then
-        for id, choices in pairs(entry.accessories) do clips[id] = choices.clip end
+    if not entry then return {}, {} end
+    if filtre then
+        local ids, clips = {}, {}
+        for id in pairs(filtre) do
+            if entry.obtained[id] then
+                ids[#ids + 1] = id
+                local choices = entry.accessories[id]
+                if choices then clips[id] = choices.clip end
+            end
+        end
+        return ids, clips
     end
-    return ids, clips
+    -- Seules les remises (arme ou coloris) modifient l'ordre des identifiants.
+    -- Chaque appel conserve sa propre copie et ses chargeurs à jour.
+    if not entry.ordre then
+        local ids = {}
+        for id in pairs(entry.obtained) do ids[#ids + 1] = id end
+        table.sort(ids)
+        entry.ordre = ids
+    end
+    local clips = {}
+    for id, choices in pairs(entry.accessories) do clips[id] = choices.clip end
+    return table.move(entry.ordre, 1, #entry.ordre, 1, {}), clips
 end)
 
 exports('GetEquipped', function(src)
@@ -376,16 +395,15 @@ RegisterNetEvent('gf_inventory:setAccessories', function(weaponId, choices)
     local src = source
     if type(weaponId) ~= 'string' or #weaponId > 48 then return end
     withInventory(src, function(entry)
-        if not core:OwnsWeapon(src, weaponId) then return end
+        local weapon
+        for _, item in ipairs(core:GetOwnedWeapons(src)) do if item.id == weaponId then weapon = item break end end
+        if not weapon then return end
         if core:GetMode(src) == 'redzone' and (GetResourceState('gf_redzone') ~= 'started'
             or not exports.gf_redzone:CanChangeWeapons(src)) then
             core:Notify(src, 'Sors de la zone de combat pour modifier tes accessoires.')
             TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
             return
         end
-        local weapon
-        for _, item in ipairs(core:GetOwnedWeapons(src)) do if item.id == weaponId then weapon = item break end end
-        if not weapon then return end
         local selected = WeaponAccessories.validate(catalogue(weapon.name), choices)
         if not selected then return end
         MySQL.prepare.await('INSERT INTO gf_weapon_accessories (identifier, weapon_id, selections) VALUES (?, ?, ?) '

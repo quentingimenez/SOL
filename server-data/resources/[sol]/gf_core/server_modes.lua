@@ -75,14 +75,18 @@ end
 exports('CheckModePlaces', M.refusPlaces)
 exports('CountPlayersInMode', function(mode) return GfModes.countInMode(occupation, mode), M.capacite(mode) end)
 
+-- Équivalent dynamique de ressource:AllowDamage(tireur, victime).
+-- Le proxy Cfx consomme le premier argument avant de transmettre les deux ID.
+local function appelerRegle(def, tireur, victime)
+    local ressource = exports[def.resource]
+    return ressource[def.allowDamageExport](ressource, tireur, victime)
+end
+
 -- Rend (autorisé, erreur). Une règle en erreur est écrite en console, au plus
 -- une fois par mode et par période : chaque tir la rejoue.
 function M.allowDamage(mode, sender, victim)
-    local autorise, erreur = GfModes.allowDamage(registre, mode, sender, victim, function(def, source, cible)
-        -- FiveM consomme le premier argument comme self, même avec un nom dynamique.
-        local ressource = exports[def.resource]
-        return ressource[def.allowDamageExport](ressource, source, cible)
-    end, Config.ModeRuleErrorAction == 'refuser')
+    local autorise, erreur = GfModes.allowDamage(registre, mode, sender, victim, appelerRegle,
+        Config.ModeRuleErrorAction == 'refuser')
     local reglage = Config.RefusLogRateLimit
     if erreur and RateLimit.autoriser(erreursRegle, mode, reglage.max, reglage.window, GetGameTimer()) then
         print(('^1[gf_core] règle de dégât en erreur, mode %s (%s) : %s^0')

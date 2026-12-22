@@ -345,6 +345,31 @@ end)
 -- =============================================================================
 --  3. gf_pass:pass : état complet du pass, sans aucune notification
 -- =============================================================================
+cas('pass au niveau maximum : coût du calcul indépendant du nombre de récompenses', function()
+    local sb = serveur()
+    local config = sb.env.Config.Pass
+    local paliers, lectures, parcours = config.Paliers, 0, 0
+    config.Paliers = setmetatable({}, { __index = function(_, cle)
+        if cle == 'base' then lectures = lectures + 1 end
+        return paliers[cle]
+    end })
+    sb.env.ipairs = function(liste)
+        if liste == config.Rewards then parcours = parcours + 1 end
+        return ipairs(liste)
+    end
+    sb.verdicts[1] = { xp = 11100, premium = 1 }
+    sb.verdicts[2] = { { level = 30, track = 'premium' } }
+    demanderPass(sb, 1)
+    local d = reponseDe(sb, 1, 'pass').args[2]
+    T.equal(d.etat.niveau, 30, 'au dernier seuil')
+    T.equal(#d.rewards, 58, 'toutes les récompenses')
+    for i, r in ipairs(d.rewards) do
+        T.equal(r.recuperable, i ~= 58, 'disponibilité de la récompense ' .. i)
+    end
+    T.check(lectures <= 6, 'au plus cinq seuils et un début de palier, obtenu ' .. lectures)
+    T.equal(parcours, 0, 'aucun parcours de la configuration à chaque ouverture')
+end)
+
 cas('pass : état complet d\'Alice (95 XP, free n1 prise), 58 récompenses, ordre et photos', function()
     local sb = serveur()
     local saison = saisonDe(sb)

@@ -74,8 +74,11 @@
   }
 
   function toggleClass(node, name, enabled) {
-    if (enabled) node.classList.add(name);
-    else node.classList.remove(name);
+    node.classList.toggle(name, !!enabled);
+  }
+
+  function attribute(node, name, value) {
+    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
   }
 
   function modes() {
@@ -122,10 +125,10 @@
     return id === null ? null : findMode(id);
   }
 
-  function viewMode() {
+  function viewMode(current) {
     var pending = pendingMode();
     if (pending && pending.available && !pending.placeholder) return pending;
-    return selectedMode();
+    return current;
   }
 
   /* La file existe toujours pour le mode attack, même hors inscription :
@@ -285,7 +288,7 @@
     var unavailable = !mode.available || !!mode.placeholder;
     var pleine = !unavailable && window.GFPlaces.pleine(mode);
     setBadge(record, pleine ? 'PLEINE' : !unavailable ? '' : mode.placeholder ? 'BIENTÔT' : 'INDISPONIBLE');
-    record.node.setAttribute(
+    attribute(record.node,
       'aria-label',
       'Choisir le mode ' + (mode.label || mode.id || '') + (unavailable ? ' (indisponible)' : pleine ? ' (pleine)' : '')
     );
@@ -331,34 +334,32 @@
     ui.records = records;
   }
 
-  function updateCardState(record) {
+  function updateCardState(record, view) {
     var mode = record.mode;
     if (!mode) return;
     var available = !!mode.available && !mode.placeholder;
     var leader = isLeader();
-    var selectedId = viewMode();
-    var selected = selectedId && String(selectedId.id) === String(mode.id);
-    record.node.disabled = !available || ui.launching;
+    var selected = view && String(view.id) === String(mode.id);
+    var disabled = !available || ui.launching;
+    if (record.node.disabled !== disabled) record.node.disabled = disabled;
     toggleClass(record.node, 'is-selected', !!selected);
     toggleClass(record.node, 'is-locked', !leader);
-    record.node.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    attribute(record.node, 'aria-pressed', selected ? 'true' : 'false');
 
     var title = '';
     if (!available) title = mode.placeholder ? 'Bientôt disponible' : 'Mode indisponible';
     else if (!leader) title = 'Le chef choisit le mode';
     else if (ui.launching) title = 'Lancement en cours';
-    record.node.title = title;
+    if (record.node.title !== title) record.node.title = title;
   }
 
   /* ------------------------------------------------------------------ */
   /*  Rendu                                                             */
   /* ------------------------------------------------------------------ */
 
-  function updatePlay() {
+  function updatePlay(current, view) {
     var joined = isJoined();
     var leader = isLeader();
-    var current = selectedMode();
-    var view = viewMode();
     var canPlay;
 
     /* La classe suit uniquement l'inscription réelle, pas la simple
@@ -380,31 +381,31 @@
       );
     }
 
-    ui.play.disabled = !canPlay;
-    ui.play.setAttribute('aria-disabled', canPlay ? 'false' : 'true');
+    if (ui.play.disabled !== !canPlay) ui.play.disabled = !canPlay;
+    attribute(ui.play, 'aria-disabled', canPlay ? 'false' : 'true');
 
     if (joined) {
       if (leader) {
-        ui.play.classList.add('in-queue');
+        toggleClass(ui.play, 'in-queue', true);
         setText(ui.playLabel, 'QUITTER LA FILE');
         setText(ui.playSub, currentQueue().mode === 'domination' ? 'Domination' : 'Attaque de zone');
-        ui.play.setAttribute('aria-label', 'Quitter la file');
-        ui.play.title = 'Quitter la file';
+        attribute(ui.play, 'aria-label', 'Quitter la file');
+        attribute(ui.play, 'title', 'Quitter la file');
         setText(ui.hint, '');
       } else {
         setText(ui.playLabel, 'EN FILE');
         setText(ui.playSub, currentQueue().mode === 'domination' ? 'Domination' : 'Attaque de zone');
-        ui.play.setAttribute('aria-label', 'En file');
-        ui.play.title = 'Le chef gère la file';
+        attribute(ui.play, 'aria-label', 'En file');
+        attribute(ui.play, 'title', 'Le chef gère la file');
         setText(ui.hint, 'Le chef gère la file');
       }
       return;
     }
 
-    ui.play.classList.remove('in-queue');
+    toggleClass(ui.play, 'in-queue', false);
     setText(ui.playLabel, 'JOUER');
     setText(ui.playSub, view ? displayLabel(view) : 'Aucun mode');
-    ui.play.setAttribute('aria-label', canPlay ? 'Lancer ' + displayLabel(view) : 'Lancement indisponible');
+    attribute(ui.play, 'aria-label', canPlay ? 'Lancer ' + displayLabel(view) : 'Lancement indisponible');
 
     var hint = '';
     if (!leader) hint = 'Le chef choisit le mode';
@@ -413,9 +414,7 @@
     else if (!current) hint = 'Aucun mode disponible';
     setText(ui.hint, hint);
 
-    if (!leader) ui.play.title = 'Le chef choisit le mode';
-    else if (ui.launching) ui.play.title = 'Lancement en cours';
-    else ui.play.title = '';
+    attribute(ui.play, 'title', !leader ? 'Le chef choisit le mode' : ui.launching ? 'Lancement en cours' : '');
   }
 
   function render() {
@@ -425,8 +424,10 @@
 
     var list = modes();
     syncCards(list);
-    for (var i = 0; i < ui.records.length; i += 1) updateCardState(ui.records[i]);
-    updatePlay();
+    var current = selectedMode();
+    var view = viewMode(current);
+    for (var i = 0; i < ui.records.length; i += 1) updateCardState(ui.records[i], view);
+    updatePlay(current, view);
     /* Attente invisible : le clic fait pendant l'anti-spam part dès que possible. */
     var libre = !ui.selecting && ui.pendingModeId === null && !isCooldown() && !ui.launching;
     if (libre && ui.queuedSelectId !== null) window.setTimeout(function () { var id = ui.queuedSelectId; ui.queuedSelectId = null; onSelect(id); }, 0);

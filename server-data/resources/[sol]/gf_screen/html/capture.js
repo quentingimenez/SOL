@@ -6,6 +6,7 @@
   function base64(chunk) {
     const bytes = new Uint8Array(chunk.byteLength);
     chunk.copyTo(bytes);
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
     let binaire = '';
     for (let i = 0; i < bytes.length; i += 0x8000) {
       binaire += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));

@@ -53,6 +53,31 @@ end
 
 local function v(x, y, z) return { x = x, y = y, z = z } end
 
+-- ------------------------------------------------------------------ Tracé
+verifier('tracé en pente et flèches de garage, chaque coin tient dans la sphère', function()
+    local function segment(a,b,w,longueur)
+        local line = Cam.segment(a,b,w,longueur)
+        for i=1,4 do
+            local x,y,z = line['x'..i],line['y'..i],(i==1 or i==4) and line.za or line.zb
+            vrai((x-line.x)^2+(y-line.y)^2+(z-line.z)^2<=line.radius^2,'sphère trop petite')
+        end
+        return line
+    end
+    local a,b = v(0,0,0), v(3,4,12)
+    local line=segment(a,b,1)
+    proche(-0.8,line.x1,'gauche du départ')
+    proche(0.6,line.y1,'gauche du départ')
+    proche(3.8,line.x3,'droite de la fin')
+    proche(12.6,line.zb,'altitude arrivée')
+    vrai(line.radius<8,'sphère ajustée')
+    local arrow=segment(a,b,1,10)
+    proche(6,(arrow.x2+arrow.x3)/2,'direction x')
+    proche(8,(arrow.y2+arrow.y3)/2,'direction y')
+    proche(0.6,arrow.zb,'flèche horizontale')
+    vrai(not Cam.segment(a,a,1),'segment nul')
+    vrai(Cam.segment(a,v(0.01,0,0),1),'seuil de longueur')
+end)
+
 -- ------------------------------------------------------------------ Configuration
 verifier('la configuration borne une inclinaison qui reste sous l\'horizon', function()
     vrai(type(CFG) == 'table', 'Config.EditorCamera absente')

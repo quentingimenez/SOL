@@ -172,6 +172,7 @@ function M.nouveau(ressources, options)
             return j and j.present and ('Joueur%d'):format(src) or nil
         end
         env.GetPlayerIdentifiers = function() return {} end
+        env.GetPlayerLastMsg = function() return 0 end -- connexion active sans retard
         -- Base vide : les rôles et les bans ne sont pas testés ici.
         env.MySQL = { single = { await = function() end }, query = { await = function() return {} end } }
         env.IsPlayerAceAllowed = function() return false end
@@ -195,7 +196,7 @@ function M.nouveau(ressources, options)
             if j.positionEnErreur then error('Tried to access invalid entity', 2) end
             return j.pos
         end
-        env.GetVehiclePedIsIn = function() return 0 end
+        env.GetVehiclePedIsIn = function(ped) return entite(ped).vehicule or 0 end
         env.DoesEntityExist = function(ped) return (pcall(entite, ped)) end
         env.GetEntityType = function() return 1 end
         env.NetworkGetEntityFromNetworkId = function(id) return id end

@@ -7,6 +7,7 @@
   if (!Lobby) return;
 
   var panel = null;
+  var rendered = null;
   var inviteRoot = null;
   var modalHost = null;
   var cardHost = null;
@@ -113,6 +114,7 @@
       kick.title = 'Exclure';
       kick.appendChild(icon('close'));
       kick.addEventListener('click', function () {
+        rendered = null;
         kick.disabled = true;
         Lobby.send('kickMember', { id: member.id }).then(function (response) {
           if (!resultOk(response)) kick.disabled = false;
@@ -143,18 +145,23 @@
     if (!panel) return;
     var party = (state && state.party) || {};
     var me = (state && state.me) || {};
-    var members = Array.isArray(party.members) ? party.members.slice() : [];
-    members.sort(function (a, b) {
+    var members = Array.isArray(party.members) ? party.members : [];
+    var total = maxSize(party);
+    var used = sizeOf(party);
+    var selfIsLeader = !!me.isLeader;
+    // Garder les boutons et le focus tant que leur cible et leur contenu restent
+    // les mêmes. Ne pas sérialiser les apparences 3D de chaque membre.
+    var key = JSON.stringify([party.id, party.leaderId, total, used, me.id, selfIsLeader, members],
+      ['id', 'slot', 'isSelf', 'isLeader', 'name', 'displayName', 'avatar']);
+    if (key === rendered) return;
+    members = members.slice().sort(function (a, b) {
       var sa = Number(a && a.slot) || 0;
       var sb = Number(b && b.slot) || 0;
       return sa - sb;
     });
 
-    var total = maxSize(party);
-    var used = sizeOf(party);
-    var selfIsLeader = !!me.isLeader;
-
     var oldList = panel.querySelector('.squad-list');
+    var offset = oldList ? oldList.scrollTop : 0;
     panel.replaceChildren();
 
     var head = el('div', 'squad-head');
@@ -167,7 +174,6 @@
     head.appendChild(counter);
     panel.appendChild(head);
 
-    var offset = oldList ? oldList.scrollTop : 0;
     var list = el('div', 'squad-list');
     for (var i = 0; i < Math.min(total, Math.max(4, used)); i += 1) {
       var member = members[i];
@@ -205,6 +211,7 @@
       leaveBtn.appendChild(icon('logout'));
       leaveBtn.appendChild(el('span', '', 'Quitter'));
       leaveBtn.addEventListener('click', function () {
+        rendered = null;
         leaveBtn.disabled = true;
         Lobby.send('leaveParty', {}).then(function (response) {
           if (!resultOk(response)) leaveBtn.disabled = false;
@@ -214,6 +221,7 @@
       foot.appendChild(leaveBtn);
     }
     panel.appendChild(foot);
+    rendered = key;
   }
 
   /* ------------------------------------------------------------------ */
@@ -601,9 +609,7 @@
   /* Protocole NUI                                                        */
   /* ------------------------------------------------------------------ */
 
-  Lobby.on('state', function (state) {
-    renderPanel(state);
-  });
+  Lobby.on('state', renderPanel);
 
   Lobby.on('players', function (data) {
     if (!modalOpen) return;
@@ -644,6 +650,7 @@
   });
 
   Lobby.on('close', function () {
+    rendered = null;
     closeModal();
     clearInviteTimer();
     currentInvite = null;

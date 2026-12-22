@@ -142,6 +142,45 @@ function page(nomRessource) {
     reply(value) { response = value; } };
 }
 
+test('direct avec et sans conversion base64 native des tableaux d’octets', async () => {
+  for (const native of [true, false]) {
+    const p = page();
+    let copies = 0;
+    p.ctx.Uint8Array = class extends Uint8Array {};
+    p.ctx.Uint8Array.fromBase64 = native ? s => new Uint8Array(Buffer.from(s, 'base64')) : undefined;
+    p.ctx.Uint8Array.prototype.toBase64 = native
+      ? function () { return Buffer.from(this).toString('base64'); } : undefined;
+    p.ctx.btoa = s => { copies++; return btoa(s); };
+    p.ctx.atob = s => { copies++; return atob(s); };
+    p.start();
+    for (const t of [0,34,67]) await p.tick(t);
+    assert.equal(p.uploads[0].frames[0].data, Buffer.alloc(8,1).toString('base64'));
+    p.message('viewStart', { session: 11 });
+    p.paquet(1, [0,33], true);
+    assert.deepEqual(Buffer.from(p.decoders[0].decoded[0].data), Buffer.from(vp8(), 'base64'));
+    assert.deepEqual(Buffer.from(p.decoders[0].decoded[1].data), Buffer.from('EQAA', 'base64'));
+    assert.equal(copies, native ? 0 : 5, 'conversions avec chaîne binaire intermédiaire');
+    p.hide();
+  }
+});
+
+test('le bandeau du direct ne réécrit pas le même texte à chaque lot', async () => {
+  const p = page();
+  p.message('viewStart', { session: 11 });
+  let text = '', writes = 0;
+  Object.defineProperty(p.nodes['info-player'], 'textContent', {
+    get() { return text; }, set(s) { text=s; writes++; }
+  });
+  for (let t=0; t<=600; t+=10) {
+    await p.tick(t);
+    if (t<400 && t%40===0) p.paquet(t/40+1, [t], t===0);
+  }
+  assert.equal(p.drawn.length, 10);
+  assert.match(text, /Vie 77/);
+  assert.equal(writes, 1);
+  p.hide();
+});
+
 test('direct 720p VP8 à 30 i/s sans relecture des pixels, par lots limités', async () => {
   const p = page();
   p.start();

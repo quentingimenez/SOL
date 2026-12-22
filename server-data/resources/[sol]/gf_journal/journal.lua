@@ -28,11 +28,27 @@ end
 -- Tampon de lignes
 -- ---------------------------------------------------------------------------
 
---- Crée un tampon vide : `lignes` dans l'ordre d'arrivée, `rejetees` pour les
---- lignes refusées.
+-- File circulaire. La vue lignes conserve l'ordre d'arrivée en lecture
+-- même lorsque le premier élément n'est plus dans la première case.
+local LIGNES = {
+    __len = function(file) return file.taille end,
+    __index = function(file, i)
+        if type(i) == 'number' and i >= 1 and i <= file.taille then
+            return file.cases[(file.debut + i - 2) % file.capacite + 1]
+        end
+    end,
+    __pairs = ipairs,
+}
+
+--- Crée un tampon vide. À capacité atteinte, une ligne valide remplace la
+--- plus ancienne. Sans plafond explicite, toutes les lignes sont conservées.
+--- @param capacite? integer Nombre strictement positif de lignes à conserver.
 --- @return table
-function Journal.nouveau()
-    return { lignes = {}, rejetees = 0 }
+function Journal.nouveau(capacite)
+    if capacite == nil then capacite = math.maxinteger end
+    assert(type(capacite) == 'number' and math.tointeger(capacite) and capacite > 0, 'capacité du journal invalide')
+    local file = { cases = {}, debut = 1, taille = 0, capacite = capacite }
+    return { lignes = setmetatable(file, LIGNES), rejetees = 0 }
 end
 
 --- Ajoute une ligne valide au tampon.
@@ -47,6 +63,7 @@ end
 --- @param tampon table
 --- @param ligne any
 --- @return boolean accepte
+--- @return boolean? perte
 function Journal.ajouter(tampon, ligne)
     if type(tampon) ~= 'table' or type(tampon.lignes) ~= 'table' then return false end
     if type(ligne) ~= 'table' then
@@ -71,8 +88,15 @@ function Journal.ajouter(tampon, ligne)
     }
     if copie.donnees == nil then copie.donnees = {} end
 
-    tampon.lignes[#tampon.lignes + 1] = copie
-    return true
+    local file = tampon.lignes
+    local pleine = file.taille == file.capacite
+    file.cases[(file.debut + file.taille - 1) % file.capacite + 1] = copie
+    if pleine then
+        file.debut = file.debut % file.capacite + 1
+    else
+        file.taille = file.taille + 1
+    end
+    return true, pleine
 end
 
 --- Retire et retourne au plus `max` lignes du tampon, dans l'ordre d'arrivée.
@@ -89,11 +113,15 @@ function Journal.extraireLot(tampon, max)
     local entier = math.tointeger(max)
     if not entier or entier <= 0 then return lot end
 
-    local restant = #tampon.lignes
-    local aPrendre = entier < restant and entier or restant
-    for _ = 1, aPrendre do
-        lot[#lot + 1] = table.remove(tampon.lignes, 1)
+    local file = tampon.lignes
+    local aPrendre = math.min(entier, file.taille)
+    for i = 1, aPrendre do
+        lot[i] = file.cases[file.debut]
+        file.cases[file.debut] = nil
+        file.debut = file.debut % file.capacite + 1
     end
+    file.taille = file.taille - aPrendre
+    if file.taille == 0 then file.debut = 1 end
     return lot
 end
 

@@ -16,6 +16,7 @@
   var etat = null;
   var recuA = 0;
   var relance = false;
+  var timer = null;
   var pill = null;
   var widget = null;
   var parts = {};
@@ -96,13 +97,9 @@
   }
 
   function render() {
-    mount();
-    if (!etat) return;
-    if (parts.balance) parts.balance.textContent = nombre(etat.balance);
-    if (!widget) return;
+    if (!etat || !widget) return;
     var active = (Number(etat.active) || 0) + (Date.now() - recuA) / 1000;
     var nextAt = Number(etat.nextAt) || 0;
-    parts.mult.textContent = texteMult(etat.mult);
     parts.time.textContent = 'Jeu ' + duree(active);
     if (!nextAt) {
       parts.fill.style.width = '100%';
@@ -120,12 +117,19 @@
     }
   }
 
+  function actualiser() {
+    if (!etat || timer === null) return;
+    if (parts.balance) parts.balance.textContent = nombre(etat.balance);
+    if (parts.mult) parts.mult.textContent = texteMult(etat.mult);
+    render();
+  }
+
   Lobby.on('hubEconomy', function (payload) {
     if (!payload || typeof payload !== 'object') return;
     etat = payload;
     recuA = Date.now();
     relance = false;
-    render();
+    actualiser();
   });
 
   window.Trefles = {
@@ -136,9 +140,20 @@
 
   function start() {
     mount();
-    Lobby.send('hubEconomy');
-    window.setInterval(render, 1000);
+    if (!Lobby.state || timer !== null) return;
+    timer = window.setInterval(render, 1000);
+    // Un palier déjà franchi déclenche lui-même le relevé. Sinon, garder
+    // sa confirmation armée même si le serveur ignore le relevé du retour.
+    relance = false;
+    actualiser();
+    if (!relance) Lobby.send('hubEconomy');
   }
+
+  Lobby.on('state', start);
+  Lobby.on('close', function () {
+    window.clearInterval(timer);
+    timer = null;
+  });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

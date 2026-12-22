@@ -30,7 +30,8 @@
 
   /* options : { fetch, createImageBitmap, onChange } */
   function creer(options) {
-    var charges = new Map();      /* nom -> { url, image } , ordre d arrivee */
+    var adresses = new Map();     /* catalogue du HUD, y compris les armes rangées */
+    var charges = new Map();      /* nom -> { url, image }, ordre de dernière utilisation */
 
     function demander(nom, entree) {
       /* (0, f)() : appel sans objet, sinon FiveM leve « Illegal invocation ». */
@@ -48,24 +49,54 @@
       }).catch(function () { /* la silhouette reste */ });
     }
 
-    function charger(table) {
+    function retirer(entree, nom) {
+      charges.delete(nom);
+      fermer(entree.image);
+    }
+
+    /* Un instantané remplace les URL. Les messages suivants les complètent.
+       Seules les armes du HUD ont besoin d'une image, y compris si leur URL
+       arrive après la sélection. Sans sélection explicite, charger le lot reçu. */
+    function charger(table, noms, complet) {
       if (typeof options.fetch !== 'function' || typeof options.createImageBitmap !== 'function') return;
-      if (table === null || typeof table !== 'object') return;
-      Object.keys(table).forEach(function (nom) {
+      var cles = table && typeof table === 'object' ? Object.keys(table) : [];
+      if (complet) adresses.clear();
+      cles.forEach(function (nom) {
+        if (!NOM.test(nom)) return;
         var url = table[nom];
-        if (!NOM.test(nom) || !urlSure(url)) return;
-        var ancienne = charges.get(nom);
-        if (ancienne && ancienne.url === url) return;
-        if (ancienne) { fermer(ancienne.image); charges.delete(nom); }
-        var entree = { url: url, image: null };
-        charges.set(nom, entree);
-        if (charges.size > PHOTOS_MAX) {
-          var vieux = charges.keys().next().value;
-          fermer(charges.get(vieux).image);
-          charges.delete(vieux);
-        }
-        demander(nom, entree);
+        if (urlSure(url)) adresses.set(nom, url);
+        else if (url === false || url === null) adresses.delete(nom);
       });
+      if (complet || cles.length) {
+        charges.forEach(function (entree, nom) {
+          if (adresses.get(nom) === entree.url) return;
+          retirer(entree, nom);
+          if (entree.image && typeof options.onChange === 'function') options.onChange();
+        });
+      }
+
+      (noms || cles).forEach(function (nom) {
+        var url = adresses.get(nom);
+        if (!url) return;
+        var entree = charges.get(nom);
+        if (entree) {
+          charges.delete(nom);
+        } else {
+          entree = { url: url, image: null };
+          demander(nom, entree);
+        }
+        charges.set(nom, entree);
+      });
+      /* Attendre d'avoir replacé les deux emplacements en fin de file. */
+      while (charges.size > PHOTOS_MAX) {
+        var vieux = charges.keys().next().value;
+        retirer(charges.get(vieux), vieux);
+      }
+    }
+
+    function oublier() {
+      adresses.clear();
+      charges.forEach(retirer);
     }
 
     function obtenir(nom) {
@@ -73,7 +104,7 @@
       return entree ? entree.image : null;
     }
 
-    return { charger: charger, obtenir: obtenir };
+    return { charger: charger, obtenir: obtenir, oublier: oublier };
   }
 
   return { creer: creer };

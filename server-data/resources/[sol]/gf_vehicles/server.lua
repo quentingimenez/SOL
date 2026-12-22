@@ -93,10 +93,7 @@ local function packList()
     return list
 end
 
-local function publish()
-    -- répliqués à tous les clients
-    GlobalState:set('gf_vehicle_pack', packList(), true)
-    GlobalState:set('gf_vehicle_versions', modelVersions(), true)
+local function publishCustoms()
     GlobalState:set('gf_vehicle_base', Data.base, true)
     GlobalState:set('gf_vehicle_customs', Data.customs, true)
 end
@@ -126,7 +123,11 @@ local function load()
     if not Data.customs[Config.DefaultModel] and type(Config.DefaultCustom) == 'table' then
         Data.customs[Config.DefaultModel] = sanitize(Config.DefaultCustom)
     end
-    publish()
+    -- Les modèles changent au redémarrage de la ressource. Une peinture ne
+    -- nécessite ni relecture des .yft ni nouvelle diffusion du catalogue.
+    GlobalState:set('gf_vehicle_pack', packList(), true)
+    GlobalState:set('gf_vehicle_versions', modelVersions(), true)
+    publishCustoms()
 end
 
 local function save()
@@ -150,7 +151,7 @@ RegisterNetEvent('gf_vehicles:saveCustom', function(model, props)
     Data.base = model
     Data.customs[model] = clean
     save()
-    publish()
+    publishCustoms()
     core:Notify(src, 'Véhicule de base enregistré : il s\'applique aux prochains véhicules.')
     print(('[gf_vehicles] Véhicule de base %s choisi (avec sa custom) par %s'):format(model, GetPlayerName(src) or src))
     if GetResourceState('gf_admin') == 'started' then

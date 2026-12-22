@@ -48,13 +48,22 @@ end
 --- Coloris à ajouter pour que chaque arme possédée ait toute sa famille.
 --- possedees = { [id] = true } ; renvoie une liste d'identifiants sans doublon.
 function GFInventaireColoris.manquants(catalogue, familles, possedees)
-    local ajout, vus = {}, {}
-    for weaponId in pairs(possedees) do
-        for _, autre in ipairs(GFInventaireColoris.autres(catalogue, familles, weaponId)) do
-            if not possedees[autre] and not vus[autre] then
-                vus[autre] = true
-                ajout[#ajout + 1] = autre
-            end
+    local ajout, vus, debloquees = {}, {}, {}
+    if not next(possedees) then return ajout end
+    -- Chaque famille possédée est complétée en un seul passage collectif.
+    for _, arme in ipairs(catalogue) do
+        local id = arme.id
+        if possedees[id] and not vus[id] then
+            vus[id] = true
+            local famille = familles[arme.name]
+            if famille then debloquees[famille] = true end
+        end
+    end
+    for _, arme in ipairs(catalogue) do
+        local id = arme.id
+        if not vus[id] and debloquees[familles[arme.name]] then
+            vus[id] = true
+            ajout[#ajout + 1] = id
         end
     end
     table.sort(ajout)

@@ -35,8 +35,11 @@ local function buildSha()
     return sha
 end
 
-local function playerName(src)
-    return GetPlayerName(src) or ('Joueur %d'):format(src)
+local function playerName(src, noms)
+    if noms and noms[src] then return noms[src] end
+    local nom = GetPlayerName(src) or ('Joueur %d'):format(src)
+    if noms then noms[src] = nom end
+    return nom
 end
 local function findIdentifier(src)
     local identifiers = GetPlayerIdentifiers(src) or {}
@@ -175,10 +178,10 @@ end
 -- Nom affiché (profil, escouade, invitations) : pseudo du profil Steam ou
 -- Discord trouvé par cfx_serveur.lua, sinon le pseudo FiveM. Le nom de
 -- personnage n'est plus saisi dans l'éditeur.
-local function displayNameOf(src)
+local function displayNameOf(src, noms)
     local profil = M.Cfx[src]
     if profil and type(profil.pseudo) == 'string' and profil.pseudo ~= '' then return profil.pseudo end
-    return playerName(src)
+    return playerName(src, noms)
 end
 
 local function findParty(src)
@@ -261,10 +264,19 @@ local function setBucket(src, partyId)
     if not player or not player.inLobby then return end
     pcall(SetPlayerRoutingBucket, src, Config.BucketBase + partyId)
 end
-local function buildState(src)
+
+-- Lectures communes à une seule diffusion synchrone. Rien ne survit à
+-- l'envoi du lot, notamment si un identifiant est réutilisé après un départ.
+local function nouveauLot()
+    return { build = buildSha(), noms = {} }
+end
+
+local function buildState(src, lot)
     local player = Players[src]
     if not player then return nil end
 
+    lot = lot or nouveauLot()
+    local noms = lot.noms
     local party = findParty(src)
     -- File, joueurs par mode et nombre en ligne : calcul commun à tout le lobby.
     local resume = M.resume()
@@ -275,8 +287,8 @@ local function buildState(src)
         if memberPlayer and memberPlayer.inLobby then
             members[#members + 1] = {
                 id = member,
-                name = playerName(member),
-                displayName = displayNameOf(member),
+                name = playerName(member, noms),
+                displayName = displayNameOf(member, noms),
                 avatar = avatarOf(member),
                 slot = #members + 1,
                 isLeader = not party or member == party.leader,
@@ -289,7 +301,7 @@ local function buildState(src)
 
     return {
         serverName = Config.ServerName,
-        build = buildSha(),
+        build = lot.build,
         online = resume.online,
         -- Le client bloque la sélection et le lancement pendant ce délai : il
         -- doit connaître le cooldown du serveur pour ne pas se le faire refuser.
@@ -304,8 +316,8 @@ local function buildState(src)
         },
         me = {
             id = src,
-            name = playerName(src),
-            displayName = displayNameOf(src),
+            name = playerName(src, noms),
+            displayName = displayNameOf(src, noms),
             character = player.character,
             isLeader = not party or party.leader == src,
             inLobby = player.inLobby,
@@ -314,7 +326,7 @@ local function buildState(src)
         party = party and {
             id = party.id,
             leaderId = party.leader,
-            leaderName = displayNameOf(party.leader),
+            leaderName = displayNameOf(party.leader, noms),
             maxSize = Config.Party.maxSize,
             size = #members,
             selectedMode = party.selectedMode,
@@ -323,7 +335,7 @@ local function buildState(src)
         } or {
             id = 0,
             leaderId = src,
-            leaderName = displayNameOf(src),
+            leaderName = displayNameOf(src, noms),
             maxSize = Config.Party.maxSize,
             size = #members,
             selectedMode = defaultModeId(),
@@ -340,13 +352,13 @@ end
 local enAttente = {}
 local envoiPrevu = false
 
-local function sendState(src)
+local function sendState(src, lot)
     enAttente[src] = nil
     -- Personnage pas encore lu en base : pas d'état, sinon la NUI ouvrirait le
     -- créateur à tort (app.js, applyState). characters.lua renverra l'état ensuite.
     local player = Players[src]
     if not player or not player.characterReady then return end
-    local state = buildState(src)
+    local state = buildState(src, lot)
     if state then
         TriggerClientEvent('gf_lobby:state', src, state)
     end
@@ -354,11 +366,15 @@ end
 
 local function envoyerEnAttente()
     envoiPrevu = false
+    local lot
     for src in pairs(enAttente) do
         enAttente[src] = nil
         local player = Players[src]
         -- Parti en match ou déconnecté entre-temps : rien à lui envoyer.
-        if player and player.inLobby then sendState(src) end
+        if player and player.inLobby then
+            lot = lot or nouveauLot()
+            sendState(src, lot)
+        end
     end
 end
 

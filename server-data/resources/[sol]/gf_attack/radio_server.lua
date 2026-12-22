@@ -79,10 +79,20 @@ CreateThread(function()
     while true do
         Wait(1000)
         local now = GetGameTimer()
+        local changes
         for src, etat in pairs(emissions) do
             if now - etat.dernier >= 5000 or not valide(src, membres[src]) then
                 emissions[src] = nil
-                diffuser(membres[src], instances[src])
+                local bucket = instances[src]
+                changes = changes or {}
+                changes[bucket] = changes[bucket] or {}
+                changes[bucket][membres[src]] = true
+            end
+        end
+        -- Les micros d'un canal peuvent expirer ensemble. N'envoyer que l'état final.
+        if changes then
+            for bucket, equipes in pairs(changes) do
+                for equipe in pairs(equipes) do diffuser(equipe, bucket) end
             end
         end
     end

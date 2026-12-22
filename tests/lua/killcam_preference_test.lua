@@ -95,4 +95,46 @@ do
     T.deepEqual(envois(sb), { false, true }, 'prefsChanged illisible : aucun envoi')
 end
 
+do
+    local sb = client(function() return {killcam=true} end)
+    local reads, mode = 0,'attack'
+    sb.env.LocalPlayer.state=setmetatable({}, {__index=function(_, key)
+        assert(key=='gf_mode')
+        reads=reads+1
+        return mode
+    end})
+    sb.env.Wait=coroutine.yield
+    local tick=coroutine.wrap(sb.threads[1])
+    local clock,timers=sb.env.GetGameTimer,0
+    sb.env.GetGameTimer=function() timers=timers+1 return clock() end
+    for _=1,10 do assert(tick()==500) end
+    T.equal(reads,10,'une lecture de mode par passage de capture')
+    T.equal(sb.nuiMessages[#sb.nuiMessages].action,'start','capture en attaque')
+    local count=#sb.nuiMessages
+    mode='redzone'
+    tick()
+    T.equal(sb.nuiMessages[count+1].action,'stop','changement de mode, fin du premier enregistrement')
+    T.equal(sb.nuiMessages[#sb.nuiMessages].action,'start','nouvel enregistrement en Redzone')
+    sb:nuiCall('killcamReady',{})
+    count=#sb.nuiMessages
+    tick()
+    T.equal(sb.nuiMessages[count+1].action,'identite','rechargement de la page, aucun arrêt inutile')
+    T.equal(sb.nuiMessages[#sb.nuiMessages].action,'start','page rechargée, démarrage rejoué')
+    count=#sb.sent
+    sb:advance(sb.env.Config.Video.ClockMs-1)
+    tick()
+    T.equal(#sb.sent,count,'pas de resynchronisation anticipée')
+    sb:advance(1)
+    tick()
+    T.equal(#sb.sent,count+1,'resynchronisation à échéance')
+    T.equal(sb.sent[count+1].nom,'gf_killcam:heure','demande de synchronisation')
+    mode='lobby'
+    tick()
+    T.equal(sb.nuiMessages[#sb.nuiMessages].action,'stop','arrêt dès le retour au lobby')
+    timers=0
+    count=#sb.nuiMessages
+    for _=1,20 do tick() end
+    T.equal(timers,0,'aucune lecture d’horloge en attente au lobby')
+    T.equal(#sb.nuiMessages,count,'aucun nouvel ordre au repos')
+end
 T.finish('killcam préférence')

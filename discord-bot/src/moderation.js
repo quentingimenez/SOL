@@ -83,7 +83,13 @@ async function publierReglement(interaction, etat, reglages, journal) {
 // Réaction ajoutée ou retirée : `ajout` vaut true pour donner le rôle.
 async function reaction(reac, utilisateur, ajout, etat, reglages, journal) {
   if (utilisateur.bot || !reglages.roleMembre) return;
-  if (reac.partial) await reac.fetch().catch(() => null);
+  if (reac.partial) {
+    // L’identifiant suffit à écarter les autres messages avant la requête.
+    const id = reac.message?.id;
+    const reglement = etat.donnees?.reglementMessage;
+    if (id && reglement && id !== reglement) return;
+    await reac.fetch().catch(() => null);
+  }
   if (!M.valideReglement(etat.donnees, reac.message.id, reac.emoji.name)) return;
   const guilde = reac.message.guild;
   if (!guilde || guilde.id !== reglages.guilde) return;
