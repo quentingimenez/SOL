@@ -5,9 +5,7 @@
 --  Toute fermeture passe par fermer() : un seul endroit remet le focus.
 -- =============================================================================
 
-local ouvert = false
-local serviceSurPlace = false
-local spectateEnCours = false
+local ouvert, serviceSurPlace, spectateEnCours = false, false, false
 
 -- FiveM transmet le callback NUI comme référence de fonction : une table avec
 -- un métaméthode __call, pas une fonction Lua. Tester seulement type(cb)
