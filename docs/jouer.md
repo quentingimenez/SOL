@@ -76,27 +76,6 @@ recharger. Les barres vie/armure de GTA sous la minimap sont masquées. Chiffre 
 chaque touche, son de kill, messages **DOUBLÉ / TRIPLÉ / QUADRUPLÉ / QUINTUPLÉ…** et kill feed propre
 au mode (en haut à droite).
 
-## Domination sur Nuketown
-
-Choisir Domination puis Jouer. Dès 12 joueurs, accepter avec Espace et voter
-pendant 10 secondes. Jusqu’à 20 joueurs peuvent rejoindre la confirmation.
-Pour un essai staff, entrer dans cette file puis taper `/startround`.
-
-Rester 5 secondes dans un cercle pour le prendre. Les adversaires présents
-ensemble suspendent la capture. Un drapeau rapporte 1 point toutes les 5 secondes à
-son propriétaire. À égalité à 200, le premier avantage départage les équipes.
-Le bleu désigne toujours les alliés. Le casier du menu Échap change les armes
-sur place. Après une mort, retour au camp en 2 secondes, hors chargement.
-Le match terminé, retour à l’accueil sans réinscription.
-
-## Accessoires du casier
-
-Au premier chargement de cette version, les anciens réglages sont ignorés.
-Les nouveaux choix enregistrés restent liés à chaque arme. La SCAR-H est
-livrée avec Aimpoint, lampe et poignée. Les armes légendaires et mythiques
-compatibles démarrent à 60 balles. Les armes à tir unique, les fusils à pompe
-et les chargeurs d’origine plus grands conservent leur capacité.
-
 ## Lobby et personnage
 
 À sa première connexion, le joueur compose son personnage (visage, cheveux,
@@ -210,3 +189,16 @@ Tant qu'aucune map n'est cochée pour un mode, les zones de secours des `config_
 **Maps en jeu / retirées** : dans la liste (`/maps`), chaque map a une **case à cocher**.
 Cochée = la map est jouée (et sera proposée au vote plus tard). Décochée = elle reste
 sauvegardée mais n'est plus jouée. Le changement compte à partir de la prochaine partie.
+
+## Domination sur Nuketown
+
+Choisir Domination puis Jouer. Dès 12 joueurs, accepter avec Espace et voter
+pendant 10 secondes. Jusqu’à 20 joueurs peuvent rejoindre la confirmation.
+Pour un essai staff, entrer dans cette file puis taper `/startround`.
+
+Rester 5 secondes dans un cercle pour le prendre. Les adversaires présents
+ensemble suspendent la capture. Un drapeau rapporte 1 point toutes les 5 secondes à
+son propriétaire. À égalité à 200, le premier avantage départage les équipes.
+Le bleu désigne toujours les alliés. Le casier du menu Échap change les armes
+sur place. Après une mort, retour au camp en 2 secondes, hors chargement.
+Le match terminé, retour à l’accueil sans réinscription.

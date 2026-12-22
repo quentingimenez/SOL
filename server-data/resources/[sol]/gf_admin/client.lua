@@ -45,6 +45,8 @@ local function fermer()
     exports.gf_ui:PopLayer(GetCurrentResourceName())
 end
 
+AddEventHandler('gf_admin:repriseVol', fermer)
+
 RegisterNetEvent('gf_admin:proposerService', function()
     ouvrir('proposerService')
 end)
@@ -405,6 +407,7 @@ local function demarrer(d)
     if not coordsValides(d) or not idValide(d.target) or type(d.name) ~= 'string' then return end
 
     if spectateEnCours then arreter() end
+    TriggerEvent('gf_admin:avantSpectate')
 
     local ped = PlayerPedId()
     if ped == 0 or not DoesEntityExist(ped) then return end
