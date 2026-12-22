@@ -18,7 +18,7 @@ exports('PrepareMatch',function(groups,map,force)
     local bucket=600001
     while games[bucket] do bucket=bucket+1 end
     SetRoutingBucketPopulationEnabled(bucket,false)
-    local game={bucket=bucket,players={},scores={0,0},flags={},cursor={0,0},force=force,
+    local game={bucket=bucket,players={},scores={0,0},flags={},cursor={0,0},sides={1,2},force=force,
         start=GetGameTimer()+5000,teams=teams}
     for i=1,3 do game.flags[i]={owner=0,progress=0} end
     games[bucket]=game
@@ -32,9 +32,10 @@ end
 
 local function spawn(g,id)
     local p=g.players[id]
-    local base=Dom.bases[p.team]
-    local i=g.cursor[p.team]%10
-    g.cursor[p.team]=i+1
+    local side=g.sides[p.team]
+    local base=Dom.bases[side]
+    local i=g.cursor[side]%10
+    g.cursor[side]=i+1
     p.dead=nil
     core:Spawn(id,{x=base.x+(i%2)*1.6-0.8,y=base.y+math.floor(i/2)*1.45-2.9,
         z=13.5,heading=base.h,armour=100,weapons=core:BuildWeaponList(selection(id),id)})
@@ -99,14 +100,19 @@ local function tick(g,now)
     if g.finish and now>=g.finish then return close(g) end
     local counts={{0,0},{0,0},{0,0}}
     local teams={0,0}
+    local near={{0,0},{0,0}}
     for id,p in pairs(g.players) do
         teams[p.team]=teams[p.team]+1
         p.zone=nil
-        local retour=p.dead and now>=p.dead and not g.finish
-        if retour then spawn(g,id) end
         local ped=GetPlayerPed(id)
-        if not retour and not p.dead and ped~=0 and GetEntityHealth(ped)>100 and GetPlayerRoutingBucket(id)==g.bucket then
+        if not p.dead and ped~=0 and GetEntityHealth(ped)>100 and GetPlayerRoutingBucket(id)==g.bucket then
             local pos=GetEntityCoords(ped)
+            for side=1,2 do
+                local point=Dom.flags[2*side-1]
+                if (pos.x-point.x)^2+(pos.y-point.y)^2<=16^2 and math.abs(pos.z-point.z)<6 then
+                    near[side][p.team]=near[side][p.team]+1
+                end
+            end
             for i,f in ipairs(Dom.flags) do
                 if math.abs(pos.z-f.z)<2.4 and (pos.x-f.x)^2+(pos.y-f.y)^2<=Dom.radius^2 then
                     counts[i][p.team]=counts[i][p.team]+1
@@ -124,6 +130,7 @@ local function tick(g,now)
             finish(g,0,now)
         else
             for i,f in ipairs(g.flags) do Dom.step(f,counts[i][1],counts[i][2]) end
+            Dom.rotate(g,near,now)
             g.nextPoint=g.nextPoint or g.start+Dom.scoreInterval
             if now>=g.nextPoint then
                 g.nextPoint=g.nextPoint+Dom.scoreInterval
@@ -133,6 +140,7 @@ local function tick(g,now)
         end
     end
     for id,p in pairs(g.players) do
+        if p.dead and now>=p.dead and not g.finish then spawn(g,id) end
         TriggerClientEvent('gf_domination:state',id,{team=p.team,flags=g.flags,zone=p.zone,
             survey=surveyEnabled and g.force and next(g.teams)==id and not next(g.teams,id) or false,
             scores=g.scores,winner=g.winner,respawn=p.dead and math.ceil((p.dead-now)/1000),

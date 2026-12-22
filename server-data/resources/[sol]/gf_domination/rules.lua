@@ -13,6 +13,27 @@ function Dom.step(f,a,b)
     if f.progress>=Dom.ticks then f.owner,f.progress,f.team=team,0,nil end
 end
 
+-- Les camps sont complémentaires. Seules les prochaines réapparitions changent.
+function Dom.rotate(g,near,now)
+    if now < (g.lockUntil or 0) then return end
+    local gain = 0
+    local danger = false
+    for team=1,2 do
+        local side,enemy=g.sides[team],3-team
+        local here,away=near[side][enemy],near[3-side][enemy]
+        local lost=g.flags[2*side-1].owner==enemy
+        gain=gain+here-away
+        local invaded=here>near[side][team] and g.flags[2*side-1].team==enemy
+        if here>away and (here>=2 or lost or invaded) then
+            danger=true
+        end
+    end
+    if danger and gain>0 then
+        g.sides[1],g.sides[2]=g.sides[2],g.sides[1]
+        g.lockUntil=now+12000
+    end
+end
+
 function Dom.score(scores,flags)
     for _, flag in ipairs(flags) do
         if flag.owner>0 then scores[flag.owner]=scores[flag.owner]+1 end

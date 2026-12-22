@@ -54,7 +54,7 @@ local function nouveau(options)
     local sb = F.sandbox({
         exports = {
             jeu_test = {
-                AllowDamage = function(_, victime) return victime ~= HORS_ZONE end,
+                AllowDamage = function(_, _, victime) return victime ~= HORS_ZONE end,
             },
         },
     })

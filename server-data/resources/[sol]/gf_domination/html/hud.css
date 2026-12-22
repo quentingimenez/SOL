@@ -2,6 +2,17 @@
 @font-face{font-family:Mono;src:url(mono.woff2)}
 body{margin:0;color:white;font:clamp(10px,1.13vh,22px) Mono;letter-spacing:.085em}
 .ally{--c:#52bcff}.enemy{--c:#ff5366}.neutral{--c:#d2dbe1}
+body{overflow:hidden}
+.objective:not([hidden]){
+  position:absolute;transform:translate(-50%,-50%);pointer-events:none;
+  width:1.75em;height:1.75em;display:grid;place-items:center;
+  font:clamp(15px,1.9vh,36px)/1 Sol;letter-spacing:0;color:white;
+  border-radius:50%;border:clamp(2px,.23vh,4px) solid var(--c);
+  background:radial-gradient(circle at 50% 20%,#213347ed,#050d18ed 78%);
+  box-shadow:0 0 0 1px #030913ed,0 .13em .32em #0009,inset 0 0 .28em #000a;
+  text-shadow:0 1px 3px #000;
+}
+.objective.disputed{outline:2px dashed #ffcc58;outline-offset:2px}
 header{position:absolute;top:3vh;left:50%;transform:translateX(-50%);text-align:center}
 #flags{display:flex;justify-content:center;gap:.45em;filter:drop-shadow(0 3px 4px #0006)}
 .flag{width:3.1em;height:1.75em;font:2.22em Sol;display:flex;align-items:center;justify-content:center;gap:.32em;position:relative;

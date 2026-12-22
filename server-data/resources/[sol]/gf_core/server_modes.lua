@@ -79,7 +79,9 @@ exports('CountPlayersInMode', function(mode) return GfModes.countInMode(occupati
 -- une fois par mode et par période : chaque tir la rejoue.
 function M.allowDamage(mode, sender, victim)
     local autorise, erreur = GfModes.allowDamage(registre, mode, sender, victim, function(def, source, cible)
-        return exports[def.resource][def.allowDamageExport](source, cible)
+        -- FiveM consomme le premier argument comme self, même avec un nom dynamique.
+        local ressource = exports[def.resource]
+        return ressource[def.allowDamageExport](ressource, source, cible)
     end, Config.ModeRuleErrorAction == 'refuser')
     local reglage = Config.RefusLogRateLimit
     if erreur and RateLimit.autoriser(erreursRegle, mode, reglage.max, reglage.window, GetGameTimer()) then

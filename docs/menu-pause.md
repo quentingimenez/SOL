@@ -38,7 +38,7 @@ GTA, à la manière de Valorant :
   épaisseur, écart, opacité), chaque bloc activable à part ;
 - aperçu en direct à la taille réelle (mêmes pixels et même arrondi qu'en
   jeu) ; chaque réglage s'applique aussitôt en jeu ;
-- **AUCUN · POINT GTA** retire le crosshair et rend le point de GTA (réglage
+- **AUCUN · POINT GTA** retire le crosshair et rend le point natif de GTA (réglage
   par défaut d'un nouveau joueur) ; **RÉINITIALISER** revient aux valeurs
   d'origine ;
 - profils : un nom (20 caractères) et **ENREGISTRER** gardent le réglage
@@ -47,8 +47,8 @@ GTA, à la manière de Valorant :
 
 Les tailles sont des pixels d'un écran 1080p, mis à l'échelle de la résolution
 du joueur. La page calcule les formes (`html/js/crosshair_geo.js`) ; le client
-(`crosshair.lua`) les revalide (`crosshair_regles.lua`) et les dessine avec
-`DrawRect` quand le joueur tient une arme à feu à pied, en masquant le réticule
+(`crosshair.lua`) les revalide (`crosshair_regles.lua`) et les affiche sur un calque NUI prioritaire
+au-dessus des objectifs quand le joueur tient une arme à feu à pied, en masquant le réticule
 de GTA (composant HUD 14). Rien n'est dessiné dans un véhicule, mort, menu
 natif ouvert ou à la lunette d'un sniper. Réglages et profils restent sur le
 poste du joueur (KVP de `gf_menu`) : rien en base, rien côté serveur.

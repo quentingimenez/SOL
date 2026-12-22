@@ -209,5 +209,7 @@ Rester 5 secondes dans un cercle pour le prendre. Les adversaires présents
 ensemble suspendent la capture. Un drapeau rapporte 1 point toutes les 5 secondes à
 son propriétaire. À égalité à 200, le premier avantage départage les équipes.
 Le bleu désigne toujours les alliés. Le casier du menu Échap change les armes
-sur place. Après une mort, retour au camp en 2 secondes, hors chargement.
+sur place. Après une mort, retour au fond du camp A ou C en 2 secondes, hors chargement.
+Si un camp est envahi, les deux équipes peuvent échanger leurs côtés de réapparition
+sans déplacer les joueurs vivants ni changer la propriété des drapeaux.
 Le match terminé, retour à l’accueil sans réinscription.

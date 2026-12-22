@@ -60,20 +60,20 @@ local function drawFlag(i,p,f)
     face(0,3.3,1.25,3.2,0,2.52)
     face(1.25,3.2,1.25,2.42,0,2.52)
     local ok,sx,sy=GetScreenCoordFromWorldCoord(x,y,z+3.6)
-    if ok then
-        SetTextScale(0.,0.45)
-        SetTextColour(r,g,b,255)
-        SetTextCentre(true)
-        SetTextOutline()
-        BeginTextCommandDisplayText('STRING')
-        AddTextComponentString(string.char(64+i))
-        EndTextCommandDisplayText(sx,sy)
-    end
+    if ok then return {x=sx,y=sy} end
+    return false
 end
+
 CreateThread(function()
     while true do
         if state then
-            for i,p in ipairs(Dom.flags) do drawFlag(i,p,state.flags[i]) end
+            -- GTA peut démarrer une escalade malgré la collision de la clôture.
+            if Dom.procheCloture(GetEntityCoords(PlayerPedId())) then
+                DisableControlAction(0,22,true)
+            end
+            local positions={}
+            for i,p in ipairs(Dom.flags) do positions[i]=drawFlag(i,p,state.flags[i]) end
+            SendNUIMessage({positions=positions})
             Wait(0)
         else Wait(250) end
     end

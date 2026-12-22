@@ -65,5 +65,34 @@ verifier('écran : 1080p de référence, centre exact, au moins un pixel', funct
     assert(w == 1 / 1280 and h == 1 / 720, 'jamais moins d\'un pixel')
 end)
 
+verifier('seul un profil personnalisé masque le point GTA', function()
+    local tick, masque, dessin = nil, 0, nil
+    local callbacks = {}
+    local function noop() end
+    local env = setmetatable({
+        GFCrosshairRegles=setmetatable({}, {__index=R}),
+        GetResourceKvpString=noop, SetResourceKvp=noop, DeleteResourceKvp=noop,
+        json={encode=function() return '{}' end}, SetNuiZindex=noop,
+        GetHashKey=function(k) return k end, PlayerPedId=function() return 1 end,
+        GetSelectedPedWeapon=function() return 'arme' end, GetWeapontypeGroup=noop,
+        IsPedArmed=function() return true end, IsPauseMenuActive=noop,
+        IsEntityDead=noop, IsPedInAnyVehicle=noop, PlayerId=noop,
+        IsPlayerFreeAiming=function() return true end,
+        CreateThread=function(f) tick=coroutine.wrap(f) end, Wait=coroutine.yield,
+        RegisterNUICallback=function(k,f) callbacks[k]=f end,
+        HideHudComponentThisFrame=function(id) assert(id==14) masque=masque+1 end,
+        SendNUIMessage=function(msg) dessin=msg.formes end,
+    },{__index=_G})
+    assert(loadfile(root..'/server-data/resources/[sol]/gf_menu/crosshair.lua','t',env))()
+    tick()
+    assert(masque==0 and not dessin)
+    callbacks.crosshairAppliquer({reglages={},rects={{x=0,y=0,w=4,h=4,r=255,g=255,b=255,a=255}}},noop)
+    tick()
+    assert(masque==1 and #dessin==1)
+    callbacks.crosshairAppliquer({aucun=true},noop)
+    tick()
+    assert(masque==1 and dessin==false)
+end)
+
 print(('Crosshair : %d test(s) réussi(s), %d échec(s)'):format(reussis, echecs))
 if echecs > 0 then os.exit(1) end

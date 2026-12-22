@@ -2,7 +2,7 @@
 --  gf_menu - CROSSHAIR (client)
 --  Dessine en jeu le crosshair réglé dans l'onglet CROSSHAIR du menu pause, à la
 --  place du réticule de GTA, quand le joueur tient une arme à feu à pied.
---  Sans crosshair actif (« AUCUN »), rien n'est dessiné : le point de GTA reste.
+--  Sans profil actif, GTA conserve son réticule natif.
 --  Réglages et profils sont gardés sur le poste du joueur (KVP de la ressource).
 --  Les formes viennent de la page (html/js/crosshair_geo.js), revalidées par
 --  crosshair_regles.lua. docs/menu-pause.md § Crosshair.
@@ -71,21 +71,20 @@ local function doitAfficher()
     return true
 end
 
+-- Le HUD HTML passe devant les primitives GTA. Garder la visée sur une
+-- couche transparente prioritaire, sans prendre la souris ni le clavier.
+local dernier
+function GFCrosshairRegles.pagePrete() dernier = nil end
 CreateThread(function()
+    SetNuiZindex(10000)
     while true do
-        local formes = actif and actif.rects
-        if formes and doitAfficher() then
-            HideHudComponentThisFrame(RETICULE)
-            local largeur, hauteur = GetActiveScreenResolution()
-            for i = 1, #formes do
-                local f = formes[i]
-                local x, y, w, h = Regles.versEcran(f, largeur, hauteur)
-                DrawRect(x, y, w, h, f.r, f.g, f.b, f.a)
-            end
-            Wait(0) -- le dessin et le masquage du réticule ne valent qu'une image
-        else
-            Wait(100)
+        local dessin = actif and doitAfficher() and actif.rects or false
+        if dessin ~= dernier then
+            SendNUIMessage({type='reticuleJeu', formes=dessin})
+            dernier = dessin
         end
+        if dessin then HideHudComponentThisFrame(RETICULE) end
+        Wait(dessin and 0 or 75)
     end
 end)
 
