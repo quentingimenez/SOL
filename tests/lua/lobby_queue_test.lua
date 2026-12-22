@@ -533,6 +533,7 @@ local function newServer()
             end
             return nil
         end,
+        changerMode = function(src, mode) callEvent('gf:modeJoined', src, mode) end,
         setRandom = function(fn) randomFn = fn end,
         -- 600 ms pour passer l'anti-spam de 500 ms du vote.
         vote = function(src, id)
@@ -567,6 +568,16 @@ end
 -- ---------------------------------------------------------------------------
 --  Scénarios d'intégration : a à h.
 -- ---------------------------------------------------------------------------
+
+check('F10 : entrée en service puis retour hors file', function()
+    local s = newServer()
+    s.makePlayer(1)
+    s.play(1, 'attack')
+    equal(true, s.queueOf(1).joined, 'en file')
+    s.changerMode(1, 'staff')
+    s.changerMode(1, 'lobby')
+    equal(false, s.queueOf(1).joined, 'file quittée')
+end)
 
 check('a. joueur seul : play inscrit sans notice d erreur', function()
     local s = newServer()

@@ -26,8 +26,8 @@
   }
   const opts = [
     ['vol','Noclip','Molette vitesse · Maj turbo · Espace ↑ Ctrl ↓','M3 11 21 3 13 21 10 14Z M10 14 21 3'],
-    ['noms','Noms des joueurs','Pseudo, ID permanent et PV, toi compris','M2 12Q12 -3 22 12Q12 27 2 12Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12'],
-    ['sortie','Sortir de service','Revenir à l’accueil','M10 3H4V21H10 M9 12H22 M16 6L22 12 16 18']
+    ['noms','Noms des joueurs','Pseudo, ID permanent, vie et Kevlar','M2 12Q12 -3 22 12Q12 27 2 12Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12'],
+    ['sortie','Sortir de service','Fermer le panneau staff','M10 3H4V21H10 M9 12H22 M16 6L22 12 16 18']
   ];
   let capture, touches = {}, droits = {}, enLigne = [];
   const aide = 'Clique sur une touche pour la modifier. Retour arrière pour l’effacer.';

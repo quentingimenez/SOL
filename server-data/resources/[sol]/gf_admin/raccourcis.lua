@@ -1,4 +1,5 @@
 local service, vol, noms = false, false, false
+local surPlace = false
 local origine, pilote, opacite
 local vitesses, cran = { 4, 12, 25, 45, 70 }, 3
 local identites, prochain = {}, 0
@@ -17,7 +18,12 @@ for action in pairs(actions) do
     touches[action] = valide(k) and k or 0
 end
 
+local dui, texture, cases, rappel
 local function etat()
+    if not noms and dui then
+        DestroyDui(dui)
+        dui, texture, cases, identites = nil, nil, nil, {}
+    end
     SendNUIMessage({ type = 'raccourcis', touches = touches, vol = vol, noms = noms })
 end
 
@@ -26,7 +32,7 @@ local function atterrir()
     vol = false
     local ped = pilote
     if not DoesEntityExist(ped) then return end
-    if ped == PlayerPedId() and TerrassePrete then
+    if ped == PlayerPedId() and not surPlace and TerrassePrete then
         local p = GetEntityCoords(ped)
         local ok, z = GetGroundZFor_3dCoord(p.x, p.y, 1553.0, false)
         if ok and math.abs(z - 1550) < 0.2 and p.x*p.x+p.y*p.y < 35*35 then
@@ -42,7 +48,7 @@ local function atterrir()
 end
 
 local function basculer(action)
-    if not service or not TerrassePrete then return end
+    if not service or not (surPlace or TerrassePrete) then return end
     if action == 'vol' then
         if vol then atterrir() else
             local ped = PlayerPedId()
@@ -65,7 +71,7 @@ local function basculer(action)
 end
 
 RegisterNUICallback('raccourcis', function(d, cb)
-    if service and TerrassePrete and type(d) == 'table' then
+    if service and (surPlace or TerrassePrete) and type(d) == 'table' then
         if actions[d.action] and valide(d.touche) then
             for autre, k in pairs(touches) do
                 if autre ~= d.action and k == d.touche and k ~= 0 then cb({ ok = false }) return end
@@ -96,50 +102,87 @@ local function mouvement()
     local vitesse = vitesses[cran] * (IsDisabledControlPressed(0,21) and 3 or 1)
     local direction = avant*axe(32,33) + droite*axe(35,34) + vector3(0,0,axe(22,36))
     local p = pos + direction * (math.min(GetFrameTime(),0.1)*vitesse/math.max(1,#direction))
-    local facteur = math.max(1, math.sqrt(p.x*p.x+p.y*p.y)/120)
     SetEntityHeading(ped, cam.z)
+    if surPlace then
+        if #direction > 0 then SetEntityCoordsNoOffset(ped,p.x,p.y,p.z,true,true,false) end
+        return
+    end
+    -- Le périmètre et l'altitude de la terrasse ne concernent que son instance.
+    local facteur = math.max(1, math.sqrt(p.x*p.x+p.y*p.y)/120)
     SetEntityCoordsNoOffset(ped,p.x/facteur,p.y/facteur,math.max(1550.7, math.min(1650.0,p.z)),true,true,false)
 end
 
-local function etiquette(joueur)
+-- Une texture de 4 x 16 fiches. La projection reste dans la boucle du jeu.
+local function etiquette(joueur,u,updates,refresh)
     local ped = GetPlayerPed(joueur)
     if not DoesEntityExist(ped) then return end
     local p = GetPedBoneCoords(ped,31086,0.0,0.0,0.0)
-    local visible,x,y = GetScreenCoordFromWorldCoord(p.x,p.y,p.z+0.36)
+    local visible,x,y = GetScreenCoordFromWorldCoord(p.x,p.y,p.z+0.29)
     if not visible then return end
-    local uid = identites[tostring(GetPlayerServerId(joueur))] or '…'
-    local nom = (GetPlayerName(joueur) or ''):gsub('[~%c]', '')
+    local profil = identites[tostring(GetPlayerServerId(joueur))]
+    if not profil then return end
+    local slot
+    for i=1,64 do
+        if cases[i] and cases[i].uid==profil.uid then slot=i break end
+        if not cases[i] and not slot then slot=i end
+    end
+    if not slot then return end
     local max = math.max(1,GetEntityMaxHealth(ped)-100)
-    local pv = math.max(0,math.min(100,math.floor((GetEntityHealth(ped)-100)*100/max+0.5)))
-    SetTextScale(0.0,0.32)
-    SetTextCentre(true)
-    SetTextOutline()
-    BeginTextCommandDisplayText('STRING')
-    AddTextComponentSubstringPlayerName(('#%s  %s  ·  %d PV'):format(uid,nom,pv))
-    EndTextCommandDisplayText(x,y)
+    local pv = IsEntityDead(ped) and 0 or math.floor((GetEntityHealth(ped)-100)*100/max+0.5)
+    pv = math.max(0,math.min(100,pv))
+    local armure = GetPedArmour(ped)
+    local old = cases[slot]
+    if refresh or not old or old.nom~=profil.nom or old.avatar~=profil.avatar
+        or old.vie~=pv or old.armure~=armure then
+        local v = {slot=slot-1, nom=profil.nom, uid=profil.uid, avatar=profil.avatar, vie=pv, armure=armure}
+        updates[#updates+1] = v
+        cases[slot]=v
+    end
+    cases[slot].visible=true
+    -- Ne pas montrer la fiche précédente pendant la réaffectation.
+    if not old then return end
+    local a,b = ((slot-1)%4)/4, math.floor((slot-1)/4)/16
+    DrawSpriteUv('sol_staff_tags','profils',x,y-0.032,0.256*u,0.064,a,b,a+0.25,b+0.0625,0.0,255,255,255,255)
 end
 
 local function afficherNoms()
-    if GetGameTimer() >= prochain then
-        prochain = GetGameTimer()+2000
+    local now = GetGameTimer()
+    if now >= prochain then
+        prochain = now+2000
         TriggerServerEvent('gf_admin:demandeIdentites')
     end
-    local moi = PlayerId()
-    etiquette(moi)
-    for _, joueur in ipairs(GetActivePlayers()) do
-        if joueur ~= moi then etiquette(joueur) end
+    if not dui then
+        cases, rappel = {}, 0
+        dui = CreateDui('https://cfx-nui-gf_admin/html/etiquettes.html',1536,1536)
     end
+    if not IsDuiAvailable(dui) then return end
+    if not texture then
+        texture = CreateRuntimeTxd('sol_staff_tags')
+        CreateRuntimeTextureFromDuiHandle(texture,'profils',GetDuiHandle(dui))
+    end
+    local updates, refresh = {}, now>=rappel
+    if refresh then rappel=now+1000 end
+    local moi, u = PlayerId(), 1/math.max(1,GetAspectRatio(false))
+    etiquette(moi,u,updates,refresh)
+    for _, joueur in ipairs(GetActivePlayers()) do
+        if joueur ~= moi then etiquette(joueur,u,updates,refresh) end
+    end
+    for i,v in pairs(cases) do
+        if v.visible then v.visible=false else cases[i]=nil end
+    end
+    if #updates>0 then SendDuiMessage(dui,json.encode(updates)) end
 end
 
-RegisterNetEvent('gf_admin:enService', function()
-    if tonumber(source) ~= 65535 then return end
-    service = true
-end)
 local function quitter()
-    service, noms = false, false
     atterrir()
+    service, noms, surPlace = false, false, false
     etat()
 end
+RegisterNetEvent('gf_admin:enService', function(actif, enPartie)
+    if tonumber(source) ~= 65535 then return end
+    if actif == false then quitter() return end
+    service, surPlace = true, enPartie == true
+end)
 RegisterNetEvent('gf_core:modeChanged', quitter)
 AddEventHandler('gf_admin:avantSpectate', function() atterrir() noms = false etat() end)
 AddEventHandler('onResourceStop', function(nom)
@@ -147,11 +190,11 @@ AddEventHandler('onResourceStop', function(nom)
 end)
 CreateThread(function()
     while true do
-        if vol and (not TerrassePrete or pilote ~= PlayerPedId() or IsEntityDead(pilote)) then
+        if vol and (not (surPlace or TerrassePrete) or pilote ~= PlayerPedId() or IsEntityDead(pilote)) then
             atterrir()
             etat()
         end
-        if service and TerrassePrete then
+        if service and (surPlace or TerrassePrete) then
             if not IsNuiFocused() and not IsPauseMenuActive() and not NetworkIsInSpectatorMode() then
                 for action,k in pairs(touches) do
                     if k ~= 0 and IsRawKeyPressed(k) then basculer(action) end

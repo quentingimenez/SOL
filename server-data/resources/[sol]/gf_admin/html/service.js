@@ -4,7 +4,7 @@ window.GfService = function (byId, post, closePanel) {
   var prise = false;
   function proposerService(entrer) {
     prise = entrer;
-    byId('staff-question').textContent = entrer ? 'Veux-tu te mettre en service ?' : 'Sortir de service et revenir à l’accueil ?';
+    byId('staff-question').textContent = entrer ? 'Veux-tu te mettre en service ?' : 'Veux-tu quitter le service ?';
     byId('staff-overlay').classList.remove('hidden');
     byId('staff-non').focus();
   }

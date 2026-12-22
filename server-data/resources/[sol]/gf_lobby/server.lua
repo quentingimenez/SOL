@@ -459,6 +459,10 @@ AddEventHandler('gf:modeJoined', function(src, mode)
     if mode == 'lobby' then
         joinLobby(src)
     else
+        if mode == 'staff' then
+            local party = findParty(src)
+            if party and LobbyQueue.has(Queue, party.id) then cancelQueue(party.leader) end
+        end
         leaveLobby(src)
     end
 end)

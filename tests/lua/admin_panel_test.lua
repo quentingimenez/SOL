@@ -369,11 +369,25 @@ env.source = '2'
 requestData()
 check(#events == 1 and evenement('gf_admin:proposerService', 2) ~= nil, 'staff : demande de prise de service')
 check(#notices == 0 and evenement('gf_admin:data', 2) == nil, 'pas de panneau avant la prise de service')
+for _, mode in ipairs({ 'attack', 'redzone', 'domination' }) do
+    modes[2] = mode
+    now = now + 1000
+    local avant = #events
+    requestData()
+    check(#events == avant + 1 and evenement('gf_admin:proposerService', 2) ~= nil, 'F10 depuis ' .. mode)
+end
+local actifInitial = env.Service.actif
+env.Service.actif = function(id) return id == 2 end
+requestData()
+check(evenement('gf_admin:data', 2) ~= nil, 'second F10 immédiat après confirmation')
+env.Service.actif = actifInitial
+modes[2] = 'lobby'
+reinitialiser()
 admins[2] = false
 env.source = 2
 now = 2500
 requestData()
-check(#events == 1 and #notices == 0, 'retrait du rôle : F10 redevient silencieux')
+check(#events == 0 and #notices == 0, 'retrait du rôle : F10 redevient silencieux')
 
 -- ---------------------------------------------------------------------------
 -- F. Admin : données triées, champs exacts, catalogue d'armes, aucun denied.

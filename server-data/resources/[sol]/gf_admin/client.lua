@@ -5,8 +5,7 @@
 --  Toute fermeture passe par fermer() : un seul endroit remet le focus.
 -- =============================================================================
 
-local ouvert = false
-local spectateEnCours = false
+local ouvert, serviceSurPlace, spectateEnCours = false, false, false
 
 -- FiveM transmet le callback NUI comme référence de fonction : une table avec
 -- un métaméthode __call, pas une fonction Lua. Tester seulement type(cb)
@@ -46,6 +45,12 @@ local function fermer()
 end
 
 AddEventHandler('gf_admin:repriseVol', fermer)
+
+RegisterNetEvent('gf_admin:enService', function(actif, enPartie)
+    if tonumber(source) ~= 65535 then return end
+    serviceSurPlace = actif == true and enPartie == true
+    if actif == false then fermer() end
+end)
 
 RegisterNetEvent('gf_admin:proposerService', function()
     ouvrir('proposerService')
@@ -88,6 +93,7 @@ end)
 -- ---------------------------------------------------------------------- État
 
 RegisterNetEvent('gf_core:modeChanged', function(mode)
+    serviceSurPlace = false
     if ouvert then fermer() end
 end)
 
@@ -147,7 +153,7 @@ end)
 
 RegisterNetEvent('gf_admin:data', function(data)
     if type(data) ~= 'table' then return end
-    if not TerrassePrete then return end
+    if not serviceSurPlace and not TerrassePrete then return end
     if not ouvert then ouvrir() end
 
     local players = type(data.players) == 'table' and data.players or {}

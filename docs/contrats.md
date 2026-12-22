@@ -5,6 +5,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 ## gf_admin
 
 - Exports fournis
+  - GetPublicProfile
   - LogAction
 - Exports consommés
   - gf_db:Pret
@@ -532,6 +533,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports fournis
   - Aucun.
 - Exports consommés
+  - gf_admin:GetPublicProfile
   - gf_core:GetMode
   - gf_core:Peut
   - gf_lobby:GetCfxProfile
@@ -564,6 +566,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core
   - gf_ui
 - Dépendances optionnelles
+  - gf_admin
   - gf_lobby
   - gf_redzone
   - gf_screen

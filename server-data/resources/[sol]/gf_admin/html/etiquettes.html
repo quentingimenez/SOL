@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Identités staff</title>
+<style>
+@font-face{font-family:sol;src:url(fonts/sol-display-800-italic.woff2)}
+@font-face{font-family:mono;src:url(fonts/jetbrains-mono-700.woff2)}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;color:#f8fffc}
+article{position:absolute;width:380px;height:84px;display:grid;grid-template-columns:66px minmax(0,1fr);
+ gap:13px;padding:9px 14px 9px 11px;background:linear-gradient(112deg,#12362ef7,#08161bf7 42%,#071017f5);
+ border-radius:8px;box-shadow:inset 0 0 0 1px #dfffee47,inset 4px 0 #65ffab}
+article:after{content:'';position:absolute;top:83px;left:181px;border:9px solid transparent;border-top-color:#69ffaf}
+aside{background:#164a3e;position:relative;height:66px;text-align:center;font:36px/66px sol;
+ border-radius:5px;overflow:hidden;box-shadow:0 0 0 1px #afffdb88}
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+main{min-width:0}
+header,.bar{display:flex;align-items:center;gap:9px}
+header{height:28px;justify-content:space-between}
+strong{font:25px sol;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+small{font:17px mono;color:#86ffbd;white-space:nowrap;background:#1a3b33;padding:1px 7px;border-radius:4px}
+.bar{height:20px;color:#58ffa2}
+.blue{color:#60beff}
+i{width:15px;height:15px;background:currentColor;clip-path:polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%)}
+.blue i{clip-path:polygon(50% 0,98% 17%,94% 60%,78% 82%,50% 100%,22% 82%,6% 60%,2% 17%)}
+div{flex:1;background:#374952;height:9px;border-radius:5px;overflow:hidden}
+span{display:block;height:100%;background:currentColor}
+b{font:19px/20px mono;width:37px;text-align:right}
+</style>
+<body>
+<template>
+<article>
+  <aside></aside>
+  <main>
+    <header><strong></strong><small></small></header>
+    <section class="bar"><i></i><div><span></span></div><b></b></section>
+    <section class="bar blue"><i></i><div><span></span></div><b></b></section>
+  </main>
+</article>
+</template>
+<script>
+'use strict';
+var MOTIFS = [
+    /^https:\/\/forum\.cfx\.re\/(user_avatar|letter_avatar_proxy)\/[\w.\-/]+$/,
+    /^https:\/\/avatars\.[\w.]*steamstatic\.com\/[\w/]+\.jpg$/,
+    /^https:\/\/cdn\.discordapp\.com\/avatars\/\d+\/\w+\.png\?size=128$/,
+  ];
+
+
+const cards = [];
+function render(v) {
+  let card = cards[v.slot];
+  if (!card) {
+    card = document.querySelector('template').content.firstElementChild.cloneNode(true);
+    card.style.left = (v.slot % 4 * 384 + 2) + 'px';
+    card.style.top = (Math.floor(v.slot / 4) * 96 + 2) + 'px';
+    cards[v.slot] = document.body.appendChild(card);
+  }
+  const key = JSON.stringify([v.uid, v.nom, v.avatar]);
+  if (card.dataset.key !== key) {
+    card.dataset.key = key;
+    card.querySelector('strong').textContent = v.nom;
+    card.querySelector('small').textContent = 'ID : ' + v.uid;
+    const avatar = card.querySelector('aside');
+    avatar.textContent = Array.from(v.nom)[0] || '?';
+    if (typeof v.avatar === 'string' && !v.avatar.includes('..') && MOTIFS.some(re => re.test(v.avatar))) {
+      const photo = new Image();
+      photo.onerror = () => photo.remove();
+      photo.src = v.avatar;
+      avatar.appendChild(photo);
+    }
+  }
+  card.querySelectorAll('section').forEach((row, i) => {
+    const n = i ? v.armure : v.vie;
+    if (row.dataset.value === String(n)) return;
+    row.dataset.value = n;
+    row.querySelector('span').style.width = Math.min(100, n) + '%';
+    row.querySelector('b').textContent = n;
+  });
+}
+window.addEventListener('message', e => {
+  if (Array.isArray(e.data)) e.data.forEach(render);
+});
+</script>
+</body></html>

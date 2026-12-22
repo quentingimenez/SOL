@@ -170,7 +170,7 @@ check('buildState : état complet', function()
     local ctx = {
         build = '1.2.3',
         name = 'Alice',
-        id = 42,
+        id = 42, uid = 7,
         mode = 'attack',
         now = 1000000,
         joinedAt = 1000000 - 63 * 1000,
@@ -191,6 +191,7 @@ check('buildState : état complet', function()
     equal(Config.ServerName, state.server.name, 'server.name')
     equal(17, state.online, 'online')
     equal(48, state.maxPlayers, 'maxPlayers')
+    equal(7, state.me.uid, 'ID permanent')
     equal(42, state.me.id, 'me.id')
     equal('Alice', state.me.name, 'me.name')
     equal('attack', state.me.mode, 'me.mode')
