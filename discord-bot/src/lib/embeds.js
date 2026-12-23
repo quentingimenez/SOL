@@ -52,7 +52,7 @@ function panneauTickets(reglages) {
         '',
         ...CATEGORIES.map((c) => `${c.emoji} **${c.label}** · ${c.description}`),
         '',
-        '📩 À la fermeture, tu reçois le transcript complet en message privé.',
+        '📩 À la fermeture, le bot tente de t’envoyer le transcript en message privé.',
       ].join('\n'),
       footer: { text: `${reglages.nomServeur} · un ticket ouvert par catégorie` },
     }],
@@ -93,7 +93,7 @@ function accueilTicket({ categorie, proprietaire, numero, staffRole, reglages })
 
 function confirmerFermeture() {
   return {
-    content: 'Fermer ce ticket ? Le salon sera supprimé et le transcript envoyé en privé.',
+    content: 'Fermer ce ticket ? Le salon sera supprimé si le transcript arrive en privé ou au staff.',
     components: [{
       type: 1,
       components: [
@@ -107,10 +107,10 @@ function confirmerFermeture() {
 function ticketFerme({ categorie, salon, numero, fermePar, messages, reglages }) {
   return {
     color: reglages.couleur,
-    title: `🔒 Ticket #${String(numero).padStart(4, '0')} fermé`,
+    title: `🔒 Transcript du ticket #${String(numero).padStart(4, '0')}`,
     fields: [
       { name: 'Catégorie', value: `${categorie.emoji} ${categorie.label}`, inline: true },
-      { name: 'Fermé par', value: fermePar, inline: true },
+      { name: 'Fermeture demandée par', value: fermePar, inline: true },
       { name: 'Messages', value: String(messages), inline: true },
     ],
     description: `Salon : \`${salon}\`\nLe transcript complet est joint à ce message.`,
@@ -119,21 +119,38 @@ function ticketFerme({ categorie, salon, numero, fermePar, messages, reglages })
   };
 }
 
+// Les tirages successifs s'accumulent sur disque. Afficher en priorité les
+// gagnants les plus récents, sans couper de mention ni dépasser la limite Discord.
+function listeGagnants(gagnants, place) {
+  if (!gagnants.length) return '😕 Aucun participant : pas de gagnant.';
+  const debut = '🏆 Gagnant(s) : ';
+  const autres = (n) => n ? ` et ${n} autre${n === 1 ? '' : 's'}` : '';
+  const visibles = [];
+  let taille = debut.length;
+  for (let i = gagnants.length - 1; i >= 0; i--) {
+    const mention = `<@${gagnants[i]}>`;
+    taille += mention.length + (visibles.length ? 2 : 0);
+    if (taille + autres(i).length > place) break;
+    visibles.push(mention);
+  }
+  return debut + visibles.reverse().join(', ') + autres(gagnants.length - visibles.length);
+}
+
 function giveaway(g, reglages) {
   const fin = Math.floor(g.finA / 1000);
+  const organisateur = `🎙️ Organisé par <@${g.hoteId}>`;
   const lignes = [];
   if (g.fini) {
-    lignes.push(g.gagnantsTires.length
-      ? `🏆 Gagnant(s) : ${g.gagnantsTires.map((id) => `<@${id}>`).join(', ')}`
-      : '😕 Aucun participant : pas de gagnant.');
-    lignes.push(`Terminé <t:${fin}:R>`);
+    const date = `Terminé <t:${fin}:R>`;
+    const place = 4096 - date.length - organisateur.length - 2; // Deux sauts de ligne.
+    lignes.push(listeGagnants(g.gagnantsTires, place), date);
   } else {
     lignes.push('Clique sur le bouton pour participer (clique à nouveau pour te retirer).');
     lignes.push('');
     lignes.push(`⏰ Fin <t:${fin}:R> (<t:${fin}:f>)`);
     lignes.push(`🏆 ${g.gagnants} gagnant(s)`);
   }
-  lignes.push(`🎙️ Organisé par <@${g.hoteId}>`);
+  lignes.push(organisateur);
   return {
     embeds: [{
       color: g.fini ? 0x4f545c : reglages.couleur,

@@ -17,34 +17,60 @@ local A = GFDiscordAcces
 
 local DELAI_MS = 8000      -- pas de réponse de Discord : accès laissé ouvert
 local CACHE_S = 300        -- un membre accepté n'est pas redemandé pendant 5 min
-local membres = {}         -- [idDiscord] = date de validation, renouvelée sur un succès en cache
-
--- Réutiliser uniquement les champs publics du compte validé à la connexion.
-local profils = {}
-
--- Une reconnexion renouvelle l'adhésion, mais seule une réponse Discord
--- actualise le profil. Balayer les deux dates séparément, au plus une fois
--- par période de cache et seulement à l'arrivée d'un joueur.
-local prochainePurge = 0
-local function purgerCaches(maintenant)
-    if maintenant < prochainePurge then return end
-    prochainePurge = maintenant + CACHE_S
-    for id, date in pairs(membres) do
-        if maintenant - date >= CACHE_S then membres[id] = nil end
-    end
-    for id, entree in pairs(profils) do
-        if maintenant - entree.date >= CACHE_S then profils[id] = nil end
-    end
-end
-
-exports('ProfilMembre', function(id)
-    local entree = profils[id]
-    if entree and os.time() - entree.date < CACHE_S then return entree.user end
-end)
+local purgeEnCours = false
+local MAX_MEMBRES = 4096   -- au-delà, le prochain accès interroge de nouveau Discord
+local membres, taille = {}, 0
+local dernieresDemandes = {}
 
 local function journal(texte)
     print(('[gf_discord] %s'):format(texte))
 end
+
+-- Une seule entrée pour l'accès et la photo. Seule la réponse HTTP peut la dater.
+local function membreRecent(id, guilde, maintenant, horloge)
+    local entree = membres[id]
+    if not entree then return end
+    -- Un réglage de l'heure système ne doit jamais rallonger la durée réelle.
+    local age = maintenant - entree.date
+    local ecoule = horloge - entree.reception
+    if entree.guilde == guilde and age >= 0 and age < CACHE_S
+        and ecoule >= 0 and ecoule < CACHE_S * 1000 then return entree.user end
+    membres[id], taille = nil, taille - 1
+end
+
+local function purger()
+    local guilde = GetConvar('gf_discord_guild_id', '')
+    local maintenant, horloge = os.time(), GetGameTimer()
+    for id in pairs(membres) do membreRecent(id, guilde, maintenant, horloge) end
+    purgeEnCours = taille > 0
+    if purgeEnCours then SetTimeout(CACHE_S * 1000, purger) end
+end
+
+local function memoriser(guilde, id, corps)
+    local ok, membre = pcall(json.decode, corps)
+    local user = ok and type(membre) == 'table' and membre.user
+    if type(user) ~= 'table' or user.id ~= id then
+        journal('profil Discord invalide ou incohérent, réponse non mémorisée')
+        return
+    end
+    if not membres[id] then
+        if taille >= MAX_MEMBRES then return end
+        taille = taille + 1
+    end
+    -- Un seul réveil pour l'ensemble du cache. Les lectures continuent à
+    -- vérifier les deux horloges indépendamment de ce nettoyage.
+    if not purgeEnCours then
+        purgeEnCours = true
+        SetTimeout(CACHE_S * 1000, purger)
+    end
+    membres[id] = { guilde = guilde, date = os.time(), reception = GetGameTimer(), user = {
+        id = id, avatar = user.avatar, username = user.username, global_name = user.global_name,
+    } }
+end
+
+exports('ProfilMembre', function(id)
+    return membreRecent(id, GetConvar('gf_discord_guild_id', ''), os.time(), GetGameTimer())
+end)
 
 local function reglages()
     return {
@@ -57,24 +83,23 @@ end
 
 local function demanderMembre(r, id, suite)
     local fini = false
+    local demande = {}
+    dernieresDemandes[id] = demande
     local function terminer(code, corps)
         if fini then return end
         fini = true
-        if code == 200 and type(corps) == 'string' then
-            local ok, membre = pcall(json.decode, corps)
-            local user = ok and type(membre) == 'table' and membre.user
-            if type(user) == 'table' and user.id == id then
-                profils[id] = { date = os.time(), user = {
-                    id = id, avatar = user.avatar, username = user.username, global_name = user.global_name,
-                } }
-            end
+        -- Chaque connexion reçoit sa décision, seule la plus récente remplit le cache.
+        if dernieresDemandes[id] == demande then
+            dernieresDemandes[id] = nil
+            if code == 200 and type(corps) == 'string' then memoriser(r.guilde, id, corps) end
         end
         suite(code, A.codeErreur(corps))
     end
     SetTimeout(DELAI_MS, function() terminer(-1) end)
-    PerformHttpRequest(A.urlMembre(r.guilde, id), function(code, corps)
+    local envoye = pcall(PerformHttpRequest, A.urlMembre(r.guilde, id), function(code, corps)
         terminer(tonumber(code) or 0, corps)
     end, 'GET', '', { ['Authorization'] = 'Bot ' .. r.jeton, ['User-Agent'] = 'SOLServer' })
+    if not envoye then terminer(-1) end -- panne journalisée sans exposer les en-têtes HTTP
 end
 
 AddEventHandler('playerConnecting', function(nom, _, deferrals)
@@ -82,12 +107,14 @@ AddEventHandler('playerConnecting', function(nom, _, deferrals)
     local r = reglages()
     if not A.actif(r) then return end
 
+    -- Le numéro de connexion peut déjà désigner un autre joueur après une attente.
+    local id = A.idDiscord(GetPlayerIdentifiers(src))
+    local admin = IsPlayerAceAllowed(src, 'sol.admin')
+
     deferrals.defer()
     Wait(0)
     deferrals.update('Vérification de ton compte Discord...')
-
-    local id = A.idDiscord(GetPlayerIdentifiers(src))
-    local admin = IsPlayerAceAllowed(src, 'sol.admin')
+    Wait(0) -- done exige aussi un tick distinct, même avec une réponse immédiate.
 
     local function conclure(code, erreurDiscord)
         local d = A.decider({
@@ -98,7 +125,6 @@ AddEventHandler('playerConnecting', function(nom, _, deferrals)
                 :format(tostring(code), tostring(erreurDiscord), nom))
         end
         if d.accepte then
-            if code == 200 then membres[id] = os.time() end
             deferrals.done()
         else
             journal(('accès refusé à %s (%s)'):format(nom, id and ('HTTP ' .. tostring(code)) or 'Discord non lié'))
@@ -106,10 +132,8 @@ AddEventHandler('playerConnecting', function(nom, _, deferrals)
         end
     end
 
-    local maintenant = os.time()
-    purgerCaches(maintenant)
     if admin or not id then return conclure(nil) end
-    if membres[id] and maintenant - membres[id] < CACHE_S then return conclure(200) end
+    if membreRecent(id, r.guilde, os.time(), GetGameTimer()) then return conclure(200) end
     demanderMembre(r, id, conclure)
 end)
 

@@ -51,8 +51,8 @@ local function serveur()
     return sb
 end
 
-local admis = { 'defer', 'wait0', 'update', 'admis' }
-local refus = { 'defer', 'wait0', 'update', 'refus' }
+local admis = { 'defer', 'wait0', 'update', 'wait0', 'admis' }
+local refus = { 'defer', 'wait0', 'update', 'wait0', 'refus' }
 
 do
     local sb = serveur()
@@ -62,21 +62,23 @@ do
     T.equal(sb.appels, 0, 'aucune requête dans ces deux cas')
     T.deepEqual(sb:entree(id), admis, 'membre confirmé')
     sb:advance(299000)
-    T.deepEqual(sb:entree(id), admis, 'adhésion renouvelée juste avant expiration')
+    T.deepEqual(sb:entree(id), admis, 'adhésion encore fraîche juste avant expiration')
     T.deepEqual(sb.provided.ProfilMembre(id), {
         id = id, username = 'nom', avatar = 'image', global_name = 'alias',
     }, 'uniquement les données publiques')
     sb:advance(1000)
-    T.deepEqual(sb:entree(id), admis, 'la purge conserve une adhésion renouvelée')
-    T.equal(sb.appels, 1, 'une seule requête en cinq minutes')
+    T.equal(sb.appels, 1, 'une seule requête avant cinq minutes')
     T.equal(sb.provided.ProfilMembre(id), nil, 'le profil expire après cinq minutes même en cas de reconnexion')
+    T.deepEqual(sb:entree(id), admis, 'la nouvelle adhésion doit être vérifiée')
+    T.equal(sb.appels, 2, 'nouvelle réponse exigée à cinq minutes')
+    T.check(sb.provided.ProfilMembre(id) ~= nil, 'profil et adhésion renouvelés ensemble')
     sb:advance(300000)
     T.deepEqual(sb:entree(id, 404), refus, 'accès revérifié dès cinq minutes sans connexion')
     T.deepEqual(sb:entree(id, 503), admis, 'panne extérieure sans mise en cache')
     local trace = sb:entree(id, 'attente')
-    T.equal(sb.appels, 4, 'ni le refus ni la panne ne dispensent du contrôle')
+    T.equal(sb.appels, 5, 'ni le refus ni la panne ne dispensent du contrôle')
     sb:advance(7999)
-    T.equal(#trace, 3, 'attente de Discord')
+    T.equal(#trace, 4, 'attente de Discord')
     sb:advance(1)
     T.deepEqual(trace, admis, 'fin du report après huit secondes')
     sb.repondre(200, id)
