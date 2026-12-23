@@ -142,8 +142,10 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec mariadb \
   mariadb-dump -u root -p sol > sauvegarde.sql
 ```
 
-En production, utilise plutôt [`scripts/sauvegarder.sh`](../scripts/sauvegarder.sh) :
-il sauvegarde la base **et** les volumes `txdata` et `maps` (voir [mise-en-ligne.md](mise-en-ligne.md#sauvegarde-et-restauration)).
+En production, [`scripts/sauvegarder.sh`](../scripts/sauvegarder.sh) conserve
+la base, txAdmin, les cartes, les anciens personnages, les photos, les
+personnalisations et l'état du bot en activité. Voir la procédure de
+[sauvegarde et restauration](mise-en-ligne.md#sauvegarde-et-restauration).
 
 ## Personnaliser
 

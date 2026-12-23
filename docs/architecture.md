@@ -303,14 +303,16 @@ personnages : source de l'import, puis secours
 
 ### Sauvegarde et restauration
 
-`scripts/sauvegarder.sh` utilise la surcouche prod et écrit dans
-`backups/<horodatage>/` trois archives : `base.sql.gz` (dump MariaDB),
-`txdata.tar.gz` (comptes et configuration txAdmin) et `maps.tar.gz` (données
-`gf_maps`). Il purge les dossiers de plus de 14 jours. La restauration se fait
-avec le serveur de jeu arrêté : import SQL dans `mariadb` (qui reste démarré),
-puis extraction des deux archives tar dans un conteneur avec le volume
-correspondant monté. Ces étapes ne sont pas automatisées ; elles doivent être
-répétées sur une copie avant d'être utilisées en production.
+`scripts/sauvegarder.sh` publie dans `backups/<horodatage>/` le dump MariaDB,
+txAdmin, les cartes, les anciennes fiches de personnages, les photos et
+personnalisations des véhicules et, si le bot est actif, son état Discord.
+Un manifeste couvre toutes les archives et leur déclaration de format.
+La rétention sélectionne les lots reconnus et vérifiés sur 14 jours et
+4 semaines distincts et garde le dernier lot avec Discord.
+La [restauration](runbooks/restauration.md) passe
+par une extraction séparée, un import SQL isolé, une copie contrôlée des
+volumes et une lecture du schéma publié par `gf_db`. La bascule réelle
+requiert l'arrêt du jeu et du bot.
 
 ## Intégration continue
 

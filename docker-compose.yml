@@ -82,10 +82,11 @@ services:
       # distant, passer par un tunnel SSH ou un reverse proxy TLS (pas configuré ici).
       - "127.0.0.1:40120:40120/tcp"
     healthcheck:
-      # Le serveur répond en HTTP sur le port de jeu dès qu'il accepte des joueurs.
+      # La liste publique peut répondre avant la fin des migrations. Chaque
+      # transfert a deux secondes et le premier échec arrête la sonde.
       # En mode moniteur, tant que txAdmin n'a pas été configuré, le conteneur
       # reste "unhealthy" : c'est attendu.
-      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:30120/dynamic.json"]
+      test: ["CMD", "curl", "--fail-early", "-fsS", "--max-time", "2", "-o", "/dev/null", "http://127.0.0.1:30120/dynamic.json", "http://127.0.0.1:30120/gf_db/sante"]
       interval: 30s
       timeout: 5s
       retries: 3

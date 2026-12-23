@@ -11,14 +11,18 @@ La production **ne clone pas le dépôt et ne construit rien** : elle téléchar
 publiée sur GitHub Container Registry (GHCR) par la CI. Le dossier de déploiement ne
 contient que :
 
-- `docker-compose.yml` et `docker-compose.prod.yml` ;
+- `docker-compose.yml`, `docker-compose.prod.yml` et, pour les essais, `docker-compose.staging.yml`
 - `.env.example` (modèle) et `.env` (configuration, dont `IMAGE_REF`) ;
 - `docker/` (`mariadb.cnf` et `db/init/`, montés par le socle ; le schéma vient des migrations de `gf_db`, pas de `db/init/`) ;
-- `scripts/` (`deployer.sh`, `verifier-sante.sh`, `sauvegarder.sh`,
-  `restaurer.sh`) et, pour consultation, `docs/runbooks/`.
+- `scripts/` avec `deployer.sh`, `schema_image.py`, `verifier-sante.sh`,
+  `verifier-journal-serveur.sh`, `sauvegarder.sh`, `archives_sol.py`,
+  `restaurer.sh`, `recopier-volumes.sh` et `verifier-cible-reprise.sh`,
+  ainsi que `docs/runbooks/`.
 
-`server-data/` n'est **pas** copié : il vient de l'image. Seul le volume des maps est
-conservé séparément pour que les maps créées en jeu survivent aux mises à jour.
+L'image fournit `server-data/`. Les volumes persistants préservent les
+données créées en jeu. Les scripts utilisent Bash, Python 3.10+ avec sa
+bibliothèque standard, `flock`, les outils GNU usuels, `tar`, `gzip` et
+`curl` ou `wget`.
 
 1. Loue un VPS Linux (Ubuntu/Debian) avec disque NVMe. Ordre de grandeur :
    **4 vCPU / 8 Go** pour une trentaine de joueurs simultanés, **8 vCPU / 16 Go**
@@ -32,10 +36,11 @@ conservé séparément pour que les maps créées en jeu survivent aux mises à 
    echo "$GHCR_TOKEN" | docker login ghcr.io -u TON_COMPTE --password-stdin
    ```
    Ne mets jamais ce token dans `.env`, dans une commande enregistrée ou dans le dépôt.
-5. `cp .env.example .env`, remplis `LICENSE_KEY`, `MAX_PLAYERS` et les mots de passe
-   `MARIADB_*`, puis renseigne `IMAGE_REF` avec un **digest** (pas un tag), par exemple :
+5. Copier `.env.example` dans `.env`, régler `MAX_PLAYERS` et préparer les
+   [fichiers secrets](../docker/secrets.exemple/README.md) de production.
+   Renseigner `IMAGE_REF` dans `.env` et fournir ce même digest au script.
    ```
-   IMAGE_REF=ghcr.io/compte/sol@sha256:0123456789abcdef...
+   export IMAGE_REF='ghcr.io/compte/sol@sha256:0123456789abcdef...'
    ```
    Le digest se lit avec `docker buildx imagetools inspect ghcr.io/compte/sol:v1.2.3`
    (ligne `Digest`). Un tag peut être réécrit ; le digest non.
@@ -44,15 +49,10 @@ conservé séparément pour que les maps créées en jeu survivent aux mises à 
    bash scripts/deployer.sh --dry-run
    bash scripts/deployer.sh --force
    ```
-   Le script tire l'image, attend la santé, vérifie `dynamic.json` et revient au
-   digest précédent en cas d'échec. Il ne lit jamais le contenu de `.env`. Pour un
-   premier déploiement manuel, les commandes équivalentes restent :
-   ```
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f fxserver
-   ```
+   Le script vérifie le digest et le registre de migrations, puis contrôle
+   l'identité de l'image, Docker, `dynamic.json` et `/gf_db/sante`. Il actualise
+   la ligne `IMAGE_REF` de `.env` après succès. Retirer ensuite la surcharge
+   du shell avec `unset IMAGE_REF` pour laisser Compose lire cette ligne.
 7. Ouvre seulement les ports **30120 TCP et UDP** dans le pare-feu du VPS : c'est tout
    pour le jeu. txAdmin (40120) n'écoute que sur la boucle locale ; pour y accéder, vois
    le tunnel SSH du [panneau txAdmin](installation.md#panneau-web-txadmin).
@@ -61,7 +61,8 @@ conservé séparément pour que les maps créées en jeu survivent aux mises à 
 Les volumes de production s'appellent **`sol-prod-txdata`** (comptes txAdmin),
 **`sol-prod-dbdata`** (base MariaDB), **`sol-prod-maps`** (`maps.json`),
 **`sol-prod-characters`** (ancien fichier des personnages, importé en base), **`sol-prod-thumbs`** (photos des menus,
-`/thumbs`) et **`sol-prod-vehicles`** (véhicule de base et customs). Ils
+`/thumbs`), **`sol-prod-vehicles`** (véhicule de base et customs) et
+**`sol-prod-discordbot`** (état des tickets et concours du bot). Ils
 sont distincts de ceux du développement (`sol_txdata`, `sol_dbdata`) : lancer
 le mauvais fichier Compose ne peut donc pas écrire dans l'autre environnement.
 
@@ -85,19 +86,20 @@ IMAGE_REF='ghcr.io/compte/sol@sha256:...' bash scripts/deployer.sh --dry-run
 IMAGE_REF='ghcr.io/compte/sol@sha256:...' bash scripts/deployer.sh --force
 ```
 
-Le script mémorise le digest précédent dans `backups/.image-precedente` et
-effectue un rollback automatique si le contrôle de santé échoue. Procédure
-complète : [runbooks/mise-a-jour.md](runbooks/mise-a-jour.md).
+Lors d'une migration, fournir `--image-secours <digest>` avec une image du
+même dépôt éprouvée sur le nouveau schéma. Le script mémorise le digest
+compatible dans `backups/.image-precedente` et contrôle le rétablissement du
+service après un retour automatique. Suivre la [procédure de mise à jour](runbooks/mise-a-jour.md).
 
-**Retour arrière** : `bash scripts/deployer.sh --force --rollback`, ou remets
-l'ancien digest dans `IMAGE_REF` et relance `--force`. Les volumes ne sont pas
-supprimés par un changement d'image. Voir
-[runbooks/incident.md](runbooks/incident.md).
+Pour revenir au digest compatible, utiliser
+`bash scripts/deployer.sh --force --rollback`. Un changement d'image conserve
+les volumes. En cas d'échec, suivre le [guide d'incident](runbooks/incident.md).
 
-Sur **Unraid**, ne monte pas `server-data` complet : cela masquerait les
-ressources de l'image et figerait le badge du lobby. Seuls `gf_maps/data`,
-`gf_lobby/data` et `txData` doivent persister. Migration et gabarit de conteneur neuf :
-[runbooks/deploiement-unraid.md](runbooks/deploiement-unraid.md).
+Sur **Unraid**, monte séparément les cinq dossiers persistants de FXServer
+`gf_maps/data`, `gf_lobby/data`, `gf_thumbs/thumbs`, `gf_vehicles/custom`
+et `txData`. Monter tout `server-data` masquerait les
+ressources de l'image et figerait le badge du lobby. Suis le
+[guide de déploiement Unraid](runbooks/deploiement-unraid.md) pour la migration.
 
 Une installation créée avant le renommage du projet en SOL (volumes
 `gunfight-prod-*`, base `gunfight`) se migre une fois, avant de recevoir une
@@ -108,8 +110,10 @@ les ports de production :
 
 ```
 export STAGING_IMAGE_REF='ghcr.io/compte/sol@sha256:...'
+export TXADMIN=false MAX_PLAYERS=48
 docker compose -f docker-compose.staging.yml up -d --wait
 docker compose -f docker-compose.staging.yml down   # sans -v : volumes conservés
+unset TXADMIN MAX_PLAYERS
 ```
 
 La variable `STAGING_IMAGE_REF` doit rester définie pour **toutes** les
@@ -124,9 +128,16 @@ Depuis le dossier de déploiement (avec `.env` et les deux fichiers Compose) :
 bash scripts/sauvegarder.sh
 ```
 
-Le script crée `backups/<horodatage>/` avec trois archives : `base.sql.gz` (dump
-MariaDB), `txdata.tar.gz` (volume txAdmin) et `maps.tar.gz` (données `gf_maps`),
-plus `jeu.tar.gz` (ancien fichier des personnages, photos des menus, véhicules) et un `manifeste.sha256`. Il utilise la surcouche prod et exige `IMAGE_REF`.
+Le script publie `backups/<horodatage>/` après contrôle des archives
+`base.sql.gz` (dump MariaDB), `txdata.tar.gz` (txAdmin), `maps.tar.gz` (cartes)
+et `jeu.tar.gz` (anciens personnages, photos et véhicules).
+Avec `TXADMIN=false` dans le conteneur et un volume vierge, le lot indique
+`txadmin=non` et omet `txdata.tar.gz`. Les comptes existants sont toujours
+sauvegardés, même si le panneau est désactivé.
+Si le bot tourne, une lecture de son fichier d'état atomique produit aussi `discordbot.tar.gz`.
+Le lot contient `format-sol-v2` et `manifeste.sha256`. Il utilise la surcouche
+prod et exige `IMAGE_REF`. Une tentative à la même seconde échoue sans
+réécrire le lot existant.
 
 Options facultatives :
 
@@ -136,8 +147,16 @@ Options facultatives :
 
 La rétention conserve les **14 sauvegardes quotidiennes** les plus récentes
 (une par jour) et les **4 hebdomadaires** les plus récentes (une par semaine
-ISO), puis supprime les autres dossiers horodatés. Les archives `*.age` et
-`backups/` sont ignorés par Git.
+ISO). Elle garde aussi le dernier lot avec Discord et le dernier avec txAdmin.
+Si le bot repart avec un état vierge, le dernier lot qui contient un compteur
+positif, un message de règlement ou des concours reste disponible.
+Elle vérifie le manifeste et relit les archives en clair. Pour les archives
+chiffrées, elle compare le manifeste à l'empreinte locale enregistrée dans
+`.controle-age-<horodatage>` lors de la publication. Pour Discord, ce fichier
+indique aussi si l'état contenait des données. Garde ce fichier dans la
+racine des sauvegardes. Une trace absente, incomplète ou différente exclut le lot de la
+rétention automatique. Les anciens formats, les dossiers incomplets et les
+voisins restent intacts. Les archives `*.age` et `backups/` sont ignorés par Git.
 
 Pour vérifier une sauvegarde sans rien écraser :
 

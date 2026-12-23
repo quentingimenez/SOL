@@ -15,7 +15,7 @@
   <WebUI/>
   <TemplateURL>https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/SOL-FXServer.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/sol-icon.png</Icon>
-  <ExtraParams>--restart=unless-stopped -i -t --init --hostname fxserver --memory=4g --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=512 --ulimit nofile=8192:16384 --tmpfs=/tmp:size=64m --stop-timeout=30 --health-cmd='curl -fsS --max-time 3 http://127.0.0.1:30120/dynamic.json' --health-interval=30s --health-timeout=5s --health-retries=3 --health-start-period=120s</ExtraParams>
+  <ExtraParams>--restart=unless-stopped -i -t --init --hostname fxserver --memory=4g --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=512 --ulimit nofile=8192:16384 --tmpfs=/tmp:size=64m --stop-timeout=30 --health-cmd='curl --fail-early -fsS --max-time 2 -o /dev/null http://127.0.0.1:30120/dynamic.json http://127.0.0.1:30120/gf_db/sante' --health-interval=30s --health-timeout=5s --health-retries=3 --health-start-period=120s</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DonateText/>
