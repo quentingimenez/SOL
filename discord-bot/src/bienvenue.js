@@ -10,10 +10,14 @@ async function accueillir(membre, reglages, journal) {
       journal(`rôle d'arrivée non donné à ${membre.user.tag} : ${e.message}`);
     });
   }
+  return publier(membre, reglages, journal);
+}
+
+async function publier(membre, reglages, journal) {
   const salon = await membre.guild.channels.fetch(reglages.salonBienvenue).catch(() => null);
   if (!salon || !salon.isTextBased()) {
     journal('salon de bienvenue introuvable (DISCORD_WELCOME_CHANNEL_ID)');
-    return;
+    return false;
   }
   await salon.send(embeds.bienvenue({
     membre: {
@@ -28,6 +32,7 @@ async function accueillir(membre, reglages, journal) {
     },
     reglages,
   }));
+  return true;
 }
 
-module.exports = { accueillir };
+module.exports = { accueillir, publier };

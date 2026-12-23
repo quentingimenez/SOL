@@ -36,10 +36,13 @@ if (erreurs.length) {
 }
 
 const FICHIER_ETAT = path.join(env.DATA_DIR || path.join(__dirname, '..', 'data'), 'etat.json');
-const etat = {
-  donnees: stockage.lire(FICHIER_ETAT, { compteur: 0, giveaways: [] }),
-  sauver() { stockage.ecrire(FICHIER_ETAT, this.donnees); },
-};
+let etat;
+try {
+  etat = stockage.ouvrir(FICHIER_ETAT);
+} catch (e) {
+  journal(`arrêt : ${FICHIER_ETAT} non chargé (${e.message}). Vérifier la sauvegarde, voir docs/discord.md.`);
+  process.exit(1);
+}
 
 const client = new Client({
   intents: [
@@ -90,10 +93,13 @@ async function router(interaction) {
       case 'unmute': return moderation.unmute(interaction, reglages, journal);
       case 'clear': return moderation.clear(interaction, reglages, journal);
       case 'reglement-publier': return moderation.publierReglement(interaction, etat, reglages, journal);
-      case 'bienvenue-test':
+      case 'bienvenue-test': {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        await bienvenue.accueillir(interaction.member, reglages, journal);
-        return interaction.editReply(`Message demandé dans <#${reglages.salonBienvenue}> (rien n'y apparaît : voir les journaux du bot).`);
+        const envoye = await bienvenue.publier(interaction.member, reglages, journal);
+        return interaction.editReply(envoye
+          ? `Message envoyé dans <#${reglages.salonBienvenue}>.`
+          : 'Salon de bienvenue indisponible. Consulte les journaux du bot.');
+      }
       case 'giveaway': {
         const sous = interaction.options.getSubcommand();
         if (sous === 'lancer') return giveaways.lancer(interaction, etat, reglages, journal);

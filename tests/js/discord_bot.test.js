@@ -19,6 +19,15 @@ const stockage = require(path.join(lib, 'stockage.js'));
 const ID = '123456789012345678';
 const ID2 = '223456789012345678';
 
+test('la commande de test du bot inclut toutes les suites Discord', () => {
+  const manifeste = JSON.parse(fs.readFileSync(path.join(lib, '..', '..', 'package.json'), 'utf8'));
+  const suites = fs.readdirSync(__dirname).filter(nom => /^discord_.*\.test\.js$/.test(nom));
+  const commande = manifeste.scripts.test.split(/\s+/);
+  for (const nom of suites) {
+    assert.ok(commande.includes('../tests/js/' + nom), nom + ' absent de npm test');
+  }
+});
+
 // --- Durées -------------------------------------------------------------------
 test('durée : formats courts lus, mélanges acceptés', () => {
   assert.equal(duree.lire('30s'), 30_000);
@@ -45,17 +54,27 @@ test('durée : affichage lisible', () => {
 // --- Giveaway -----------------------------------------------------------------
 test('giveaway : inscription puis désinscription au second clic', () => {
   const g = giveaway.creer({ id: 'm1', salonId: ID, hoteId: ID, prix: 'Skin', gagnants: 1, finA: 1000 });
-  assert.equal(giveaway.basculer(g, ID2), true);
+  assert.equal(giveaway.basculer(g, ID2, 998), true);
   assert.deepEqual(g.participants, [ID2]);
-  assert.equal(giveaway.basculer(g, ID2), false);
+  assert.equal(giveaway.basculer(g, ID2, 999), false);
   assert.deepEqual(g.participants, []);
 });
 
 test('giveaway : fermé une fois terminé', () => {
   const g = giveaway.creer({ id: 'm1', salonId: ID, hoteId: ID, prix: 'Skin', gagnants: 1, finA: 1000 });
   g.fini = true;
-  assert.equal(giveaway.basculer(g, ID2), null);
+  assert.equal(giveaway.basculer(g, ID2, 999), null);
   assert.deepEqual(g.participants, []);
+});
+
+test('giveaway : ni inscription ni retrait à partir de la date de fin, même avant le minuteur', () => {
+  const g = giveaway.creer({ id: 'm1', salonId: ID, hoteId: ID, prix: 'Skin', gagnants: 1, finA: 1000 });
+  assert.equal(giveaway.basculer(g, ID, 999), true);
+  for (const date of [1000, 1001, 11000]) {
+    assert.equal(giveaway.basculer(g, ID2, date), null);
+    assert.equal(giveaway.basculer(g, ID, date), null);
+    assert.deepEqual(g.participants, [ID]);
+  }
 });
 
 test('giveaway : tirage sans doublon, borné au nombre de participants', () => {
@@ -182,7 +201,7 @@ test('panneau de tickets : un menu avec les quatre catégories', () => {
 
 test('embed de giveaway : ouvert puis terminé avec gagnants', () => {
   const g = giveaway.creer({ id: 'm', salonId: ID, hoteId: ID, prix: 'Skin doré', gagnants: 2, finA: 1_800_000_000_000 });
-  giveaway.basculer(g, ID2);
+  giveaway.basculer(g, ID2, g.finA - 1);
   const ouvert = embeds.giveaway(g, reglages);
   assert.ok(ouvert.embeds[0].title.includes('Skin doré'));
   assert.ok(ouvert.embeds[0].description.includes('<t:1800000000:R>'));
@@ -217,15 +236,19 @@ test('configuration : identifiants obligatoires contrôlés', () => {
 });
 
 // --- Stockage -----------------------------------------------------------------
-test('stockage : valeur par défaut, écriture puis relecture', () => {
+test('stockage : état neuf si absent, relecture et refus de réinitialiser un fichier tronqué', () => {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'gf-bot-'));
   try {
     const fichier = path.join(dossier, 'etat.json');
-    assert.deepEqual(stockage.lire(fichier, { n: 0 }), { n: 0 });
-    stockage.ecrire(fichier, { n: 3 });
-    assert.deepEqual(stockage.lire(fichier, { n: 0 }), { n: 3 });
+    const neuf = { compteur: 0, giveaways: [] };
+    const etat = { compteur: 3, giveaways: [], reglementMessage: ID };
+    assert.deepEqual(stockage.lire(fichier, neuf), neuf);
+    stockage.ecrire(fichier, etat);
+    assert.deepEqual(stockage.lire(fichier, neuf), etat);
     fs.writeFileSync(fichier, '{cassé');
-    assert.deepEqual(stockage.lire(fichier, { n: 0 }), { n: 0 }, 'fichier illisible : défaut');
+    assert.throws(() => stockage.lire(fichier, neuf), /illisible|invalide/);
+    assert.throws(() => stockage.ecrire(fichier, neuf), /illisible|invalide/);
+    assert.equal(fs.readFileSync(fichier, 'utf8'), '{cassé');
   } finally {
     fs.rmSync(dossier, { recursive: true, force: true });
   }

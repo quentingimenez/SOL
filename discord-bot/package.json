@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test ../tests/js/discord_bot.test.js"
+    "test": "node --test ../tests/js/discord_bot.test.js ../tests/js/discord_commandes.test.js ../tests/js/discord_giveaways.test.js ../tests/js/discord_reactions.test.js ../tests/js/discord_stockage.test.js ../tests/js/discord_tickets.test.js"
   },
   "dependencies": {
     "discord.js": "14.28.1"

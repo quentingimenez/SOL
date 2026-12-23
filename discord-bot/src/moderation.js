@@ -6,6 +6,7 @@ const { MessageFlags } = require('discord.js');
 const M = require('./lib/moderation');
 const duree = require('./lib/duree');
 const embeds = require('./lib/embeds');
+const stockage = require('./lib/stockage');
 
 async function journaliser(client, reglages, texte) {
   const logs = await client.channels.fetch(reglages.salonLogs).catch(() => null);
@@ -64,8 +65,7 @@ async function clear(interaction, reglages, journal) {
   journal(`clear de ${supprimes.size} message(s) dans #${interaction.channel.name} par ${interaction.user.tag}`);
   await journaliser(interaction.client, reglages,
     `🧹 ${supprimes.size} message(s) supprimé(s) dans <#${interaction.channel.id}> par <@${interaction.user.id}>`);
-  const vieux = n - supprimes.size;
-  return interaction.editReply(`🧹 ${supprimes.size} message(s) supprimé(s).${vieux > 0 ? ` ${vieux} message(s) de plus de 14 jours ne peuvent pas être supprimés en masse.` : ''}`);
+  return interaction.editReply(`🧹 ${supprimes.size} message(s) supprimé(s).`);
 }
 
 async function publierReglement(interaction, etat, reglages, journal) {
@@ -73,9 +73,13 @@ async function publierReglement(interaction, etat, reglages, journal) {
     return interaction.reply({ content: 'DISCORD_MEMBER_ROLE_ID n\'est pas configuré.', flags: MessageFlags.Ephemeral });
   }
   const message = await interaction.channel.send(embeds.reglement(reglages));
-  await message.react(M.COCHE);
-  etat.donnees.reglementMessage = message.id;
-  etat.sauver();
+  try {
+    await message.react(M.COCHE);
+    stockage.modifier(etat, etat.donnees, 'reglementMessage', message.id);
+  } catch (e) {
+    await message.delete().catch((err) => journal(`règlement inactif à retirer (${message.id}) : ${err.message}`));
+    throw e;
+  }
   journal(`règlement publié dans #${interaction.channel.name} (message ${message.id})`);
   return interaction.reply({ content: 'Règlement publié. La coche ✅ donne le rôle Membre.', flags: MessageFlags.Ephemeral });
 }

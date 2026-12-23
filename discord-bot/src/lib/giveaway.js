@@ -17,8 +17,8 @@ function creer({ id, salonId, hoteId, prix, gagnants, finA }) {
 
 // Inscrit, ou désinscrit au second clic. Rend true (inscrit), false (retiré),
 // null (giveaway terminé).
-function basculer(g, userId) {
-  if (g.fini) return null;
+function basculer(g, userId, maintenant = Date.now()) {
+  if (g.fini || maintenant >= g.finA) return null;
   const i = g.participants.indexOf(userId);
   if (i === -1) {
     g.participants.push(userId);
@@ -40,7 +40,7 @@ function tirer(participants, n, aleatoire = Math.random) {
 }
 
 function echus(liste, maintenant) {
-  return liste.filter((g) => !g.fini && g.finA <= maintenant);
+  return liste.filter((g) => g.publication || (!g.fini && g.finA <= maintenant));
 }
 
 module.exports = { creer, basculer, tirer, echus, MAX_GAGNANTS };
