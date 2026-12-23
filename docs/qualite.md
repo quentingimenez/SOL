@@ -176,18 +176,28 @@ Tout lancer d'un coup, comme la CI :
 bash scripts/verifier-docker.sh
 ```
 
-Prérequis : Docker Desktop démarré. Sous Windows, `bash` est celui de WSL ;
-Git Bash marche aussi. La commande construit l'image au premier lancement
-(quelques minutes), puis exécute `scripts/verifier.sh` sur le dépôt monté en
-`/depot` : contrôles statiques **et** tests Python. Une image déjà construite
-peut être réutilisée avec `GF_VERIFIER_IMAGE=<image>`.
+Sous Windows, démarrer Docker Desktop. Utiliser Bash dans WSL ou Git Bash
+avec Git et GNU tar. La commande construit l'image au premier lancement
+puis exécute `scripts/verifier.sh` dans `/depot`. Pour réutiliser une image
+déjà construite, définir `GF_VERIFIER_IMAGE=<image>`.
 
-Écart connu entre Windows et la CI : un dossier Windows monté dans Docker
-présente **tous** les fichiers comme exécutables. Les règles de ruff sur le
-bit exécutable (`EXE001`, `EXE002`) ne peuvent donc pas échouer en local et
-n'échouent qu'en CI, sous Linux : un module de test ne commence jamais par
-une ligne `#!` (PR #129). En cas de doute, le mode réellement enregistré est
-celui de `git ls-files -s <fichier>` (`100644` ou `100755`).
+Sous Windows, WSL et Docker Desktop, le lanceur envoie au conteneur une
+copie par l'entrée standard. Aucun dossier du poste n'est partagé. Git
+énumère les fichiers suivis et les fichiers locaux non ignorés. La copie
+tient compte des modifications et suppressions présentes sur le disque.
+Les secrets ignorés et le dossier `.git` d'origine restent sur le poste.
+Un lien symbolique ou un chemin privé visible par Git interrompt le
+transfert. Un index temporaire sans historique permet aux tests de
+contrôler les chemins de la copie. Si Git sous WSL ne comprend pas le
+chemin d'un worktree Windows, le lanceur essaie `git.exe` via `wslpath`.
+En cas d'erreur, il s'arrête sans demander de partage de secours.
+
+Dans Coder, les outils travaillent directement dans l'espace. Sur le
+runner Linux de la CI, le dépôt est monté avec son index. Le mode
+exécutable d'un fichier copié depuis Windows peut différer du mode inscrit
+dans Git. Vérifier ce dernier avec `git ls-files -s <fichier>` (`100644`
+ou `100755`). Un module de test ne commence jamais par une ligne `#!`
+(PR #129).
 
 Pour isoler un échec, chaque contrôle peut être lancé seul dans l'image de
 vérification (sinon, il faut les mêmes outils sur le poste, aux mêmes
