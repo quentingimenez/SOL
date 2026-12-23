@@ -47,12 +47,24 @@ do
     local env, groupes = sb.env, {}
     env.print = rien
     env.GetPlayerName = function() return 'Test' end
-    env.json = { encode = function() return '{}' end }
+    env.json = require('json')
+    local prefixe = '@gf_vehicles/'
+    env.os = { rename = function(de, vers)
+        assert(de:sub(1, #prefixe) == prefixe and vers:sub(1, #prefixe) == prefixe)
+        de, vers = de:sub(#prefixe + 1), vers:sub(#prefixe + 1)
+        sb.files[vers], sb.files[de] = assert(sb.files[de]), nil
+        return true
+    end }
     env.GetResourceState = function() return 'missing' end
-    env.LoadResourceFile = function(_, nom)
+    local lire, sauver = env.LoadResourceFile, env.SaveResourceFile
+    env.LoadResourceFile = function(res, nom)
         if nom:match('%.yft$') then fichiers = fichiers + 1 return 'version' end
+        return lire(res, nom)
     end
-    env.SaveResourceFile = function() sauvegardes = sauvegardes + 1 end
+    env.SaveResourceFile = function(...)
+        sauvegardes = sauvegardes + 1
+        return sauver(...)
+    end
     function env.GlobalState:set(cle, contenu, partage)
         assert(partage, 'catalogue publié')
         groupes[cle] = (groupes[cle] or 0) + 1
@@ -62,6 +74,8 @@ do
     sb:load(root .. 'gf_vehicles/config_serveur.lua')
     local inclus = #env.Config.Vehicles
     env.Config.AjouterPack({ { model = 'pack', label = 'Test', version = '482' } })
+    sb.files[env.Config.CustomFile] = '{"customs":{}}'
+    sb:load(root .. 'gf_core/stockage.lua')
     sb:load(root .. 'gf_vehicles/server.lua')
     T.equal(fichiers, inclus, 'une lecture initiale de chaque modèle sans version')
     T.equal(env.GlobalState.gf_vehicle_versions.pack, '482', 'version du pack')
@@ -76,6 +90,7 @@ do
     for i = 1, 10 do sb:emit('gf_vehicles:saveCustom', 'pack', { plate = 'p!' .. i }) end
     T.equal(fichiers, inclus, 'aucune relecture des modèles lors des dix sauvegardes')
     T.equal(sauvegardes, 10, 'toutes les sauvegardes persistent')
+    T.equal(env.json.decode(sb.files[env.Config.CustomFile]).customs.pack.plate, 'P10', 'dernière custom sur disque')
     T.equal(groupes.gf_vehicle_versions, 1, 'versions publiées une seule fois')
     T.equal(groupes.gf_vehicle_pack, 1, 'pack publié une seule fois')
     T.equal(env.GlobalState.gf_vehicle_base, 'pack', 'modèle choisi toujours publié')

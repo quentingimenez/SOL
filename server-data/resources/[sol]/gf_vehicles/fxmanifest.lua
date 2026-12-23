@@ -56,10 +56,12 @@ data_file 'AUDIO_SOUNDDATA' 'audioconfig/lg247hemi57_sounds.dat'
 data_file 'AUDIO_WAVEPACK' 'sfx/dlc_lg247hemi57'
 
 dependencies {
+    'gf_core',
     'gf_ui',
 }
 
 shared_script 'config.lua'
 server_script 'config_serveur.lua'
+server_script '@gf_core/stockage.lua'
 server_script 'server.lua'
 client_script 'client.lua'

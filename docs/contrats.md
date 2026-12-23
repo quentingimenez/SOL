@@ -883,6 +883,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_vehicle_pack
   - gf_vehicle_versions
 - Dépendances dures
+  - gf_core
   - gf_ui
 - Dépendances optionnelles
   - gf_admin
@@ -891,7 +892,6 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - cycle:gf_admin
   - cycle:gf_core
   - cycle:gf_thumbs
-  - dependance-cachee:gf_core
 
 ## gf_weapons
 

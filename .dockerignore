@@ -6,6 +6,7 @@ secrets/
 server-data/secrets.cfg
 server-data/cache/
 server-data/resources/*/gf_lobby/data/characters.json
+server-data/resources/*/**/*.sol.tmp
 # Pack de voitures hors Git (ADR 0009) : monté en production, jamais dans l'image.
 server-data/resources/carspack/
 # Les importateurs conservent leurs copies ici quand le retour arrière échoue.
