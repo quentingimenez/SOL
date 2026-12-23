@@ -13,6 +13,9 @@ server-data/resources/*/gf_lobby/html/audio/*.mp3
 server-data/resources/*/gf_lobby/html/audio/*.ogg
 # Voitures d'un gros pack, hors Git (ADR 0009) : écrites par scripts/installer_carspack.py.
 server-data/resources/carspack/
+# Copies de secours des importateurs, y compris si la cible est personnalisée.
+.import-*/
+.carspack-*/
 server-data/.replxx_history
 __pycache__/
 *.pyc

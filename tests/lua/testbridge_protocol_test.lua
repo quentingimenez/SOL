@@ -53,6 +53,14 @@ end
 local CANONIQUE = '[gf_testbridge] page=gf_admin action=status etat=ouvert calques=1 sommet=gf_admin'
 T.equal(G.ligne(rapport()), CANONIQUE, 'ligne canonique exacte')
 
+local requete = '0123456789abcdef0123456789abcdef'
+T.equal(G.ligne(rapport({ requete = requete, detail = 'témoin' })),
+    CANONIQUE .. ' requete=' .. requete .. ' detail="témoin"', 'requête du pilote avant le détail')
+for _, invalide in ipairs({ '', false, 1, {}, requete:upper(), requete:sub(2), requete .. '0',
+    requete:sub(2) .. 'g', requete:sub(2) .. '\n' }) do
+    T.equal(G.ligne(rapport({ requete = invalide })), nil, 'requête mal formée refusée')
+end
+
 -- Lignes valides pour les trois actions et les quatre états.
 for _, action in ipairs({ 'open', 'close', 'status' }) do
     local ligne = G.ligne(rapport({ action = action }))

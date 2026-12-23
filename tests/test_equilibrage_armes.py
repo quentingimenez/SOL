@@ -175,6 +175,31 @@ class Config(unittest.TestCase):
 class Definitions(unittest.TestCase):
     """Lecture récursive, chemins relatifs et enfants directs uniquement."""
 
+    def test_pack_gta_et_xml_standard_restent_intacts(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            racine = Path(dossier)
+            config = ecrire_scenario(racine)
+            gta = racine / "data/weapons.meta"
+            original = gta.read_bytes().replace(b"UTF-8", b"UTF - 8")
+            gta.write_bytes(original)
+            erreurs = io.StringIO()
+            with contextlib.redirect_stderr(erreurs):
+                defs = M.lire_definitions(racine)
+            self.assertEqual(erreurs.getvalue(), "")
+            self.assertCountEqual(defs, M.armes_du_config(config.read_text(encoding="utf-8")))
+            self.assertEqual(M.choisir("WEAPON_SYNTHPISTOL", defs["WEAPON_SYNTHPISTOL"])[1]["ClipSize"], 18)
+            self.assertEqual(original, gta.read_bytes())
+
+    def test_encodage_inconnu_signale_sans_abandonner_le_dossier(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            racine = Path(dossier)
+            ecrire_scenario(racine)
+            (racine / "inconnu.meta").write_bytes(b'<?xml version="1.0" encoding="INCONNU"?><item/>')
+            erreurs = io.StringIO()
+            with contextlib.redirect_stderr(erreurs):
+                self.assertEqual(len(M.lire_definitions(racine)), 2)
+            self.assertIn("inconnu.meta", erreurs.getvalue())
+
     def test_recursif_et_chemin_relatif(self) -> None:
         with tempfile.TemporaryDirectory() as dossier:
             racine = Path(dossier)

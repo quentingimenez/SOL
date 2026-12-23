@@ -6,10 +6,15 @@
   ],
   "consomme": [
     "gf_admin:LogAction",
+    "gf_core:Notify",
+    "gf_core:Peut",
+    "gf_core:SetMode",
     "gf_ui:PopLayer",
     "gf_ui:PushLayer"
   ],
-  "emet": ["gf_menu:carteNative"],
+  "emet": [
+    "gf_menu:carteNative"
+  ],
   "ecoute": [
     "gf_testbridge:fermer"
   ],

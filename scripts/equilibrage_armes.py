@@ -183,8 +183,14 @@ def lire_definitions(dossier: str | Path) -> Definitions:
     definitions: Definitions = {}
     for chemin in sorted(racine.rglob("*.meta")):
         try:
-            arbre = ET.parse(chemin)
-        except (ET.ParseError, OSError) as erreur:
+            # Même normalisation que dans ajouter_chargeurs_60.xml, limitée
+            # à l'en-tête. Les autres encodages restent gérés par ElementTree.
+            donnees = re.sub(
+                rb"""^((?:\xef\xbb\xbf)?<\?xml\s+[^?]*\bencoding\s*=\s*['"])UTF\s*-\s*8(?=['"])""",
+                rb"\1UTF-8", chemin.read_bytes(), count=1, flags=re.I,
+            )
+            racine_xml = ET.fromstring(donnees)
+        except (ET.ParseError, OSError, LookupError, ValueError) as erreur:
             relatif = chemin.relative_to(racine).as_posix()
             print(
                 f"Avertissement : fichier ignoré {relatif} ({erreur})",
@@ -192,7 +198,7 @@ def lire_definitions(dossier: str | Path) -> Definitions:
             )
             continue
         relatif = chemin.relative_to(racine).as_posix()
-        for item in arbre.getroot().iter("Item"):
+        for item in racine_xml.iter("Item"):
             if item.get("type") != "CWeaponInfo":
                 continue
             nom = None

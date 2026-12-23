@@ -24,7 +24,7 @@ Ce document accompagne le chantier C6 décrit dans
 d'une source primaire) de [regles-de-code.md](regles-de-code.md) : toute valeur
 d'équilibrage publiée doit pouvoir être rattachée à son origine.
 
-Le tableau donne, pour les 11 armes de `Config.Weapons`
+Le tableau donne, pour les 11 armes de l'ancien catalogue `Config.Weapons`
 (`server-data/resources/[sol]/gf_core/config.lua`), le nombre de tirs et
 les millisecondes nécessaires pour tuer, au corps et à la tête, à 10, 25 et 50
 mètres, contre une cible de 100 PV et 100 de kevlar. Il sert de base à une
@@ -76,6 +76,13 @@ Le chemin par défaut de `--config` est
 `server-data/resources/[sol]/gf_core/config.lua`. Les options acceptées
 sont `--config CHEMIN`, `--format markdown|json` et `--distances 10,25,50`
 (valeur par défaut). Aucune autre option n'est prévue.
+
+Utiliser `--config` avec le catalogue correspondant aux métadonnées disponibles.
+Le lecteur accepte les déclarations XML GTA `UTF - 8` en normalisant uniquement
+l'en-tête en mémoire. Les ajouts de `gf_weapons/data` ne couvrent pas les
+armes du jeu de base. Pour calculer le tableau complet, fournir aussi leurs
+métadonnées dans le dossier externe. Les fichiers illisibles sont signalés
+sur la sortie d'erreur.
 
 Exemple concret avec un dossier situé hors du dépôt :
 

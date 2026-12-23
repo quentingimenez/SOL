@@ -27,6 +27,12 @@ function GfTestbridge.commande(page)
     return GfTestbridge.COMMANDES[page]
 end
 
+-- Le pilote fournit un UUID en hexadécimal. La console manuelle peut l'omettre.
+function GfTestbridge.requeteValide(requete)
+    return requete == nil or (type(requete) == 'string' and #requete == 32
+        and requete:match('^[0-9a-f]+$') ~= nil)
+end
+
 -- Le sommet reste un identifiant simple. Le détail accepte les lettres
 -- accentuées (UTF-8) mais refuse guillemet et caractères de contrôle, pour
 -- qu'un rapport ne puisse pas falsifier le journal serveur en une seule ligne.
@@ -38,6 +44,7 @@ local INTERDITS = '[%c"]'
 function GfTestbridge.ligne(rapport)
     if type(rapport) ~= 'table' then return nil end
     if not GfTestbridge.estPage(rapport.page) then return nil end
+    if not GfTestbridge.requeteValide(rapport.requete) then return nil end
 
     local actions = { open = true, close = true, status = true }
     if not actions[rapport.action] then return nil end
@@ -71,6 +78,7 @@ function GfTestbridge.ligne(rapport)
 
     local ligne = ('[gf_testbridge] page=%s action=%s etat=%s calques=%d sommet=%s')
         :format(rapport.page, rapport.action, rapport.etat, calques, sommet)
+    if rapport.requete then ligne = ligne .. ' requete=' .. rapport.requete end
     if detail then ligne = ligne .. (' detail="%s"'):format(detail) end
     return ligne
 end

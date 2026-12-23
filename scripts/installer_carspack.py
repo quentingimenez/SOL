@@ -24,14 +24,18 @@ docs/ajouter-un-modele.md, section « Gros pack de voitures ».
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import sys
 import tempfile
 import zipfile
+import zlib
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 RACINE = Path(__file__).resolve().parent.parent
 CIBLE = RACINE / "server-data" / "resources" / "carspack"
@@ -74,26 +78,79 @@ class ErreurPack(Exception):
 
 
 # ---------------------------------------------------------------- Lecture
+def _flux_identiques(premier: BinaryIO, second: BinaryIO) -> bool:
+    while bloc := premier.read(1024 * 1024):
+        if bloc != second.read(len(bloc)):
+            return False
+    return not second.read(1)
+
+
+def _membres_zip(archive: zipfile.ZipFile) -> list[str]:
+    """Un même nom peut désigner plusieurs entrées distinctes dans un zip."""
+    membres: dict[str, zipfile.ZipInfo] = {}
+    for membre in archive.infolist():
+        if membre.is_dir():
+            continue
+        nom = membre.filename
+        if nom in membres:
+            with archive.open(membres[nom]) as ancien, archive.open(membre) as nouveau:
+                if not _flux_identiques(ancien, nouveau):
+                    raise ErreurPack(f"collision de contenus différents dans le zip : {nom}")
+        membres[nom] = membre
+    return list(membres)
+
+
+def empreinte(flux: BinaryIO, copie: BinaryIO | None = None) -> tuple[int, bytes]:
+    """Mesurer les mêmes octets que ceux lus ou copiés, sans charger le modèle en mémoire."""
+    calcul = hashlib.sha256()
+    taille = 0
+    while bloc := flux.read(1024 * 1024):
+        calcul.update(bloc)
+        taille += len(bloc)
+        if copie is not None:
+            copie.write(bloc)
+    return taille, calcul.digest()
+
+
 class Pack:
     """Fichiers d'un pack (zip ou dossier), chemins relatifs à sa racine."""
 
     def __init__(self, source: Path) -> None:
         self.source = source
         self.zip: zipfile.ZipFile | None = None
-        if source.is_dir():
-            noms = [p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()]
-            self.origine = {n: n for n in noms}
-        elif zipfile.is_zipfile(source):
-            self.zip = zipfile.ZipFile(source)
-            noms = [i.filename for i in self.zip.infolist() if not i.is_dir()]
-            self.origine = {n: n for n in noms}
-        else:
-            raise ErreurPack(f"ni dossier ni archive .zip : {source}")
-        for nom in noms:
-            verifier_chemin(nom)
-        # Racine commune (« carspack1/… ») retirée : chemins vus depuis le manifeste.
-        prefixe = commun(noms)
-        self.fichiers = {n[len(prefixe):]: n for n in noms}
+        try:
+            if source.is_dir():
+                fichiers = [p for p in source.rglob("*") if p.is_file()]
+                if any(p.is_symlink() for p in fichiers):
+                    raise ErreurPack("lien symbolique refusé dans le pack")
+                noms = [p.relative_to(source).as_posix() for p in fichiers]
+            elif zipfile.is_zipfile(source):
+                self.zip = zipfile.ZipFile(source)
+                noms = _membres_zip(self.zip)
+            else:
+                raise ErreurPack(f"ni dossier ni archive .zip : {source}")
+            for nom in noms:
+                verifier_chemin(nom)
+            # Racine commune (« carspack1/… ») retirée : chemins vus depuis le manifeste.
+            prefixe = commun(noms)
+            self.fichiers = {n[len(prefixe):]: n for n in noms}
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        if self.zip:
+            self.zip.close()
+
+    def ouvrir(self, relatif: str) -> BinaryIO:
+        nom = self.fichiers[relatif]
+        return self.zip.open(nom) if self.zip else (self.source / nom).open("rb")
+
+    def identiques(self, a: str, b: str) -> bool:
+        if self.taille(a) != self.taille(b):
+            return False
+        with self.ouvrir(a) as premier, self.ouvrir(b) as second:
+            return _flux_identiques(premier, second)
 
     def lire(self, relatif: str) -> bytes:
         nom = self.fichiers[relatif]
@@ -107,19 +164,15 @@ class Pack:
             return self.zip.getinfo(nom).file_size
         return (self.source / nom).stat().st_size
 
-    def copier(self, relatif: str, destination: Path) -> None:
+    def copier(self, relatif: str, destination: Path) -> tuple[int, bytes]:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        nom = self.fichiers[relatif]
-        if self.zip:
-            with self.zip.open(nom) as src, destination.open("wb") as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
-        else:
-            shutil.copyfile(self.source / nom, destination)
+        with self.ouvrir(relatif) as src, destination.open("xb") as dst:
+            return empreinte(src, dst)
 
 
 def verifier_chemin(nom: str) -> None:
     chemin = PurePosixPath(nom.replace("\\", "/"))
-    if chemin.is_absolute() or ".." in chemin.parts or re.match(r"^[A-Za-z]:", nom):
+    if chemin.is_absolute() or ".." in chemin.parts or "\\" in nom or ":" in nom or not chemin.parts:
         raise ErreurPack(f"chemin hors du pack refusé : {nom}")
 
 
@@ -250,6 +303,7 @@ class Plan:
     collisions: list[str]
     sans_modele: list[str] = field(default_factory=list)
     pieces_retirees: int = 0
+    empreintes: dict[str, tuple[int, bytes]] = field(default_factory=dict)
 
 
 def dossier_cible(nom: str) -> str:
@@ -262,12 +316,29 @@ def planifier(pack: Pack, voitures: list[Voiture]) -> Plan:
     lourds: list[tuple[str, int]] = []
     vus: dict[str, str] = {}
     collisions: list[str] = []
+
+    def ajouter(relatif: str, cible: str) -> bool:
+        # Le jeu indexe les modèles par leur nom seul, même dans deux sous-dossiers.
+        if re.search(r"""['"\\<>\x00-\x1f\x7f|?*]""", cible):
+            raise ErreurPack(f"nom invalide dans le manifeste : {cible!r}")
+        cle = PurePosixPath(cible).name if cible.startswith("stream/") else cible
+        cle = cle.casefold()
+        if cle in vus:
+            precedent = vus[cle]
+            if not pack.identiques(precedent, relatif):
+                raise ErreurPack(f"collision de contenus différents pour {cle} ({precedent} et {relatif})")
+            collisions.append(f"{cle} ({precedent} et {relatif})")
+            return False
+        vus[cle] = relatif
+        copies[relatif] = cible
+        return True
+
     dossiers = {}
     for v in voitures:
         dossiers.setdefault(v.dossier, v)
     for dossier, v in dossiers.items():
         nom_dossier = dossier_cible(PurePosixPath(dossier).name)
-        prefixe = dossier + "/"
+        prefixe = dossier + "/" if dossier != "." else ""
         for relatif in sorted(f for f in pack.fichiers if f.startswith(prefixe)):
             chemin = PurePosixPath(relatif)
             nom = chemin.name.lower()
@@ -277,17 +348,14 @@ def planifier(pack: Pack, voitures: list[Voiture]) -> Plan:
                 if taille == 0:
                     continue
                 cible = f"stream/{dossier_cible(v.marque)}/{nom_dossier}/{nom}"
-                if nom in vus and vus[nom] != cible:
-                    collisions.append(f"{nom} ({vus[nom]} et {cible})")
+                if not ajouter(relatif, cible):
                     continue
-                vus[nom] = cible
-                copies[relatif] = cible
                 if taille > TAILLE_LOURDE:
                     lourds.append((cible, taille))
             elif nom in REGLAGES or LAYOUTS.match(nom):
                 cible = f"data/{nom_dossier}/{nom}"
-                copies[relatif] = cible
-                reglages.append((REGLAGES.get(nom, "VEHICLE_LAYOUTS_FILE"), cible))
+                if ajouter(relatif, cible):
+                    reglages.append((REGLAGES.get(nom, "VEHICLE_LAYOUTS_FILE"), cible))
 
     sons = set().union(*(v.sons for v in voitures)) if voitures else set()
     audio: list[tuple[str, str]] = []
@@ -298,13 +366,15 @@ def planifier(pack: Pack, voitures: list[Voiture]) -> Plan:
         if chemin.parts[0].lower() == "audioconfig" and len(chemin.parts) == 2:
             m = AUDIO.match(chemin.name)
             if m and m.group("nom").lower() in sons:
-                copies[relatif] = f"audioconfig/{chemin.name}"
+                if not ajouter(relatif, f"audioconfig/{chemin.name}"):
+                    continue
                 fichiers_audio.append(f"audioconfig/{chemin.name}")
                 types.setdefault(m.group("nom"), set()).add(m.group("type"))
         elif chemin.parts[0].lower() == "sfx" and len(chemin.parts) == 3 and chemin.suffix.lower() == ".awc":
             paquet = chemin.parts[1]
             if paquet.lower().startswith("dlc_") and paquet[4:].lower() in sons:
-                copies[relatif] = f"sfx/{paquet}/{chemin.name}"
+                if not ajouter(relatif, f"sfx/{paquet}/{chemin.name}"):
+                    continue
                 fichiers_audio.append(f"sfx/{paquet}/{chemin.name}")
                 types.setdefault(paquet[4:], set()).add("wave")
     for nom in sorted(types):
@@ -320,9 +390,20 @@ def planifier(pack: Pack, voitures: list[Voiture]) -> Plan:
     gardees = [v for v in voitures if v.modele not in sans_modele]
     plan = Plan(gardees, copies, reglages, audio, fichiers_audio, lourds, collisions, sans_modele)
     presents = modeles_installes(plan)
+    # L'essai lit aussi les modèles jusqu'au bout pour vérifier le CRC du zip.
+    # La référence d'un kit tient compte des pièces que le jeu ne pourra pas charger.
     for relatif, cible in copies.items():
         if cible.endswith("/carcols.meta"):
-            plan.pieces_retirees += retirer_pieces_absentes(lire_texte(pack, relatif), presents)[1]
+            texte, nombre = retirer_pieces_absentes(lire_texte(pack, relatif), presents)
+            plan.pieces_retirees += nombre
+            contenu = texte.encode("utf-8")
+            plan.empreintes[cible] = (len(contenu), hashlib.sha256(contenu).digest())
+        else:
+            with pack.ouvrir(relatif) as flux:
+                taille, somme = empreinte(flux)
+            if taille != pack.taille(relatif) or (cible.startswith("stream/") and not taille):
+                raise ErreurPack(f"fichier incomplet : {relatif}")
+            plan.empreintes[cible] = (taille, somme)
     return plan
 
 
@@ -358,9 +439,9 @@ def manifeste(plan: Plan) -> str:
     return "\n".join(lignes) + "\n"
 
 
-def liste_json(pack: Pack, plan: Plan) -> str:
+def liste_json(plan: Plan) -> str:
     sortie = []
-    tailles = {PurePosixPath(c).name: pack.taille(r) for r, c in plan.copies.items()}
+    tailles = {PurePosixPath(c).name: taille for c, (taille, _) in plan.empreintes.items()}
     for v in plan.voitures:
         sortie.append({
             "model": v.modele,
@@ -373,36 +454,96 @@ def liste_json(pack: Pack, plan: Plan) -> str:
     return json.dumps(sortie, ensure_ascii=False, indent=1) + "\n"
 
 
-def ecrire(pack: Pack, plan: Plan, cible: Path) -> None:
-    if cible.exists() and any(cible.iterdir()) and not (cible / TEMOIN).is_file():
+def verifier_cible(pack: Pack, plan: Plan, cible: Path) -> None:
+    if not plan.voitures:
+        raise ErreurPack("aucune voiture avec modèle 3D dans la sélection")
+    for voiture in plan.voitures:
+        if len(voiture.modele) > 32:
+            raise ErreurPack(f"nom de modèle trop long pour le garage (32 caractères au maximum) : {voiture.modele}")
+    if cible.is_symlink() or pack.source.is_relative_to(cible.resolve()) or cible.resolve().is_relative_to(pack.source):
+        raise ErreurPack("la cible doit être distincte du pack et hors de sa source")
+    if cible.exists() and (not cible.is_dir() or (any(cible.iterdir()) and (
+        not (cible / TEMOIN).is_file() or (cible / TEMOIN).is_symlink()
+    ))):
         raise ErreurPack(f"{cible} existe et n'a pas été écrit par ce script : rien n'est remplacé")
+
+
+def ecrire(pack: Pack, plan: Plan, cible: Path) -> None:
+    verifier_cible(pack, plan, cible)
     cible.parent.mkdir(parents=True, exist_ok=True)
-    travail = Path(tempfile.mkdtemp(prefix=".carspack-", dir=cible.parent))
+    temporaire = Path(tempfile.mkdtemp(prefix=".carspack-", dir=cible.parent))
+    travail, secours = temporaire / "nouveau", temporaire / "ancien"
+    nettoyage_autorise = True
     try:
+        travail.mkdir()
         presents = modeles_installes(plan)
         for relatif, destination in plan.copies.items():
             if destination.endswith("/carcols.meta"):
                 texte, _ = retirer_pieces_absentes(lire_texte(pack, relatif), presents)
                 (travail / destination).parent.mkdir(parents=True, exist_ok=True)
-                (travail / destination).write_text(texte, encoding="utf-8", newline="")
+                contenu = texte.encode("utf-8")
+                (travail / destination).write_bytes(contenu)
+                mesure = (len(contenu), hashlib.sha256(contenu).digest())
             else:
-                pack.copier(relatif, travail / destination)
-        (travail / "fxmanifest.lua").write_text(manifeste(plan), encoding="utf-8", newline="\n")
-        (travail / "vehicules.json").write_text(liste_json(pack, plan), encoding="utf-8", newline="\n")
-        (travail / TEMOIN).write_text("Dossier généré : il est remplacé à chaque installation.\n", encoding="utf-8")
-        if cible.exists():
-            shutil.rmtree(cible)
-        travail.rename(cible)
-    except BaseException:
-        shutil.rmtree(travail, ignore_errors=True)
-        raise
+                mesure = pack.copier(relatif, travail / destination)
+            if mesure != plan.empreintes[destination] or (travail / destination).stat().st_size != mesure[0]:
+                raise ErreurPack(f"source modifiée ou copie incomplète : {destination}")
+        controles = {
+            "fxmanifest.lua": manifeste(plan),
+            "vehicules.json": liste_json(plan),
+            TEMOIN: "Dossier généré : il est remplacé à chaque installation.\n",
+        }
+        for nom, texte in controles.items():
+            (travail / nom).write_text(texte, encoding="utf-8", newline="\n")
+
+        # Le pack peut être volumineux. Revérifier la cible après la copie.
+        verifier_cible(pack, plan, cible)
+        # Aucune sortie prématurée, même une interruption du retour arrière,
+        # ne doit permettre au nettoyage d'effacer le seul exemplaire du pack.
+        nettoyage_autorise = False
+        try:
+            if cible.exists():
+                cible.rename(secours)
+            travail.rename(cible)
+            racine = cible.resolve()
+            for nom, attendue in plan.empreintes.items():
+                fichier = cible / nom
+                if not fichier.is_file() or fichier.resolve() != racine / nom:
+                    raise ErreurPack(f"fichier installé absent ou remplacé : {fichier}")
+                with fichier.open("rb") as flux:
+                    if empreinte(flux) != attendue:
+                        raise ErreurPack(f"contenu installé différent : {fichier}")
+            for nom, texte in controles.items():
+                if (cible / nom).is_symlink() or (cible / nom).read_bytes() != texte.encode("utf-8"):
+                    raise ErreurPack(f"validation impossible : {cible / nom}")
+        except BaseException as erreur:
+            try:
+                if not travail.exists():
+                    cible.rename(travail)
+                if secours.exists():
+                    secours.rename(cible)
+            except OSError as incident:
+                if travail.is_dir():
+                    shutil.rmtree(travail, ignore_errors=True)
+                raise ErreurPack(f"{erreur}. Restauration impossible ({incident}).") from erreur
+            nettoyage_autorise = True
+            raise
+        nettoyage_autorise = True
+    finally:
+        if nettoyage_autorise:
+            try:
+                shutil.rmtree(temporaire)
+            except OSError as erreur:
+                print(f"Nettoyage impossible de {temporaire} : {erreur}", file=sys.stderr)
+        else:
+            print(f"Sauvegarde conservée dans {secours if secours.exists() else temporaire}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- Main
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+    for flux in (sys.stdout, sys.stderr):
+        if hasattr(flux, "reconfigure"):
+            flux.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Installe les voitures d'un gros pack dans la ressource carspack (hors Git).")
     parser.add_argument("source", type=Path, help="archive .zip du pack, ou dossier extrait")
     parser.add_argument("--selection", type=Path, default=SELECTION, help="liste des modèles à garder")
@@ -411,18 +552,25 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        pack = Pack(args.source.resolve())
-        connues = voitures_du_pack(pack)
-        voulues = lire_selection(args.selection)
-        inconnues = [m for m in voulues if m not in connues]
-        if inconnues:
-            raise ErreurPack("modèles absents du pack : " + ", ".join(inconnues))
-        plan = planifier(pack, [connues[m] for m in voulues])
-    except (ErreurPack, OSError, zipfile.BadZipFile) as erreur:
+        with closing(Pack(args.source.resolve())) as pack:
+            return installer(pack, args)
+    except (ErreurPack, OSError, zipfile.BadZipFile, zlib.error, RuntimeError, ValueError, EOFError) as erreur:
         print(f"Erreur : {erreur}", file=sys.stderr)
         return 1
 
-    poids = sum(pack.taille(r) for r in plan.copies)
+
+def installer(pack: Pack, args: argparse.Namespace) -> int:
+    connues = voitures_du_pack(pack)
+    voulues = lire_selection(args.selection)
+    inconnues = [m for m in voulues if m not in connues]
+    if inconnues:
+        raise ErreurPack("modèles absents du pack : " + ", ".join(inconnues))
+    plan = planifier(pack, [connues[m] for m in voulues])
+    verifier_cible(pack, plan, args.cible)
+    if args.selection.resolve().is_relative_to(args.cible.resolve()):
+        raise ErreurPack("la sélection doit être hors de la cible")
+
+    poids = sum(taille for taille, _ in plan.empreintes.values())
     print(f"{len(plan.voitures)} voitures, {len(plan.copies)} fichiers, {poids / 1024 ** 3:.2f} Go")
     print(f"{sum(1 for t, _ in plan.audio if t == 'AUDIO_WAVEPACK')} sons de moteur")
     if plan.lourds:
@@ -432,15 +580,11 @@ def main(argv: list[str] | None = None) -> int:
     if plan.sans_modele:
         print(f"! {len(plan.sans_modele)} voitures sans modèle 3D dans le pack, ignorées : " + ", ".join(plan.sans_modele))
     for collision in plan.collisions:
-        print(f"! fichier en double, seule la première copie est gardée : {collision}")
+        print(f"! fichier identique en double, seule la première copie est gardée : {collision}")
     if args.essai:
         print("Essai : rien n'est écrit.")
         return 0
-    try:
-        ecrire(pack, plan, args.cible.resolve())
-    except (ErreurPack, OSError) as erreur:
-        print(f"Erreur : {erreur}", file=sys.stderr)
-        return 1
+    ecrire(pack, plan, args.cible.resolve())
     print(f"Ressource écrite : {args.cible}")
     print("Ensuite : recréer le serveur (docker compose ... up -d --force-recreate fxserver).")
     return 0

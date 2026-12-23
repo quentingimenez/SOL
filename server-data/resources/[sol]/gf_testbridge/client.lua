@@ -13,8 +13,9 @@ end
 
 RegisterNetEvent('gf_testbridge:demande', function(demande)
     if type(demande) ~= 'table' then return end
-    local page, action = demande.page, demande.action
+    local page, action, requete = demande.page, demande.action, demande.requete
     if not GfTestbridge.estPage(page) then return end
+    if not GfTestbridge.requeteValide(requete) then return end
     if action ~= 'open' and action ~= 'close' and action ~= 'status' then return end
     if enCours then return end
     enCours = true
@@ -65,6 +66,7 @@ RegisterNetEvent('gf_testbridge:demande', function(demande)
         TriggerServerEvent('gf_testbridge:rapport', {
             page = page,
             action = action,
+            requete = requete,
             etat = etat,
             calques = calques,
             sommet = sommet or 'aucun',

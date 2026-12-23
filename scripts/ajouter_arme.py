@@ -36,13 +36,13 @@ import fnmatch
 import hashlib
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import doublons_modeles  # noqa: E402
 import poids_modeles  # noqa: E402
+from import_modeles import PlanImport, libelle_lua, par_nom  # noqa: E402
 
 RACINE = Path(__file__).resolve().parent.parent
 SOL = RACINE / "server-data" / "resources" / "[sol]"
@@ -59,6 +59,11 @@ MODELES = {".ydr", ".ytd", ".yft"}
 TEXTURES_MAX = 4 * 1024 * 1024
 METAS = {"weapons.meta", "weaponcomponents.meta", "weaponarchetypes.meta",
          "weaponanimations.meta", "pedpersonality.meta"}
+MOTS_RESERVES_LUA = {
+    "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
+    "goto", "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",
+    "true", "until", "while",
+}
 
 # Groupe GTA -> (catégorie du catalogue, munitions de départ)
 GROUPES = {
@@ -94,9 +99,17 @@ def textures_lourdes(stream: list[Path], seuil: int = TEXTURES_MAX) -> list[Path
 
 
 def main() -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        return _ajouter()
+    except (OSError, ValueError) as erreur:
+        print(f"Erreur : {erreur}", file=sys.stderr)
+        return 1
+
+
+def _ajouter() -> int:
+    for flux in (sys.stdout, sys.stderr):
+        if hasattr(flux, "reconfigure"):
+            flux.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Ajoute une arme à gf_weapons (voir docs/ajouter-un-modele.md).")
     parser.add_argument("source", type=Path, help="dossier du pack (contenant weapons.meta et stream/)")
     parser.add_argument("--nom", help="nom affiché (défaut : nom du pack)")
@@ -110,13 +123,15 @@ def main() -> int:
     if not source.is_dir():
         print(f"Dossier introuvable : {source}", file=sys.stderr)
         return 1
-    fichiers = [f for f in source.rglob("*") if f.is_file()
-                and not any(p.lower() == "replace" for p in f.relative_to(source).parts)]
+    fichiers = sorted(f for f in source.rglob("*") if f.is_file()
+                      and not any(p.lower() == "replace" for p in f.relative_to(source).parts))
+    if any(f.is_symlink() for f in fichiers):
+        raise ValueError("Lien symbolique refusé dans le pack")
     weapons_meta = [f for f in fichiers if f.name.lower() == "weapons.meta"]
     if not weapons_meta:
         print("Pas de weapons.meta dans le pack : ce n'est pas une arme ajoutée (add-on).", file=sys.stderr)
         return 1
-    if len(weapons_meta) != 1:
+    if len({f.parent for f in weapons_meta}) != 1:
         print("Plusieurs weapons.meta : donne le dossier d'une seule arme.", file=sys.stderr)
         return 1
     texte_armes = weapons_meta[0].read_text(encoding="utf-8", errors="replace")
@@ -125,15 +140,22 @@ def main() -> int:
         print("weapons.meta ne déclare aucune arme WEAPON_….", file=sys.stderr)
         return 1
     arme = armes[0].upper()
+    if len(arme) > 64:
+        raise ValueError(f"Nom d'arme trop long pour les photos (64 caractères avec WEAPON_) : {arme}")
     modele = (re.findall(r"<Model>\s*([^<\s]+)\s*</Model>", texte_armes) or [""])[0].lower()
     groupe = (re.findall(r"<Group>\s*([^<\s]+)\s*</Group>", texte_armes) or [""])[0].upper()
     categorie, munitions = GROUPES.get(groupe, ("Spéciale", 120))
-    ident = (args.id or arme[len("WEAPON_"):].lower())
-    if not re.fullmatch(r"[a-z0-9_]+", ident):
-        print(f"Identifiant invalide : {ident}", file=sys.stderr)
-        return 1
+    ident = args.id if args.id is not None else arme[len("WEAPON_"):].lower()
+    if len(ident) > 48:
+        raise ValueError(f"Identifiant trop long pour l'inventaire : {ident!r}. "
+                         "Choisis --id suivi d'une clé de 48 caractères au maximum.")
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*", ident) or ident in MOTS_RESERVES_LUA:
+        raise ValueError(f"Identifiant Lua invalide ou réservé : {ident!r}. "
+                         "Choisis --id suivi d'une clé comme arme_12 (lettres minuscules, chiffres, "
+                         "tiret bas, sans chiffre initial).")
 
-    stream = [f for f in fichiers if f.suffix.lower() in MODELES]
+    notes: list[str] = []
+    stream = list(par_nom([f for f in fichiers if f.suffix.lower() in MODELES], notes).values())
     if modele and not any(f.stem.lower() == modele for f in stream):
         print(f"Modèle 3D {modele} absent du pack : il faut le dossier stream.", file=sys.stderr)
         return 1
@@ -146,8 +168,8 @@ def main() -> int:
     version_photo = empreinte.hexdigest()[:16]
     metas = [f for f in fichiers if f.name.lower() in METAS]
     noms = noms_du_pack(fichiers)
-    nom = args.nom or joli(noms.get(arme, "")) or ident
-    notes: list[str] = []
+    nom = args.nom if args.nom is not None else joli(noms.get(arme, "")) or ident
+    nom_lua = libelle_lua(nom)
     # Haute qualité identique au modèle normal : jamais copiée (le contrôle la refuse).
     inutiles = set(doublons_modeles.hd_inutiles({f.name.lower(): doublons_modeles.empreinte(f) for f in stream}))
     stream = [f for f in stream if f.name.lower() not in inutiles]
@@ -172,7 +194,6 @@ def main() -> int:
         else:
             notes.append(f"photo fournie : {photo.name}")
 
-    dossier = RESSOURCE / "data" / arme
     declarer: list[str] = []
     lourdes = textures_lourdes(stream)
     for f in lourdes:
@@ -182,6 +203,8 @@ def main() -> int:
         print("  Réduis ses textures à 1024 px (OpenIV ou gtav-asset-repair), ou relance avec", file=sys.stderr)
         print("  --accepter-textures-lourdes si le pack doit passer tel quel.", file=sys.stderr)
         return 1
+    if lourdes and not args.accepter_textures_lourdes:
+        notes.append("Import réel refusé sans réduction des textures ou --accepter-textures-lourdes")
     try:
         avis = poids_modeles.examiner_ajout(stream, DOSSIER_STREAM)
     except ValueError as erreur:
@@ -191,21 +214,30 @@ def main() -> int:
         print(avis.refus, file=sys.stderr)
         return 1
     notes += avis.avertissements
+    plan = PlanImport(RESSOURCE.parent, notes)
+    manifeste = plan.lire_texte(MANIFESTE)
+    texte_index = plan.lire_texte(INDEX, defaut="[]")
+    config = plan.lire_texte(CONFIG_CORE)
+    for f in stream:
+        plan.ajouter(RESSOURCE / "stream" / f.name.lower(), f)
     racine_meta = weapons_meta[0].parent
     for f in metas:
         try:
             relatif = f.relative_to(racine_meta)
         except ValueError:
             relatif = Path(f.name)
-        relatif = Path(*[p.replace(" ", "_") for p in relatif.parts])
+        relatif = Path(*[p.lower().replace(" ", "_") for p in relatif.parts])
         chemin = f"data/{arme}/{relatif.as_posix()}"
-        declarer.append(chemin)
+        plan.ajouter(RESSOURCE / chemin, f)
+        if chemin not in declarer:
+            declarer.append(chemin)
+    nb_reglages = len(declarer)
     if noms:
         declarer.append(f"data/{arme}/names.json")
         notes.append(f"{len(noms)} nom(s) affiché(s) repris du pack")
+        plan.ajouter(RESSOURCE / declarer[-1], json.dumps(noms, ensure_ascii=False, indent=2, sort_keys=True) + NL)
 
     # Manifeste : fichiers déclarés
-    manifeste = MANIFESTE.read_text(encoding="utf-8")
     debut = manifeste.index("files {")
     fin = manifeste.index("}", debut)
     declares = re.findall(r"'([^']+)'", manifeste[debut:fin])
@@ -214,12 +246,16 @@ def main() -> int:
     manifeste = manifeste[:fin] + "".join(f"    '{c}',{NL}" for c in nouvelles) + manifeste[fin:]
 
     # Index des armes ajoutées (lu par gf_weapons/client.lua pour les noms)
-    index = json.loads(INDEX.read_text(encoding="utf-8")) if INDEX.exists() else []
+    try:
+        index = json.loads(texte_index)
+    except ValueError as erreur:
+        raise ValueError(f"index.json invalide : {erreur}") from erreur
+    if not isinstance(index, list) or not all(isinstance(n, str) for n in index):
+        raise ValueError("index.json invalide : liste de noms d'armes attendue")
     if arme not in index:
         index.append(arme)
 
     # Catalogue gf_core
-    config = CONFIG_CORE.read_text(encoding="utf-8")
     if re.search(rf"name\s*=\s*'{arme}'", config):
         notes.append(f"{arme} déjà dans Config.Weapons (catalogue inchangé)")
     else:
@@ -228,45 +264,20 @@ def main() -> int:
             return 1
         d = config.index("Config.Weapons = {")
         f_ = config.index(NL + "}", d)
-        nom_lua = nom.replace("\\", "").replace("'", "\\'")
-        cat_lua = categorie.replace("'", "\\'")
+        cat_lua = libelle_lua(categorie)
         ligne = f"{NL}    {ident} = {{ name = '{arme}', label = '{nom_lua}', category = '{cat_lua}', ammo = {munitions}, thumbVersion = '{version_photo}' }},"
         config = config[:f_] + ligne + config[f_:]
 
-    # Refuse les collisions avant toute écriture pour protéger les modèles existants.
-    for f in stream:
-        destination = RESSOURCE / "stream" / f.name.lower()
-        if destination.exists() and destination.read_bytes() != f.read_bytes():
-            print(f"Modèle déjà présent avec un contenu différent : {destination.name}", file=sys.stderr)
-            return 1
-
-    if not args.essai:
-        (RESSOURCE / "stream").mkdir(parents=True, exist_ok=True)
-        for f in stream:
-            shutil.copyfile(f, RESSOURCE / "stream" / f.name.lower())
-        for f in metas:
-            try:
-                relatif = f.relative_to(racine_meta)
-            except ValueError:
-                relatif = Path(f.name)
-            relatif = Path(*[part.replace(" ", "_") for part in relatif.parts])
-            destination = dossier / relatif
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(f, destination)
-        if noms:
-            dossier.mkdir(parents=True, exist_ok=True)
-            (dossier / "names.json").write_text(json.dumps(noms, ensure_ascii=False, indent=2, sort_keys=True) + NL,
-                                                encoding="utf-8", newline=NL)
-        MANIFESTE.write_text(manifeste, encoding="utf-8", newline=NL)
-        INDEX.write_text(json.dumps(index, indent=2) + NL, encoding="utf-8", newline=NL)
-        CONFIG_CORE.write_text(config, encoding="utf-8", newline=NL)
-        if photo:
-            PHOTOS.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(photo, photo_cible)
+    if photo:
+        plan.ajouter(photo_cible, photo)
+    plan.ajouter(MANIFESTE, manifeste, remplacer=True)
+    plan.ajouter(INDEX, json.dumps(index, indent=2) + NL, remplacer=True)
+    plan.ajouter(CONFIG_CORE, config, remplacer=True)
+    plan.publier(essai=args.essai)
 
     titre = "ESSAI (rien n'est écrit)" if args.essai else "Arme ajoutée"
     print(f"{titre} : {nom} ({arme}, id « {ident} », {categorie}, {munitions} munitions)")
-    print(f"  {len(stream)} fichier(s) 3D ({poids_modeles.mio(avis.memoire)} en mémoire), {len(metas)} réglage(s)")
+    print(f"  {len(stream)} fichier(s) 3D ({poids_modeles.mio(avis.memoire)} en mémoire), {nb_reglages} réglage(s)")
     for n in notes:
         print(f"  ! {n}")
     print(NL + "Étapes suivantes :")

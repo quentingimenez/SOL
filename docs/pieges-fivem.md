@@ -260,12 +260,15 @@ essai**.
 - **Après ajout d'un fichier au manifeste**, lancer `refresh` avant
   `restart gf_screen`. Au premier essai, le client avait repris le script
   modifié sans télécharger le nouveau fichier `base64.lua`.
-- **Lancé depuis WSL, FiveM refuse de démarrer** : `powershell.exe
-  -Command "Start-Process ..."` lancé par WSL meurt avec « This application
-  should be launched directly from the shell or a web browser ». Le même
-  `Start-Process` lancé depuis PowerShell Windows fonctionne. Pour
-  `scripts/verifier_nui.py` sous WSL, ouvrir le client à la main d'abord ; le
-  pilote le détecte et ne le relance pas.
+- **Le répertoire de travail seul ne garantit pas le lancement.** Sur
+  Windows aussi, FiveM a refusé un lancement direct depuis PowerShell.
+  Le [pilote NUI](../scripts/verifier_nui.py) confie désormais à
+  [l’Explorateur Windows](../scripts/lancer-client-nui.ps1) un raccourci
+  temporaire avec le dossier du binaire comme répertoire de travail et
+  `+connect 127.0.0.1:30120` en argument. Il laisse le temps à l’Explorateur
+  de lire le fichier avant de le retirer, y compris en cas d’erreur.
+  `GF_FIVEM_EXE` permet de choisir un binaire installé ailleurs. Si le
+  client est déjà ouvert, le pilote le laisse ouvert.
 - **Refermer le client qu'on a lancé soi-même** (AGENTS.md § 5) : un agent qui
   a ouvert FiveM sans que l'utilisateur le demande le ferme en fin de tâche
   (`Get-Process -Name 'FiveM*' | Stop-Process -Force`).

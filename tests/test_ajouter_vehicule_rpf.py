@@ -184,6 +184,21 @@ def fichiers_sous(racine: Path) -> dict[str, bytes]:
 class CasNominal(unittest.TestCase):
     """Une archive valide produit exactement les mêmes fichiers qu'avant."""
 
+    def test_entrees_homonymes_comparees_avant_ecrasement(self) -> None:
+        for seconde in (b"A", b"B"):
+            archive = ConstructeurRpf()
+            archive.fichier_brut("auto.yft", b"A")
+            archive.fichier_compresse("auto.yft", seconde)
+            with self.subTest(seconde=seconde), tempfile.TemporaryDirectory() as tmp:
+                sortie = Path(tmp) / "sortie"
+                source = ecrire_archive(Path(tmp), archive.construire())
+                if seconde == b"A":
+                    M.extraire_rpf(source, sortie)
+                else:
+                    with self.assertRaisesRegex(ValueError, "collision"):
+                        M.extraire_rpf(source, sortie)
+                self.assertEqual({"dlc/auto.yft": b"A"}, fichiers_sous(sortie))
+
     def test_entete_rsc7_restauree_depuis_la_table(self) -> None:
         c = ConstructeurRpf()
         c.ressource_taille_speciale("test.ytd", b"pixels")

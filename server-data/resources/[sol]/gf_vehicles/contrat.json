@@ -8,6 +8,8 @@
   ],
   "consomme": [
     "gf_admin:LogAction",
+    "gf_core:Notify",
+    "gf_core:Peut",
     "gf_thumbs:Get",
     "gf_ui:PopLayer",
     "gf_ui:PushLayer"
@@ -43,6 +45,8 @@
   },
   "dette": [
     "cycle:gf_admin",
-    "cycle:gf_thumbs"
+    "cycle:gf_core",
+    "cycle:gf_thumbs",
+    "dependance-cachee:gf_core"
   ]
 }

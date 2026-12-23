@@ -22,11 +22,34 @@ une mise à jour de l'image. Au démarrage, `GF_SEED_DATA=true` y **ajoute** ce 
 l'image apporte de nouveau (`cp -Rn`, rien n'est écrasé). Ils sont sauvegardés
 dans `jeu.tar.gz` par `scripts/sauvegarder.sh`.
 
+### Protéger les fichiers déjà installés
+
+Pour une arme ou un véhicule, commencer avec `--essai`. Le script contrôle
+les options et compare le contenu de chaque fichier avec les autres fichiers
+du pack et la destination. Si deux fichiers visent le même chemin avec des
+contenus différents, même de taille égale, le script refuse l'ajout. Une
+copie identique est réutilisée. Les fichiers d'origine du pack restent intacts.
+
+Le script garde la version du manifeste, de l'index et du catalogue lue au
+départ. Si un autre éditeur les modifie entre-temps, relancer l'essai sur
+cette nouvelle version. Lors de l'ajout réel, le script prépare les fichiers
+à part sur le même volume et sauvegarde ceux à remplacer. Si la publication
+échoue, il rétablit les fichiers précédents et retire les nouveaux. Une
+interruption du retour arrière, un verrou ou une modification concurrente
+peuvent empêcher la restauration. Le script indique alors le chemin des
+copies de secours. Les comparer aux fichiers en place avant de les rétablir.
+Les dossiers `.import-*` des ajouts et `.carspack-*` des gros packs restent
+sur le poste en cas de restauration incomplète. Le contexte de construction de
+l’image les exclut. Ne pas les ajouter à Git. Ces préfixes
+sont réservés. Si un dossier de composants du pack doit être installé sous
+un tel nom, l'import le refuse dès l'essai.
+
 ## Ajouter un véhicule
 
 ### 1. Lancer le script
 
-Le pack peut être un **dossier extrait** (contenant `stream/`, les `.meta`…) ou
+Le garage accepte les noms de modèle de 32 caractères au maximum, y compris
+pour les voitures du pack. Le pack peut être un **dossier extrait** (contenant `stream/`, les `.meta`…) ou
 directement un **`dlc.rpf`** non chiffré. Les `.zip`/`.rar` sont à extraire
 d'abord.
 
@@ -116,6 +139,17 @@ Le script copie les modèles dans `gf_weapons/stream/`, les réglages dans
 `gf_weapons/data/<ARME>/` et ajoute l'arme à `Config.Weapons`. La photo se
 prend toute seule au lobby, comme pour un véhicule.
 
+L'identifiant de `Config.Weapons` est une clé Lua. Il commence par une
+minuscule ou `_`, se poursuit avec des minuscules, chiffres ou `_`, et ne
+peut pas être un mot réservé comme `end`. Si le nom du pack donne une clé
+invalide, choisir par exemple `--id demo_12` pour `WEAPON_12DEMO`.
+L'inventaire et les achats limitent cette clé à 48 caractères. Pour les
+photos, le nom GTA complet, préfixe `WEAPON_` compris, tient en 64 caractères.
+Le script installe les réglages en minuscules pour Linux. Il déclare une
+seule fois les copies identiques qui aboutissent au même chemin, par exemple
+`WEAPONCOMPONENTS.META` et `weaponcomponents.meta`. L'essai indique aussi si
+la taille des textures bloquerait l'import réel.
+
 **Textures** : une arme principale tient en **1024 px** par texture (4 Mo
 maximum pour le `.ytd`), une pièce en **512 px** (512 Ko), un skin en
 **1024 px** (2 Mo). Au-delà de 4 Mo, l'import réel est refusé : réduire la
@@ -196,7 +230,15 @@ Docker, que `gf_vehicles` lit au démarrage.
    Le script ne garde que les voitures listées et les sons qu'elles utilisent.
    Il écrit un `fxmanifest.lua` explicite et `vehicules.json` (nom, marque,
    rareté). Il ne copie aucun script du pack. Il ne remplace qu'un dossier
-   qu'il a lui-même écrit.
+   qu'il a lui-même écrit. Garder la source et la sélection hors de la cible.
+   L'essai refuse une sélection sans voiture utilisable et les collisions
+   de contenus. À l'installation, prévoir la place pour les deux versions.
+   Le script mesure la taille et l'empreinte de chaque fichier prévu, en tenant
+   compte des pièces retirées de `carcols.meta`. Il conserve l'ancien dossier
+   jusqu'à la relecture des modèles, textures, sons, réglages, du manifeste et
+   du catalogue installés. Si le serveur bloque un renommage, arrêter le serveur et
+   vérifier le message de restauration avant de relancer. En cas de double
+   échec, récupérer l'ancien dossier au chemin indiqué par le script.
 3. Recréer le serveur (`docker compose ... up -d --force-recreate fxserver`).
    Vérifier « Started resource carspack » puis « Started resource gf_vehicles ».
 4. Production : copier le dossier `server-data/resources/carspack/` sur l'hôte

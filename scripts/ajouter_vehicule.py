@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shutil
 import sys
 import tempfile
 import zlib
@@ -39,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import poids_modeles  # noqa: E402
+from import_modeles import PlanImport, libelle_lua, par_nom  # noqa: E402
 
 RACINE = Path(__file__).resolve().parent.parent
 RESSOURCE = RACINE / "server-data" / "resources" / "[sol]" / "gf_vehicles"
@@ -109,6 +109,10 @@ def extraire_rpf(fichier: Path, sortie: Path) -> None:
             raise ValueError(f"{prefixe} : total écrit trop volumineux (limite {LIMITE_TOTALE} octets)")
         try:
             cible.parent.mkdir(parents=True, exist_ok=True)
+            if cible.exists():
+                if cible.read_bytes() != donnees:
+                    raise ValueError(f"{prefixe} : collision dans l'archive pour {cible.name}")
+                return
             cible.write_bytes(donnees)
         except OSError as erreur:
             raise ValueError(f"{prefixe} : écriture impossible : {erreur}") from None
@@ -381,6 +385,7 @@ def ajouter_data_files(manifeste: str, lignes: list[str]) -> str:
 
 
 def ajouter_config(config: str, modele: str, nom: str) -> str:
+    nom_lua = libelle_lua(nom)
     if re.search(rf"model\s*=\s*'{re.escape(modele)}'", config):
         return config
     debut = config.index("Config.Vehicles = {")
@@ -389,16 +394,24 @@ def ajouter_config(config: str, modele: str, nom: str) -> str:
     # caisse = true : le véhicule entre dans la caisse Voitures (gf_stats) et
     # s'affiche au garage du casier dès qu'un joueur le gagne.
     ligne = (f"\n    {{ model = '{modele}',{' ' * (largeur - len(modele) + 1)}"
-             f"label = '{nom.replace(chr(39), ' ')}', caisse = true }},")
+             f"label = '{nom_lua}', caisse = true }},")
     return config[:fin] + ligne + config[fin:]
 
 
 # ---------------------------------------------------------------- Programme
 def main() -> int:
+    try:
+        return _ajouter()
+    except (OSError, ValueError) as erreur:
+        print(f"Erreur : {erreur}", file=sys.stderr)
+        return 1
+
+
+def _ajouter() -> int:
     # Accents lisibles dans la console Windows
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+    for flux in (sys.stdout, sys.stderr):
+        if hasattr(flux, "reconfigure"):
+            flux.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Ajoute un véhicule à gf_vehicles (voir docs/ajouter-un-modele.md).")
     parser.add_argument("source", type=Path, help="dossier du pack extrait, ou fichier dlc.rpf")
     parser.add_argument("--nom", help="nom affiché dans le menu (défaut : nom du modèle)")
@@ -406,6 +419,8 @@ def main() -> int:
     parser.add_argument("--essai", action="store_true", help="affiche ce qui serait fait sans rien écrire")
     args = parser.parse_args()
 
+    if args.son is not None and not re.fullmatch(r"[A-Za-z0-9_]+", args.son):
+        raise ValueError(f"Son invalide : {args.son}")
     source: Path = args.source.resolve()
     if not source.exists():
         print(f"Introuvable : {source}", file=sys.stderr)
@@ -424,11 +439,11 @@ def main() -> int:
                 print(f"Erreur : {erreur}", file=sys.stderr)
                 return 1
 
-        fichiers = [f for f in dossier.rglob("*") if f.is_file()]
-        metas = {}
-        for f in fichiers:
-            if f.name.lower() in METAS:
-                metas.setdefault(f.name.lower(), f)
+        fichiers = sorted(f for f in dossier.rglob("*") if f.is_file())
+        if any(f.is_symlink() for f in fichiers):
+            raise ValueError("Lien symbolique refusé dans le pack")
+        notes: list[str] = []
+        metas = par_nom([f for f in fichiers if f.name.lower() in METAS], notes)
         if "vehicles.meta" not in metas:
             print("Pas de vehicles.meta dans le pack : ce n'est pas un véhicule ajouté (add-on).", file=sys.stderr)
             return 1
@@ -441,12 +456,14 @@ def main() -> int:
         modele = modeles[0]
         noms = noms_du_pack(fichiers)
         nom_du_pack = next((noms[g] for g in balises(vehicles_meta, "gameName") if g in noms), None)
-        nom = args.nom or nom_du_pack or modele
+        nom = args.nom if args.nom is not None else nom_du_pack or modele
+        if len(modele) > 32:
+            raise ValueError(f"Nom de modèle trop long pour le garage (32 caractères au maximum) : {modele}")
         if not re.fullmatch(r"[a-z0-9_]+", modele):
             print(f"Nom de modèle inattendu : {modele}", file=sys.stderr)
             return 1
 
-        stream = [f for f in fichiers if f.suffix.lower() in MODELES]
+        stream = list(par_nom([f for f in fichiers if f.suffix.lower() in MODELES], notes).values())
         if not any(f.stem.lower() == modele and f.suffix.lower() == ".yft" for f in stream):
             print(f"Modèle 3D {modele}.yft absent du pack : il faut le dossier stream (ou le dlc.rpf complet).", file=sys.stderr)
             return 1
@@ -463,88 +480,67 @@ def main() -> int:
             print(avis.refus, file=sys.stderr)
             return 1
 
-        notes: list[str] = list(avis.avertissements)
-        actions: list[str] = []
-        manifeste = MANIFESTE.read_text(encoding="utf-8")
-        config = CONFIG.read_text(encoding="utf-8")
+        notes.extend(avis.avertissements)
+        plan = PlanImport(RESSOURCE.parent, notes)
+        manifeste = plan.lire_texte(MANIFESTE)
+        config = plan.lire_texte(CONFIG)
         declarer: list[str] = []
         data_files: list[str] = []
 
         # Modèles 3D
         for f in stream:
-            cible = RESSOURCE / "stream" / f.name.lower()
-            if cible.exists() and cible.stat().st_size != f.stat().st_size:
-                notes.append(f"stream/{cible.name} existait déjà (remplacé)")
-            actions.append(f"stream/{cible.name}")
-            if not args.essai:
-                cible.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(f, cible)
+            plan.ajouter(RESSOURCE / "stream" / f.name.lower(), f)
 
         # Réglages
-        dossier_data = RESSOURCE / "data" / modele
         for nom_meta, f in sorted(metas.items()):
             texte = f.read_text(encoding="utf-8", errors="replace")
             if nom_meta == "vehicles.meta":
                 texte = nettoyer_vehicles_meta(texte, modele, notes)
                 if args.son:
-                    if not re.fullmatch(r"[A-Za-z0-9_]+", args.son):
-                        print(f"Son invalide : {args.son}", file=sys.stderr)
-                        return 1
                     son_xml = f"<audioNameHash>{args.son}</audioNameHash>"
                     if re.search(r"<audioNameHash\s*/>|<audioNameHash>", texte):
                         # remplace la ligne existante, pleine ou vide (<audioNameHash />)
                         texte = re.sub(r"<audioNameHash>[^<]*</audioNameHash>|<audioNameHash\s*/>", son_xml, texte)
                     else:
                         # pas de ligne de son : on l'ajoute après <handlingId>
-                        texte = re.sub(r"(\n([ \t]*)<handlingId>[^<]*</handlingId>)",
+                        texte = re.sub(r"(([ \t]*)<handlingId>[^<]*</handlingId>)",
                                        lambda m: m.group(1) + NL + m.group(2) + son_xml,
                                        texte, count=1)
+                    if son_xml not in texte:
+                        raise ValueError("Son non appliqué : balises audioNameHash et handlingId introuvables")
                     notes.append(f"son du moteur : « {args.son} »")
             elif nom_meta == "carvariations.meta":
                 texte = nettoyer_carvariations(texte, set(modeles), notes)
             chemin = f"data/{modele}/{nom_meta}"
             declarer.append(chemin)
-            actions.append(chemin)
+            plan.ajouter(RESSOURCE / chemin, texte)
             if nom_meta == "vehiclelayouts.meta":
                 data_files.append("data_file 'VEHICLE_LAYOUTS_FILE' 'data/**/vehiclelayouts.meta'")
-            if not args.essai:
-                dossier_data.mkdir(parents=True, exist_ok=True)
-                (dossier_data / nom_meta).write_text(texte, encoding="utf-8", newline="\n")
 
         # Noms affichés (pièces, livrées) : chargés par gf_vehicles/client.lua
         if noms:
             chemin = f"data/{modele}/names.json"
             declarer.append(chemin)
-            actions.append(chemin)
+            plan.ajouter(RESSOURCE / chemin, json.dumps(noms, ensure_ascii=False, indent=2, sort_keys=True) + NL)
             notes.append(f"{len(noms)} nom(s) affiché(s) repris du pack (pièces, livrées)")
-            if not args.essai:
-                dossier_data.mkdir(parents=True, exist_ok=True)
-                (dossier_data / "names.json").write_text(
-                    json.dumps(noms, ensure_ascii=False, indent=2, sort_keys=True) + NL, encoding="utf-8", newline=NL)
 
         # Son du moteur
         for f in rels:
             chemin = f"audioconfig/{f.name.lower()}"
             declarer.append(chemin)
-            actions.append(chemin)
+            plan.ajouter(RESSOURCE / chemin, f)
             base = chemin[: -len(".rel")]
             base = re.sub(r"\.dat\d+$", ".dat", base)
             if f.name.lower().endswith(".dat151.rel"):
                 data_files.append(f"data_file 'AUDIO_GAMEDATA' '{base}'")
             elif f.name.lower().endswith(".dat54.rel"):
                 data_files.append(f"data_file 'AUDIO_SOUNDDATA' '{base}'")
-            if not args.essai:
-                (RESSOURCE / "audioconfig").mkdir(exist_ok=True)
-                shutil.copyfile(f, RESSOURCE / chemin)
         for f in awcs:
             pack = f.parent.name.lower() if f.parent.name.lower().startswith("dlc_") else f"dlc_{modele}"
             chemin = f"sfx/{pack}/{f.name.lower()}"
             declarer.append(chemin)
-            actions.append(chemin)
+            plan.ajouter(RESSOURCE / chemin, f)
             data_files.append(f"data_file 'AUDIO_WAVEPACK' 'sfx/{pack}'")
-            if not args.essai:
-                (RESSOURCE / "sfx" / pack).mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(f, RESSOURCE / chemin)
         if not rels and not args.son:
             son = balises(vehicles_meta, "audioNameHash")
             if not son:
@@ -553,12 +549,12 @@ def main() -> int:
                 notes.append(f"pas de son fourni : le véhicule utilise « {son[0]} » (son GTA, ou silencieux s'il "
                              "n'existe pas). Pour un son du serveur : --son lg247hemi57")
 
-        manifeste = ajouter_lignes_files(manifeste, declarer)
+        manifeste = ajouter_lignes_files(manifeste, list(dict.fromkeys(declarer)))
         manifeste = ajouter_data_files(manifeste, sorted(set(data_files), key=data_files.index))
         config = ajouter_config(config, modele, nom)
-        if not args.essai:
-            MANIFESTE.write_text(manifeste, encoding="utf-8", newline="\n")
-            CONFIG.write_text(config, encoding="utf-8", newline="\n")
+        plan.ajouter(MANIFESTE, manifeste, remplacer=True)
+        plan.ajouter(CONFIG, config, remplacer=True)
+        plan.publier(essai=args.essai)
 
     titre = "ESSAI (rien n'est écrit)" if args.essai else "Véhicule ajouté"
     print(f"{titre} : {nom} (modèle « {modele} »)")
