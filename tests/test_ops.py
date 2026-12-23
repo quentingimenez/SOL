@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import gzip
 import io
+import json
 import os
 import re
+import shlex
 import subprocess
 import tarfile
 import tempfile
@@ -99,7 +101,7 @@ def ecrire_archives(dossier: Path) -> None:
         fichier.write(b"-- dump de test\nCREATE TABLE exemple (id INT);\n")
     for nom, chemin, contenu in (
         ("txdata.tar.gz", "txAdmin.db", b"txadmin"),
-        ("maps.tar.gz", "maps.json", b'{"sections": []}'),
+        ("maps.tar.gz", "maps.json", b'{"attack": [], "redzone": []}'),
     ):
         with tarfile.open(dossier / nom, "w:gz") as archive:
             entree = tarfile.TarInfo(chemin)
@@ -284,9 +286,11 @@ class Restauration(unittest.TestCase):
 
     def test_extraction_et_refus_d_ecrasement(self) -> None:
         with tempfile.TemporaryDirectory(prefix=".tmp-ops-", dir=RACINE) as temporaire:
-            dossier = Path(temporaire)
+            # La destination et les archives doivent rester disjointes.
+            dossier = Path(temporaire) / "archives"
+            dossier.mkdir()
             ecrire_archives(dossier)
-            destination = dossier / "extraction"
+            destination = Path(temporaire) / "extraction"
             resultat = lancer(
                 "scripts/restaurer.sh",
                 "--oui",
@@ -420,6 +424,14 @@ class GabaritUnraid(unittest.TestCase):
             },
         )
 
+    def test_guide_de_mise_en_ligne_couvre_tous_les_volumes_unraid_obligatoires(self) -> None:
+        guide = lire(RACINE / "docs" / "mise-en-ligne.md").split("Sur **Unraid**", 1)[1].split("\n\n", 1)[0]
+        for cible, config in self.configs().items():
+            if config.get("Type") == "Path" and config.get("Required") == "true":
+                with self.subTest(cible=cible):
+                    nom = cible.removeprefix("/opt/fivem/server-data/resources/[sol]/").removeprefix("/opt/fivem/")
+                    self.assertIn(f"`{nom}`", guide)
+
     def test_personnages_et_schema_sur_base_existante(self) -> None:
         personnages = [
             config
@@ -438,6 +450,24 @@ class GabaritUnraid(unittest.TestCase):
         self.assertIn("gf_db", runbook)
         self.assertIn("gf_stats_players", runbook)
         self.assertIn("gf_schema_version", runbook)
+
+    def test_disponibilite_exige_le_jeu_et_les_migrations(self) -> None:
+        options = shlex.split(self.racine().findtext("ExtraParams") or "")
+        unraid = next(x.removeprefix("--health-cmd=") for x in options if x.startswith("--health-cmd="))
+        for fichier in ("docker-compose.yml", "docker-compose.staging.yml"):
+            with self.subTest(fichier=fichier):
+                partie = lire(RACINE / fichier).split("\n  fxserver:\n")[1].split("\n  mariadb:\n")[0]
+                ligne = next(s.strip() for s in partie.splitlines() if s.strip().startswith("test: ["))
+                mode, *commande = json.loads(ligne.removeprefix("test: "))
+                self.assertEqual(mode, "CMD")
+                self.assertEqual(commande, shlex.split(unraid))
+                self.assertEqual(commande[0], "curl")
+                self.assertIn("-fsS", commande)
+                self.assertIn("--fail-early", commande, "une erreur du premier appel doit rester bloquante")
+                self.assertEqual(commande[commande.index("--max-time") + 1], "2")
+                self.assertEqual([x for x in commande if x.startswith("http:")], [
+                    "http://127.0.0.1:30120/dynamic.json", "http://127.0.0.1:30120/gf_db/sante",
+                ])
 
     def test_amorcage_des_maps_et_heritage(self) -> None:
         racine = self.racine()

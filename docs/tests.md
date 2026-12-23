@@ -43,6 +43,29 @@ La suite `python3 -B -m unittest discover -s tests` couvre les cas suivants.
 rapports et la restriction à un seul client. Le test Windows du tableau
 emploie un lanceur simulé. Les captures en jeu restent un essai distinct.
 
+## Sauvegarde, restauration et déploiement
+
+Dans l'environnement de vérification, exécuter les contrôles suivants.
+
+```bash
+PYTHONPATH=tests GF_OUTILS_OBLIGATOIRES=1 python3 -B -m unittest test_reprise_ops test_deploiement_ops test_ops
+lua5.4 tests/lua/migration_plan_test.lua
+lua5.4 tests/lua/db_sante_test.lua
+```
+
+La suite compare les cartes archivées au validateur Lua. Elle couvre les
+personnalisations, les lots incomplets, la conservation de la dernière
+copie renseignée de Discord et la reprise d'un ancien serveur sans txAdmin.
+L'inventaire de l'extraction doit correspondre aux volumes avant toute
+recopie. Un changement de dépôt d'image ou la perte d'une ligne de
+migration bloque le retour automatique. La sonde de démarrage attend que
+le schéma soit prêt et cesse de répondre avec succès à l'arrêt de la ressource.
+
+Les scripts utilisent ici des archives de test avec des services simulés.
+Le [guide de restauration](runbooks/restauration.md) décrit un essai
+séparé sur des volumes jetables avec import SQL et contrôle de santé.
+L'essai de chiffrement réel demande une paire de clés de test dédiée.
+
 ## Tests de performance inclus dans la suite
 
 La [fiche de mesures par ressource](performances.md) distingue les opérations

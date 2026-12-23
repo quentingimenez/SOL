@@ -7,6 +7,7 @@
 #
 #  Usage (depuis la racine, avec les secrets de production dans ./secrets/) :
 #    export STAGING_IMAGE_REF=ghcr.io/...@sha256:...
+#    export TXADMIN=false MAX_PLAYERS=48
 #    docker compose -f docker-compose.staging.yml pull
 #    docker compose -f docker-compose.staging.yml up -d --wait
 #    docker compose -f docker-compose.staging.yml down
@@ -29,7 +30,8 @@ services:
     restart: unless-stopped
     mem_limit: ${FXSERVER_MEMORY_LIMIT:-4g}
     environment:
-      TXADMIN: ${TXADMIN:-true}
+      TXADMIN: ${TXADMIN:-false}
+      MAX_PLAYERS: ${MAX_PLAYERS:-48}
       TXHOST_DATA_PATH: /opt/fivem/txData
       TXHOST_TXA_PORT: "40120"
       TXHOST_INTERFACE: 0.0.0.0
@@ -60,7 +62,7 @@ services:
       - "30121:30120/udp"
       - "127.0.0.1:40121:40120/tcp"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:30120/dynamic.json"]
+      test: ["CMD", "curl", "--fail-early", "-fsS", "--max-time", "2", "-o", "/dev/null", "http://127.0.0.1:30120/dynamic.json", "http://127.0.0.1:30120/gf_db/sante"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -111,9 +113,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
-    cap_drop: [ALL]
+    # Comme en production, l'entrypoint MariaDB doit pouvoir attribuer le
+    # volume à mysql et changer de groupe et d'utilisateur avant le lancement.
     security_opt:
       - no-new-privileges:true
+    pids_limit: 512
     networks:
       - backend
     logging:

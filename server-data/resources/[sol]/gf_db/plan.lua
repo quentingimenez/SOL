@@ -101,8 +101,12 @@ function MigrationPlan.planifier(connues, appliquees)
         end
     end
 
-    -- 3. Somme d'une migration appliquée différente de celle du code.
-    for _, version in ipairs(trie) do
+    -- Une migration isolée plus ancienne ne peut pas être rejouée sous les
+    -- suivantes. L'opérateur doit restaurer un historique cohérent.
+    for position, version in ipairs(trie) do
+        if version ~= position then
+            return {}, ('historique-incomplet:%d'):format(position)
+        end
         if appliquees[version] ~= connues[version].somme then
             return {}, ('migration-modifiee:%d'):format(version)
         end

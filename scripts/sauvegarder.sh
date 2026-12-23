@@ -2,14 +2,14 @@
 # =============================================================================
 #  Sauvegarde de la production : base MariaDB (personnages compris), données
 #  txAdmin, maps et données de jeu (ancien fichier des personnages, photos des
-#  menus, véhicules).
+#  menus, véhicules) et état du bot Discord quand il est actif.
 #
 #  Usage : bash scripts/sauvegarder.sh [dossier_de_destination]
 #          (défaut : backups/, ignoré par Git)
 #          bash scripts/sauvegarder.sh --help
 #
 #  À lancer sur le VPS, depuis la racine du dépôt, avec la pile de production
-#  démarrée. Les trois archives sont écrites dans un sous-dossier horodaté.
+#  démarrée. Seule une sauvegarde validée est publiée sous son horodatage.
 #
 #  Options par variables d'environnement (toutes facultatives) :
 #    AGE_RECIPIENT   destinataire age ; chiffre chaque archive en .age
@@ -17,7 +17,7 @@
 #    AGE_IDENTITY    identité age (utile pour la restauration, pas ici)
 #
 #  Conservation : 14 sauvegardes quotidiennes (la plus récente de chaque jour)
-#  et 4 sauvegardes hebdomadaires (la plus récente de chaque semaine ISO).
+#  et 4 sauvegardes hebdomadaires, plus les derniers lots avec Discord ou txAdmin.
 #
 #  Restauration : docs/runbooks/restauration.md et scripts/restaurer.sh.
 # =============================================================================
@@ -45,17 +45,22 @@ Variables facultatives :
 
 Contenu :
   base.sql.gz     dump MariaDB (mariadb-dump, cohérent, routines, triggers)
-  txdata.tar.gz   /opt/fivem/txData
+  txdata.tar.gz   /opt/fivem/txData, sauf volume vierge avec TXADMIN=false
   maps.tar.gz     gf_maps/data
-  jeu.tar.gz      gf_lobby/data, gf_thumbs/thumbs, gf_vehicles/custom
-  manifeste.sha256  empreintes SHA256 des archives finales
+  jeu.tar.gz      gf_lobby/data, gf_thumbs/thumbs, gf_vehicles/custom, gf_journal/reprise
+  discordbot.tar.gz  état du bot si le service tourne
+  format-sol-v2     liste des familles attendues
+  manifeste.sha256  empreintes SHA256 des archives finales et du format
 
 Conservation : 14 quotidiennes + 4 hebdomadaires. Une sauvegarde plus ancienne
 est conservée si elle est la plus récente de sa journée dans les 14 derniers
 jours distincts, ou la plus récente de sa semaine ISO dans les 4 dernières.
+Les derniers lots contenant Discord ou txAdmin sont toujours conservés.
+Même si le bot repart à zéro, le dernier état Discord renseigné est gardé.
 
 Le script exige .env (présence seulement, contenu jamais lu) et la pile de
-production démarrée. Code de sortie : 0 succès, 1 échec.
+production démarrée, Python 3.10+, scripts/archives_sol.py et flock.
+Les archives historiques sont conservées hors de la rétention automatique.
 EOF
 }
 
@@ -73,156 +78,137 @@ if [ ! -f docker-compose.prod.yml ]; then
   exit 1
 fi
 
+[ "$#" -le 1 ] || { echo "Une seule destination est acceptée." >&2; exit 2; }
+umask 077
 racine_destination="${1:-backups}"
-destination="$racine_destination/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$racine_destination" "$destination"
-
-# Verrou local : deux sauvegardes simultanées produiraient un dump incohérent.
-if command -v flock >/dev/null 2>&1; then
-  mkdir -p backups
-  exec 9>"backups/.sauvegarde.lock"
-  if ! flock -n 9; then
-    echo "Une autre sauvegarde est déjà en cours (verrou backups/.sauvegarde.lock)." >&2
-    exit 1
-  fi
+mkdir -p -- backups "$racine_destination"
+exec 9>backups/.sauvegarde.lock
+if ! flock -n 9; then
+  echo "Sauvegarde déjà en cours ou verrou flock indisponible." >&2
+  exit 1
 fi
 
-compose=(-f docker-compose.yml -f docker-compose.prod.yml)
+horodatage="$(date +%Y%m%d-%H%M%S)"
+[[ "$horodatage" =~ ^[0-9]{8}-[0-9]{6}$ ]] || exit 1
+destination="$racine_destination/$horodatage"
+if [ -e "$destination" ] || [ -L "$destination" ]; then
+  echo "Destination déjà utilisée : $destination." >&2
+  exit 1
+fi
 
+# Même système de fichiers que la destination pour une publication par renommage.
+travail="$(mktemp -d -- "$racine_destination/.sauvegarde.XXXXXXXX")"
+nettoyer() {
+  if [ -n "$travail" ]; then rm -rf -- "$travail"; fi
+}
+trap nettoyer EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+compose=(-f docker-compose.yml -f docker-compose.prod.yml)
 echo "Sauvegarde vers $destination"
+# Photographier la reprise avant le dump. Un lot validé entre les deux
+# est reconnu au rejeu par sa clé SQL. Les anciennes images n'ont pas ce volume.
+echo " - données de jeu, photos, véhicules et reprise du journal"
+docker compose "${compose[@]}" exec -T fxserver sh -ec '
+  cd "/opt/fivem/server-data/resources/[sol]"
+  set -- gf_lobby/data gf_thumbs/thumbs gf_vehicles/custom
+  if [ -d gf_journal/reprise ]; then set -- "$@" gf_journal/reprise; fi
+  exec tar -czf - "$@"
+' > "$travail/jeu.tar.gz"
 
 echo " - base MariaDB"
-# En production, le mot de passe root n'est plus dans l'environnement : il est
-# monté dans /run/secrets/db_root_password (voir docker-compose.prod.yml). En
-# développement, la variable MARIADB_ROOT_PASSWORD reste la source de secours.
-docker compose "${compose[@]}" exec -T mariadb sh -c '
+docker compose "${compose[@]}" exec -T mariadb sh -ec '
   if [ -s /run/secrets/db_root_password ]; then
-    mot_de_passe="$(cat /run/secrets/db_root_password)"
+    MYSQL_PWD="$(cat /run/secrets/db_root_password)"
   elif [ -n "${MARIADB_ROOT_PASSWORD:-}" ]; then
-    mot_de_passe="$MARIADB_ROOT_PASSWORD"
+    MYSQL_PWD="$MARIADB_ROOT_PASSWORD"
   else
-    echo "Mot de passe root MariaDB introuvable (/run/secrets/db_root_password ou MARIADB_ROOT_PASSWORD)." >&2
+    echo "Mot de passe root MariaDB introuvable." >&2
     exit 1
   fi
-  exec mariadb-dump --single-transaction --quick --routines --triggers \
-    -uroot --password="$mot_de_passe" "$MARIADB_DATABASE"
-' | gzip -9 > "$destination/base.sql.gz"
+  export MYSQL_PWD
+  exec mariadb-dump --single-transaction --quick --routines --triggers --comments --dump-date \
+    -uroot -- "$MARIADB_DATABASE"
+' > "$travail/base.sql"
+python3 scripts/archives_sol.py sql "$travail/base.sql"
+gzip -9 -- "$travail/base.sql"
 
-echo " - données txAdmin"
-docker compose "${compose[@]}" exec -T fxserver \
-  tar -czf - -C /opt/fivem/txData . > "$destination/txdata.tar.gz"
+options=()
+# Le conteneur connaît la configuration effective. Même désactivé, le panneau
+# peut avoir conservé des comptes administrateur issus d'un déploiement passé.
+txadmin="$(docker compose "${compose[@]}" exec -T fxserver sh -ec '
+  if [ "${TXADMIN:-true}" = false ]; then
+    cd /opt/fivem/txData
+    entree="$(find . ! -type d -print -quit)"
+    if [ -z "$entree" ]; then echo non; exit 0; fi
+  fi
+  echo oui
+')"
+case "$txadmin" in
+  oui)
+    echo " - données txAdmin"
+    docker compose "${compose[@]}" exec -T fxserver \
+      tar -czf - -C /opt/fivem/txData . > "$travail/txdata.tar.gz" ;;
+  non)
+    echo " - txAdmin désactivé et volume vierge"
+    options+=(--sans-txadmin) ;;
+  *) echo "État txAdmin illisible." >&2; exit 1 ;;
+esac
 
 echo " - maps de l'éditeur"
 docker compose "${compose[@]}" exec -T fxserver \
-  tar -czf - -C "/opt/fivem/server-data/resources/[sol]/gf_maps/data" . > "$destination/maps.tar.gz"
+  tar -czf - -C "/opt/fivem/server-data/resources/[sol]/gf_maps/data" . > "$travail/maps.tar.gz"
 
-echo " - données de jeu (ancien fichier des personnages, photos, véhicules)"
-docker compose "${compose[@]}" exec -T fxserver   tar -czf - -C "/opt/fivem/server-data/resources/[sol]"   gf_lobby/data gf_thumbs/thumbs gf_vehicles/custom > "$destination/jeu.tar.gz"
-
-for fichier in base.sql.gz txdata.tar.gz maps.tar.gz jeu.tar.gz; do
-  if [ ! -s "$destination/$fichier" ]; then
-    echo "ECHEC : $destination/$fichier est vide (serveur arrêté ?)" >&2
-    exit 1
-  fi
-done
-
-# Chiffrement facultatif : le clair disparaît une fois le .age vérifié.
-if [ -n "${AGE_RECIPIENT:-}" ]; then
-  if ! command -v age >/dev/null 2>&1; then
-    echo "AGE_RECIPIENT défini mais la commande age est introuvable." >&2
-    exit 1
-  fi
-  echo " - chiffrement age"
-  for fichier in base.sql.gz txdata.tar.gz maps.tar.gz jeu.tar.gz; do
-    age --encrypt --recipient "$AGE_RECIPIENT" -o "$destination/$fichier.age" "$destination/$fichier"
-    if [ ! -s "$destination/$fichier.age" ]; then
-      echo "ECHEC : $destination/$fichier.age est vide." >&2
-      exit 1
-    fi
-    rm -f -- "$destination/$fichier"
-  done
+bot="$(docker compose "${compose[@]}" --profile discord ps --status running -q discord-bot)"
+if [ -n "$bot" ]; then
+  # Une seule lecture de l'état publié par renommage atomique. Le bot actuel
+  # le valide lui-même. Les anciennes images masquaient les erreurs de lecture.
+  echo " - état Discord"
+  docker compose "${compose[@]}" --profile discord exec -T discord-bot node -e '
+    const fs = require("node:fs");
+    const stockage = require("./src/lib/stockage");
+    const dossier = process.env.DATA_DIR || "/app/data";
+    const fichier = require("node:path").join(dossier, "etat.json");
+    if (typeof stockage.ouvrir === "function") {
+      process.stdout.write(JSON.stringify(stockage.ouvrir(fichier).donnees));
+    } else {
+      try {
+        process.stdout.write(fs.readFileSync(fichier));
+      } catch (erreur) {
+        if (erreur.code !== "ENOENT" || fs.readdirSync(dossier).some(
+          (nom) => nom === "etat.json" || nom.startsWith("etat.json.")
+        )) throw erreur;
+        process.stdout.write(JSON.stringify({compteur: 0, giveaways: []}));
+      }
+    }
+  ' > "$travail/etat.json"
+  tar -czf "$travail/discordbot.tar.gz" -C "$travail" etat.json
+  rm -- "$travail/etat.json"
+  options+=(--bot)
 fi
 
-# Manifeste des fichiers réellement conservés (après chiffrement éventuel).
-if command -v sha256sum >/dev/null 2>&1; then
-  fonction_sha="sha256sum"
-elif command -v shasum >/dev/null 2>&1; then
-  fonction_sha="shasum -a 256"
-else
-  echo "Ni sha256sum ni shasum : manifeste impossible." >&2
+controle="$(python3 scripts/archives_sol.py sceller "$travail" "${options[@]}")"
+trace="$racine_destination/.controle-age-$horodatage"
+modele_controle='^[0-9a-f]{64}( discord=(oui|non))?$'
+if [ -n "${AGE_RECIPIENT:-}" ] && { [ -e "$trace" ] || [ -L "$trace" ] || [[ ! "$controle" =~ $modele_controle ]]; }; then
+  echo "Publication refusée, contrôle du lot chiffré indisponible ou déjà présent." >&2
   exit 1
 fi
-(
-  cd "$destination"
-  find . -type f ! -name 'manifeste.sha256' -print0 \
-    | sort -z \
-    | xargs -0 $fonction_sha > manifeste.sha256
-)
+mv -T -n -- "$travail" "$destination"
+[ ! -d "$travail" ] || { echo "Publication refusée, destination déjà présente." >&2; exit 1; }
+travail=""
+if [ -n "${AGE_RECIPIENT:-}" ]; then
+  # La clé privée reste hors du serveur. Le contrôle du clair est lié au
+  # manifeste local, à l'écart de la copie exportée, une fois le lot publié.
+  (set -o noclobber; printf '%s\n' "$controle" > "$trace")
+fi
 
-# Copie hors site facultative. Le dossier horodaté évite de mélanger deux
-# sauvegardes dans la même destination distante.
 if [ -n "${RCLONE_REMOTE:-}" ]; then
-  if ! command -v rclone >/dev/null 2>&1; then
-    echo "RCLONE_REMOTE défini mais la commande rclone est introuvable ; sauvegarde locale conservée." >&2
-    exit 1
-  fi
-  echo " - copie rclone vers $RCLONE_REMOTE"
-  rclone copy "$destination" "$RCLONE_REMOTE/$(basename "$destination")"
+  echo " - copie hors site avec rclone"
+  rclone copy "$destination" "$RCLONE_REMOTE/$horodatage"
 fi
 
-# --- Rétention ---------------------------------------------------------------
-# 1. garder la plus récente de chaque journée, sur 14 jours distincts ;
-# 2. garder la plus récente de chaque semaine ISO, sur 4 semaines distinctes ;
-# 3. supprimer les autres dossiers horodatés du parent.
-dossier_parent="$(dirname "$destination")"
-if date -d "20260101" +%Y >/dev/null 2>&1; then
-  declare -a gardes=()
-  declare -a supprimes=()
-  jours=""
-  semaines=""
-  nombre_jours=0
-  nombre_semaines=0
-
-  while IFS= read -r chemin; do
-    nom="$(basename "$chemin")"
-    case "$nom" in
-      [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]) ;;
-      *) continue ;;
-    esac
-    jour="${nom:0:8}"
-    semaine="$(date -d "$jour" +%G-%V 2>/dev/null || true)"
-    if [ -z "$semaine" ]; then
-      gardes+=("$chemin")
-      continue
-    fi
-    garder=0
-    if [ "$nombre_jours" -lt 14 ] && ! printf '%s\n' "$jours" | grep -qx "$jour"; then
-      jours="$jours$jour"$'\n'
-      nombre_jours=$((nombre_jours + 1))
-      garder=1
-    fi
-    if [ "$nombre_semaines" -lt 4 ] && ! printf '%s\n' "$semaines" | grep -qx "$semaine"; then
-      semaines="$semaines$semaine"$'\n'
-      nombre_semaines=$((nombre_semaines + 1))
-      garder=1
-    fi
-    if [ "$garder" -eq 1 ]; then
-      gardes+=("$chemin")
-    else
-      supprimes+=("$chemin")
-    fi
-  done < <(find "$dossier_parent" -mindepth 1 -maxdepth 1 -type d -printf '%p\n' 2>/dev/null | sort -r)
-
-  for chemin in "${supprimes[@]:-}"; do
-    [ -n "$chemin" ] || continue
-    rm -rf -- "$chemin"
-  done
-else
-  # Repli portable : ancienne règle de 14 jours. La boucle traite les chemins
-  # un par un, sans commande de suppression groupée sur une arborescence.
-  while IFS= read -r -d '' ancien; do
-    rm -rf -- "$ancien"
-  done < <(find "$dossier_parent" -mindepth 1 -maxdepth 1 -type d -mtime +14 -print0 2>/dev/null)
-fi
-
-echo "Terminé : $(du -sh "$destination" 2>/dev/null | cut -f1) dans $destination"
+python3 scripts/archives_sol.py retention "$racine_destination"
+echo "Terminé : $(du -sh -- "$destination" | cut -f1) dans $destination"

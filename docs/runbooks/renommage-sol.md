@@ -85,10 +85,11 @@ conteneur change de nom.
 
 ## 4. Renommer la base et son utilisateur
 
-Le volume copié contient encore une base `gunfight` et un utilisateur
-`gunfight` : `MARIADB_DATABASE` et `MARIADB_USER` ne servent qu'à la toute
-première création. Démarrer **MariaDB seule**, avec les nouveaux fichiers et le
-nouveau nom de conteneur, puis ouvrir un shell dedans :
+Le volume copié contient encore une base et un utilisateur `gunfight`.
+Dans le nouveau `.env`, passer `MARIADB_DATABASE` et `MARIADB_USER` à `sol`
+avant de créer le conteneur. Ces valeurs ne renomment pas les données
+existantes. Le contrôle SQL du déploiement s'en servira après le renommage.
+Démarrer **MariaDB seule** avec les nouveaux fichiers et ouvrir un shell dedans.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait mariadb
@@ -119,17 +120,20 @@ done
 
 ## 5. Démarrer sous le nouveau nom
 
-Docker Compose : dans `.env`, retirer ou corriger `MARIADB_DATABASE`,
-`MARIADB_USER` et `DISCORD_BOT_IMAGE_REF` s'ils citent l'ancien nom, puis
-déployer la nouvelle image comme d'habitude ([mise à jour](mise-a-jour.md)) :
+Dans `.env`, retirer ou corriger `DISCORD_BOT_IMAGE_REF` s'il cite l'ancien
+nom. Si les variables de base ont changé après la création du conteneur,
+recréer MariaDB avec ses nouveaux paramètres avant le déploiement. Suivre la
+procédure de [mise à jour](mise-a-jour.md).
 
 ```bash
 IMAGE_REF='ghcr.io/quentingimenez/sol@sha256:...' bash scripts/deployer.sh --force
 ```
 
-Sans `--force`, le script n'affiche que son plan. Supprimer ensuite
-`backups/.image-precedente` s'il existe : il désigne encore l'image d'avant le
-renommage, et `deployer.sh --rollback` la remettrait sur les nouveaux volumes.
+Sans `--force`, le script affiche son plan. La base copiée a déjà un
+historique. Si `backups/.image-precedente` désigne encore l'ancien dépôt ou
+si les données exigent une migration, fournir `--image-secours` avec un digest
+SOL testé sur le schéma cible selon le guide de [mise à jour](mise-a-jour.md).
+Conserver à part l'ancienne référence avec les volumes d'origine.
 
 Unraid : installer les gabarits `deploy/unraid/SOL-FXServer.xml` et
 `deploy/unraid/SOL-DiscordBot.xml`, y reporter les valeurs des anciens

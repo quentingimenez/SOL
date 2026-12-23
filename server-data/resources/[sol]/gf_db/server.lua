@@ -10,6 +10,26 @@
 
 local pret = false
 local versionAppliquee = nil
+GlobalState.gf_db_version = nil
+
+-- Sonde de démarrage, sans requête SQL par appel et sans divulguer les erreurs.
+SetHttpHandler(function(requete, reponse)
+    local statut, texte = 404, ''
+    if requete.method == 'GET' and requete.path == '/sante' then
+        statut = 503
+        if pret and versionAppliquee then
+            statut, texte = 200, tostring(versionAppliquee)
+        end
+    end
+    reponse.writeHead(statut, { ['Content-Type'] = 'text/plain', ['Cache-Control'] = 'no-store' })
+    reponse.send(texte)
+end)
+
+AddEventHandler('onResourceStop', function(ressource)
+    if ressource ~= GetCurrentResourceName() then return end
+    pret, versionAppliquee = false, nil
+    GlobalState.gf_db_version = nil
+end)
 
 exports('Pret', function()
     return pret
@@ -41,7 +61,8 @@ CreateThread(function()
         -- Versions déjà appliquées : [version] = somme.
         local appliquees = {}
         local lignes = MySQL.query.await('SELECT version, somme FROM gf_schema_version')
-        for _, ligne in ipairs(lignes or {}) do
+        if type(lignes) ~= 'table' then error('historique des migrations illisible') end
+        for _, ligne in ipairs(lignes) do
             appliquees[tonumber(ligne.version)] = ligne.somme
         end
 

@@ -7,7 +7,7 @@
 #    bash scripts/verifier-sante.sh --help
 #
 #  Contrôles effectués :
-#    1. réponse HTTP de FXServer sur /dynamic.json ;
+#    1. réponse HTTP de FXServer et disponibilité de gf_db ;
 #    2. état des conteneurs fxserver et mariadb (docker compose ps) ;
 #    3. healthcheck MariaDB (healthcheck.sh --connect --innodb_initialized) ;
 #    4. espace disque libre (15 % par défaut) ;
@@ -29,6 +29,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 readonly URL_SANTE="${HEALTH_URL:-http://127.0.0.1:30120/dynamic.json}"
+readonly URL_BASE="${GF_DB_HEALTH_URL:-${URL_SANTE%/*}/gf_db/sante}"
 readonly FICHIERS_COMPOSE="${SANTE_COMPOSE_FILES:-docker-compose.yml docker-compose.prod.yml}"
 readonly SEUIL_DISQUE="${DISK_MIN_FREE_PERCENT:-15}"
 readonly FENETRE_REDEMARRAGE="${RESTART_WINDOW_MINUTES:-15}"
@@ -55,7 +56,7 @@ Options :
   --help      Affiche cette aide.
 
 Contrôles :
-  - HTTP   : GET $HEALTH_URL (surchargeable par la variable HEALTH_URL) ;
+  - HTTP   : FXServer et version du schéma publiée par gf_db ;
   - Docker : conteneurs fxserver et mariadb en marche (docker compose ps) ;
   - MariaDB: healthcheck.sh --connect --innodb_initialized dans le conteneur ;
   - disque : au moins DISK_MIN_FREE_PERCENT % libres (15 par défaut) ;
@@ -63,6 +64,7 @@ Contrôles :
 
 Variables :
   HEALTH_URL               URL de contrôle HTTP.
+  GF_DB_HEALTH_URL         URL de gf_db (par défaut /gf_db/sante sur le même serveur).
   SANTE_COMPOSE_FILES      fichiers Compose, séparés par des espaces.
   DISK_MIN_FREE_PERCENT    seuil d'espace libre (défaut 15).
   RESTART_WINDOW_MINUTES   fenêtre de redémarrage récent (défaut 15).
@@ -85,10 +87,12 @@ done
 
 echecs=0
 declare -a details_echecs=()
+declare -a cles_echecs=()
 
 echec() {
-  printf 'ECHEC   %s\n' "$*" >&2
-  details_echecs+=("$*")
+  printf 'ECHEC   %s\n' "$1" >&2
+  details_echecs+=("$1")
+  cles_echecs+=("${2:-$1}")
   echecs=$((echecs + 1))
 }
 
@@ -124,9 +128,9 @@ premier_conteneur() {
 
 http_get() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsS --max-time 5 "$URL_SANTE"
+    curl -fsS --max-time 5 "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -qO- --timeout=5 "$URL_SANTE"
+    wget -qO- --timeout=5 "$1"
   else
     return 127
   fi
@@ -148,7 +152,7 @@ echapper_json() {
 
 envoyer_alerte() {
   local message="$1"
-  local empreinte_message corps reponse
+  local empreinte_message corps
 
   if [ -z "${ALERT_WEBHOOK:-}" ]; then
     return 0
@@ -159,7 +163,7 @@ envoyer_alerte() {
     return 0
   fi
 
-  empreinte_message="$(empreinte "$message")"
+  empreinte_message="$(empreinte "$(printf '%s\n' "${cles_echecs[@]}")")"
   if [ -f "$FICHIER_ETAT" ] && [ "$(cat "$FICHIER_ETAT" 2>/dev/null || true)" = "$empreinte_message" ]; then
     info "alerte déjà envoyée (même état), pas de doublon."
     return 0
@@ -170,8 +174,8 @@ envoyer_alerte() {
     "$(echapper_json "$message")" "$(echapper_json "$(hostname 2>/dev/null || echo inconnu)")")"
 
   # L'URL du webhook n'est jamais affichée : elle peut contenir un jeton.
-  if reponse="$(curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' \
-    --data "$corps" "$ALERT_WEBHOOK" 2>/dev/null)"; then
+  if curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' \
+    --data "$corps" "$ALERT_WEBHOOK" >/dev/null 2>&1; then
     printf '%s\n' "$empreinte_message" > "$FICHIER_ETAT" 2>/dev/null || true
     info "alerte webhook envoyée."
   else
@@ -185,7 +189,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
 Mode à blanc : aucun contrôle réel n'est exécuté.
 
 Contrôles prévus :
-  1. GET $URL_SANTE
+  1. GET $URL_SANTE et $URL_BASE
   2. docker compose (${FICHIERS_COMPOSE}) ps : fxserver et mariadb
   3. docker compose exec -T mariadb healthcheck.sh --connect --innodb_initialized
   4. espace disque libre >= ${SEUIL_DISQUE} %
@@ -202,10 +206,15 @@ info "URL : $URL_SANTE"
 info ""
 
 # --- 1. FXServer répond ? ----------------------------------------------------
-if http_get >/dev/null 2>&1; then
+if http_get "$URL_SANTE" >/dev/null 2>&1; then
   ok "FXServer répond sur $URL_SANTE"
 else
   echec "FXServer injoignable sur $URL_SANTE"
+fi
+if version="$(http_get "$URL_BASE" 2>/dev/null)" && [[ "$version" =~ ^[1-9][0-9]*$ ]]; then
+  ok "gf_db prêt (schéma $version)"
+else
+  echec "gf_db indisponible ou version de schéma invalide"
 fi
 
 # --- 2. Conteneurs en marche ------------------------------------------------
@@ -286,7 +295,9 @@ if command -v docker >/dev/null 2>&1; then
     fi
     age=$((maintenant - debut_epoch))
     if [ "$age" -ge 0 ] && [ "$age" -lt $((FENETRE_REDEMARRAGE * 60)) ]; then
-      echec "$service : $compte redémarrage(s), dernier il y a ${age} s"
+      # L'âge est utile à l'opérateur. Le compteur et l'horodatage complet
+      # (y compris les fractions de seconde) identifient le redémarrage.
+      echec "$service : $compte redémarrage(s), dernier il y a ${age} s" "redemarrage/$service/$lecture"
     else
       info "avertissement : $service a redémarré $compte fois (ancien)"
     fi

@@ -23,10 +23,14 @@ scripts/verifier-docker.sh  vérification complète dans l'image (comme la CI)
 scripts/verifier.sh     étapes de contrôle exécutées dans l'image
 scripts/arbre-suivi.sh  copie les fichiers vus par Git pour le contrôle gitleaks
 scripts/fusionner-pr.sh  fusionne une PR verte en squash et suit la CI de main
-scripts/sauvegarder.sh  sauvegarde de la production (base, txdata, maps)
+scripts/sauvegarder.sh  sauvegarde de la base, des volumes du jeu et du bot actif
+scripts/archives_sol.py  contrôle du manifeste, des archives et de la rétention
 scripts/restaurer.sh    vérifie et extrait une sauvegarde hors production
+scripts/recopier-volumes.sh  recopie et contrôle les volumes de la reprise
+scripts/verifier-cible-reprise.sh  compare la production à l'essai de restauration
 scripts/deployer.sh     déploie un digest, contrôle la santé, rollback
-scripts/verifier-sante.sh  santé HTTP, conteneurs, base, disque, redémarrages
+scripts/schema_image.py  lit le registre de migrations d'une image à l'arrêt
+scripts/verifier-sante.sh  santé HTTP, gf_db, conteneurs, base, disque, redémarrages
 scripts/appliquer-protection.sh  ancien script de protection (voir docs/protection-branche.md)
 scripts/proteger-branche.sh  ancien nom du script de protection (conservé)
 scripts/native.py       signature d'un natif FiveM/GTA, hors ligne (docs/pieges-fivem.md)

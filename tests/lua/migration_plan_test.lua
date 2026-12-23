@@ -162,6 +162,12 @@ verifier('planifier : version appliquée inconnue -> base-plus-recente', functio
     egal(0, #aAppliquer, 'plan vidé')
 end)
 
+verifier('planifier : historique incomplet -> arrêt avant toute écriture', function()
+    local aAppliquer, erreur = MigrationPlan.planifier(connues, { [2] = 'somme2' })
+    egal('historique-incomplet:1', erreur, 'version absente')
+    egal(0, #aAppliquer, 'aucune réparation implicite')
+end)
+
 verifier('planifier : somme modifiée -> migration-modifiee:1', function()
     local aAppliquer, erreur = MigrationPlan.planifier(connues, { [1] = 'autre' })
     egal('migration-modifiee:1', erreur, 'erreur')
