@@ -171,3 +171,19 @@ cadence du direct.
 5. Vérifier les escaliers, une chute, une téléportation administrateur et
    une sortie de véhicule. Aucun de ces cas normaux ne doit déclencher
    `montee-impossible`. Vérifier les soins et l'armure du mode sans alerte.
+
+## Sauvegarde des cartes et du véhicule de base
+
+La suite de Coder inclut les contrôles ci-dessous. On peut les isoler avec
+`lua5.4 tests/lua/<nom>_test.lua` ou lancer le test d'interface avec
+`node --test tests/js/maps_editeur.test.js`.
+
+| Tests | Ce qu'ils vérifient |
+|---|---|
+| `stockage_editeur` | Création, modification, suppression, état actif, changement du véhicule de base. Erreurs de lecture, encodage, écriture, troncature et renommage, relecture après redémarrage, modification extérieure. |
+| `maps_validation`, `maps_editeur` en JavaScript | Noms ASCII et multioctets, contours convexes et concaves parcourus dans les deux sens, refus des croisements et des aires nulles, compatibilité du catalogue livré et attente de confirmation. |
+
+Sur une pile jetable, charger une copie des données de test, enregistrer une
+carte avec un nom terminé par un émoji, puis refuser l'écriture et vérifier
+les cartes actives et les notifications. Recharger le module pour contrôler
+la persistance. Recommencer en changeant le véhicule de base.

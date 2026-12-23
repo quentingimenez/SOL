@@ -29,6 +29,9 @@ local function charger(avecPack)
             return nil
         end,
         SaveResourceFile = function() end,
+        io = { readdir = function()
+            return { close = function() end, lines = function() return function() end end }
+        end },
         GlobalState = { set = function(_, cle, valeur) global[cle] = valeur end },
         RegisterCommand = function() end,
         RegisterNetEvent = function() end,
@@ -39,6 +42,7 @@ local function charger(avecPack)
         end, encode = function() return '{}' end },
         print = function() end,
     }, { __index = _G })
+    assert(loadfile(root .. '/server-data/resources/[sol]/gf_core/stockage.lua', 't', env))()
     for _, f in ipairs({ 'config.lua', 'config_serveur.lua', 'server.lua' }) do
         assert(loadfile(base .. f, 't', env))()
     end

@@ -36,6 +36,7 @@
   },
   "dependances": {
     "dures": [
+      "gf_core",
       "gf_ui"
     ],
     "optionnelles": [
@@ -46,7 +47,6 @@
   "dette": [
     "cycle:gf_admin",
     "cycle:gf_core",
-    "cycle:gf_thumbs",
-    "dependance-cachee:gf_core"
+    "cycle:gf_thumbs"
   ]
 }

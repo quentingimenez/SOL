@@ -473,3 +473,21 @@ versionner ensemble le nom du drawable, sa texture, son archétype et les
 références Lua. Après une modification du manifeste, lancer `refresh`, puis
 `restart gf_admin` et `ensure gf_screen`. Contrôler le nom chargé dans le
 journal client et vérifier le rendu en entrant de nouveau sur la terrasse.
+
+## Remplacer un fichier de ressource
+
+Essai du 22 décembre 2026 dans une ressource jetable de FXServer sous
+Docker. `SaveResourceFile` a retourné le nombre 1 pour un fichier de zéro
+octet. `LoadResourceFile` a rendu une chaîne vide pour ce fichier et
+`nil` pour un fichier absent. En Lua, zéro et la chaîne vide sont tous
+deux des valeurs vraies.
+
+Sur le même volume, deux fichiers JSON différents ont été écrits dans
+un même dossier. L'appel `os.rename` entre leurs chemins `@ressource/…`
+a signalé le code 13 alors que la destination contenait bien les données
+du temporaire et que celui-ci avait disparu. Vérifier les octets obtenus
+avant d'annoncer le résultat. Ce constat est local à l'artefact testé.
+Pour distinguer l'absence d'un fichier d'une lecture impossible, utiliser
+`io.readdir` sur le répertoire de la ressource et fermer le descripteur.
+Voir le [bac à sable FiveM](https://docs.fivem.net/docs/developers/sandbox/)
+et [la décision de stockage](adr/0030-ecriture-ressources.md).

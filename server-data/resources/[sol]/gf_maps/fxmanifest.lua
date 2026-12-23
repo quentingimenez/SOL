@@ -22,7 +22,11 @@ files {
     'html/fonts/OFL-jetbrains-mono.txt',
 }
 
-server_script 'server.lua'
+server_scripts {
+    '@gf_core/stockage.lua',
+    'validation.lua',
+    'server.lua',
+}
 client_scripts {
     'config.lua',
     'camera.lua',

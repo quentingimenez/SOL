@@ -98,43 +98,52 @@ local function publishCustoms()
     GlobalState:set('gf_vehicle_customs', Data.customs, true)
 end
 
-local function load()
-    local raw = LoadResourceFile(RES, Config.CustomFile)
-    if raw and raw ~= '' then
-        local ok, data = pcall(json.decode, raw)
-        if ok and type(data) == 'table' then
-            if data.baseVersion == Data.baseVersion and KNOWN[data.base] then Data.base = data.base end
-            if type(data.customs) == 'table' then
-                for model, p in pairs(data.customs) do
-                    if KNOWN[model] then Data.customs[model] = sanitize(p) end
-                end
-            end
-            -- Ancien format { default = ... } : custom du véhicule par défaut
-            -- (une custom vide, comme dans le fichier livré, est ignorée).
-            if type(data.default) == 'table' and next(data.default) ~= nil
-                and not Data.customs[Config.DefaultModel] then
-                Data.customs[Config.DefaultModel] = sanitize(data.default)
-            end
-        else
-            print(('^1[gf_vehicles] %s est illisible, custom par défaut utilisée^0'):format(Config.CustomFile))
-        end
+local function formatValide(data)
+    if type(data.customs) ~= 'table' and type(data.default) ~= 'table' then return false end
+    if data.default ~= nil and type(data.default) ~= 'table' then return false end
+    if data.base ~= nil and type(data.base) ~= 'string' then return false end
+    if data.baseVersion ~= nil and data.baseVersion ~= Data.baseVersion then return false end
+    if data.customs ~= nil and type(data.customs) ~= 'table' then return false end
+    for model, p in pairs(data.customs or {}) do
+        if type(model) ~= 'string' or type(p) ~= 'table' then return false end
     end
-    -- Véhicule de base sans custom enregistrée : custom par défaut (noir intégral).
-    if not Data.customs[Config.DefaultModel] and type(Config.DefaultCustom) == 'table' then
-        Data.customs[Config.DefaultModel] = sanitize(Config.DefaultCustom)
+    return true
+end
+
+local initial, enregistrer = GfStockage.ouvrirJson(Config.CustomFile, formatValide)
+local horsPack = {}
+if initial then
+    if initial.baseVersion == Data.baseVersion and KNOWN[initial.base] then Data.base = initial.base end
+    for model,p in pairs(initial.customs or {}) do
+        if KNOWN[model] then Data.customs[model] = sanitize(p)
+        else horsPack[model] = p end
     end
-    -- Les modèles changent au redémarrage de la ressource. Une peinture ne
-    -- nécessite ni relecture des .yft ni nouvelle diffusion du catalogue.
-    GlobalState:set('gf_vehicle_pack', packList(), true)
-    GlobalState:set('gf_vehicle_versions', modelVersions(), true)
+    if type(initial.default) == 'table' and next(initial.default) and not Data.customs[Config.DefaultModel] then
+        Data.customs[Config.DefaultModel] = sanitize(initial.default)
+    end
+end
+if not Data.customs[Config.DefaultModel] and type(Config.DefaultCustom) == 'table' then
+    Data.customs[Config.DefaultModel] = sanitize(Config.DefaultCustom)
+end
+-- Les peintures changent avec les personnalisations. Les fichiers du pack
+-- et leurs versions restent les mêmes jusqu'au redémarrage de la ressource.
+GlobalState:set('gf_vehicle_pack', packList(), true)
+GlobalState:set('gf_vehicle_versions', modelVersions(), true)
+publishCustoms()
+
+local function modifier(model, clean)
+    local suivant = { baseVersion = Data.baseVersion, base = model, customs = {} }
+    for nom,p in pairs(Data.customs) do suivant.customs[nom] = p end
+    -- Une désactivation temporaire du pack ne doit pas effacer ses données.
+    for nom,p in pairs(horsPack) do suivant.customs[nom] = p end
+    suivant.customs[model] = clean
+    local ok, message = enregistrer(suivant)
+    if not ok then return false, message end
+    for nom in pairs(horsPack) do suivant.customs[nom] = nil end
+    Data = suivant
     publishCustoms()
+    return true
 end
-
-local function save()
-    SaveResourceFile(RES, Config.CustomFile, json.encode(Data), -1)
-end
-
-load()
 
 -- ---------------------------------------------------------------- Menu de custom
 -- La commande admin /customveh est retirée : F10 donne des voitures aux joueurs
@@ -148,12 +157,12 @@ RegisterNetEvent('gf_vehicles:saveCustom', function(model, props)
     if type(model) ~= 'string' or not KNOWN[model] then return end
     local clean = sanitize(props)
     if not clean then return end
-    Data.base = model
-    Data.customs[model] = clean
-    save()
-    publishCustoms()
+    local ok, message = modifier(model, clean)
+    if not ok then
+        return core:Notify(src, message or 'Enregistrement impossible. Le véhicule de base reste inchangé.')
+    end
     core:Notify(src, 'Véhicule de base enregistré : il s\'applique aux prochains véhicules.')
-    print(('[gf_vehicles] Véhicule de base %s choisi (avec sa custom) par %s'):format(model, GetPlayerName(src) or src))
+    print(('[gf_vehicles] Véhicule de base %s choisi (avec sa custom) par %s'):format(model, GetPlayerName(src) or '?'))
     if GetResourceState('gf_admin') == 'started' then
         pcall(function() exports.gf_admin:LogAction(src, 'vehicle_custom', nil, 'modele=' .. model) end)
     end

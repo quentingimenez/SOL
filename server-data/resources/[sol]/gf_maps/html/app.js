@@ -72,7 +72,7 @@ function renderList() {
 
     const list = $('#map-list');
     list.replaceChildren();
-    const items = maps[tab] || [];
+    const items = Array.isArray(maps[tab]) ? maps[tab] : [];
     $('#list-empty').classList.toggle('hidden', items.length > 0);
 
     const active = items.filter(m => m.enabled !== false).length;
@@ -92,7 +92,11 @@ function renderList() {
         const box = document.createElement('input');
         box.type = 'checkbox';
         box.checked = on;
-        box.onchange = () => post('toggle', { kind: tab, id: m.id, enabled: box.checked });
+        box.onchange = () => {
+            const enabled = box.checked;
+            box.checked = on;
+            post('toggle', { kind: tab, id: m.id, enabled });
+        };
         const mark = document.createElement('span');
         check.append(box, mark);
 
@@ -209,7 +213,7 @@ $('#btn-prev').onclick = () => post('step', { step: state.step - 1 });
 $('#btn-next').onclick = () => post('step', { step: state.step + 1 });
 $('#btn-close-poly').onclick = () => post('closePolygon');
 $('#btn-save').onclick = () => {
-    const name = $('#name').value.trim();
+    const name = limiterNom($('#name').value.trim());
     if (!name) return toast('Donne un nom à la map', true);
     post('save', { name });
 };
@@ -222,7 +226,18 @@ $('#radius').addEventListener('input', (e) => {
 const nameInput = $('#name');
 nameInput.addEventListener('focus', () => post('typing', { on: true }));
 nameInput.addEventListener('blur', () => post('typing', { on: false }));
-nameInput.addEventListener('input', () => { nameInput.dataset.touched = '1'; });
+// maxlength compte les unités UTF-16. Le serveur compte les points de code.
+function limiterNom(texte) {
+    return Array.from(texte).slice(0, 40).join('');
+}
+function saisieNom(e) {
+    nameInput.dataset.touched = '1';
+    if (e.isComposing) return;
+    const nom = limiterNom(nameInput.value);
+    if (nom !== nameInput.value) nameInput.value = nom;
+}
+nameInput.addEventListener('input', saisieNom);
+nameInput.addEventListener('compositionend', saisieNom);
 nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-save').click(); });
 
 // Angle de vue : boutons du panneau

@@ -102,3 +102,4 @@ mots.
 | [0027](0027-fluidite-ecran-admin.md) | récupérer les images du direct après une perte et fermer la vue avec Quitter | proposé |
 | [0028](0028-protection-addons.md) | limiter les fichiers transmis et refuser les armes sans attribution, sans bannissement automatique | accepté |
 | [0029](0029-ecran-fondateurs.md) | autoriser le direct entre deux fondateurs distincts | proposé |
+| [0030](0030-ecriture-ressources.md) | Vérifier les écritures des cartes, du véhicule et des photos | accepté |

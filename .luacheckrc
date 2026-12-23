@@ -27,6 +27,8 @@ globals = {
   "AttackChrono",
   "Dom",
   "AttackRules",
+  "GfStockage", "GfMapsValidation",
+  "io.readdir", -- lecture native des dossiers de ressources Cfx
   "AuditPosition",
   "AuditVie",
   "Base64",
