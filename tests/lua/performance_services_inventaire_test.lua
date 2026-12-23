@@ -18,11 +18,11 @@ local core = {
 }
 local sb = F.sandbox({
     resource = 'gf_inventory',
-    exports = { gf_core = core, gf_db = { Pret = function() return true end } },
+    exports = { gf_core = core, gf_db = require('visites')({base = { Pret = function() return true end }}) },
     globals = {
         GetResourceState = function() return 'started' end,
         GetPlayerName = function() return 'Test' end,
-        GetPlayerIdentifiers = function() return { 'license:test' } end,
+        GetPlayerIdentifiers = function() return { 'fivem:100001' } end,
         RegisterCommand = function(nom, fn) commandes[nom] = fn end,
         json = { decode = function() return { version = 2, choices = { clip = 'chargeur' } } end },
         table = setmetatable({ sort = function(...) tris = tris+1 return table.sort(...) end }, {__index = table}),
@@ -34,6 +34,7 @@ local sb = F.sandbox({
             end },
             single = { await = function() return { slot1 = 'a51', slot2 = 'a1' } end },
             prepare = { await = function() ecritures = ecritures + 1 end },
+            update = { await = function() ecritures = ecritures + 1 return 1 end },
         },
     },
 })
@@ -49,8 +50,9 @@ function core:OwnsWeapon(src, id)
     for _, obtenu in ipairs(sb.provided.GetObtained(src)) do index[obtenu] = true end
     return index[id] == true
 end
+sb:load('server-data/resources/[sol]/gf_db/visites.lua')
 sb:load('server-data/resources/[sol]/gf_core/rate_limit.lua')
-for _, nom in ipairs({'accessories', 'coloris', 'custom', 'server'}) do
+for _, nom in ipairs({'accessories', 'coloris', 'custom', 'server', 'dons'}) do
     sb:load('server-data/resources/[sol]/gf_inventory/' .. nom .. '.lua')
 end
 

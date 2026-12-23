@@ -210,7 +210,7 @@ verifier('extraireLot : deux premières lignes puis la dernière', function()
     egal(2, #lot, 'taille du premier lot')
     egal('t1', lot[1].type, 'première')
     egal('t2', lot[2].type, 'deuxième')
-    egal(1, #tampon.lignes, 'reste une ligne')
+    egal(1, Journal.taille(tampon), 'reste une ligne')
     egal('t3', tampon.lignes[1].type, 'troisième restante')
 
     local reste = Journal.extraireLot(tampon, 10)
@@ -232,6 +232,37 @@ verifier('extraireLot : max invalide ou nul', function()
     egal(0, #Journal.extraireLot(tampon, '2'), 'max chaîne')
     egal(0, #Journal.extraireLot(tampon, nil), 'max nil')
     egal(1, #tampon.lignes, 'ligne intacte')
+end)
+
+verifier('saturation puis rafales : ordre, pertes et capacité du tampon', function()
+    local t = Journal.nouveau(20000)
+    for i = 1, 20011 do
+        assert(Journal.ajouter(t, ligne('redzone', 'mort', i)))
+    end
+    egal(20000, Journal.taille(t), 'capacité')
+    egal(11, t.perdues, 'pertes explicites')
+    local suivant = 12
+    local function lire(n)
+        local lot = Journal.extraireLot(t, n)
+        egal(n, #lot, 'taille du lot')
+        for _, valeur in ipairs(lot) do
+            egal(suivant, valeur.t_ms, 'ordre chronologique')
+            suivant = suivant + 1
+        end
+    end
+    for i = 1, 100 do
+        lire(200)
+        for j = 1, 137 do
+            assert(Journal.ajouter(t, ligne('redzone','kill',20011+(i-1)*137+j)))
+        end
+    end
+    egal(13700, Journal.taille(t), 'reliquat')
+    lire(13700)
+    egal(0, Journal.taille(t), 'vide')
+    egal(nil, next(t.lignes.cases), 'aucune référence conservée')
+    egal(11, t.perdues, 'aucune perte supplémentaire')
+    assert(Journal.ajouter(t, ligne('redzone','kill',suivant)))
+    lire(1)
 end)
 
 -- ---------------------------------------------------------------- nouvelIdMatch

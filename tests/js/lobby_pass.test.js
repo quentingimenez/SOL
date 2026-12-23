@@ -115,6 +115,18 @@ const messages = (lobby) => lobby.toasts.map((t) => t.message);
 const carte = (corps, texte) => chercher(corps, '.pass-card').find((c) => c.textContent.includes(texte));
 const boutonPremium = (corps) => chercher(corps, '.btn').find((b) => b.textContent === 'DÉBLOQUER LA PISTE PREMIUM');
 
+test('la piste annonce exactement le nombre de récompenses premium du catalogue reçu', () => {
+  const rewards = [];
+  for (let niveau = 1; niveau <= 30; niveau++) {
+    if (niveau !== 8) rewards.push({ ...recompenses()[0], niveau });
+    if (niveau !== 13) rewards.push({ ...recompenses()[1], niveau });
+  }
+  const texte = (liste) => chercher(monter({ rewards: liste }).corps, '.pass-premium-texte')[0].textContent;
+  assert.match(texte(rewards), /29 récompenses premium/);
+  assert.match(texte(recompenses()), /1 récompense premium/);
+  assert.match(texte([]), /0 récompense/);
+});
+
 test('la vue ne fabrique jamais de HTML à partir de données reçues', () => {
   const source = fs.readFileSync(PASS_JS, 'utf8');
   assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
@@ -254,4 +266,17 @@ test('Le pass aligne le gratuit et le premium du même palier malgré un envoi d
   assert.match(premier[1].textContent, /200 trèfles/);
   assert.equal(chercher(paliers[1], '.pass-card').length, 1);
   assert.match(paliers[1].textContent, /SCAR-H/);
+});
+
+test('les reçus de la saison passée sont signalés sans modifier la saison affichée', () => {
+  const { lobby, corps } = monter();
+  const ancien = { ok: true, reprise: true, season: '2026-11' };
+  lobby.emettre('hubClaim', { ...ancien, level: 1, track: 'free', label: '100 trèfles', receipt: 7 });
+  assert.equal(carte(corps, '100 trèfles').disabled, false);
+  lobby.emettre('hubPremium', { ...ancien, receipt: 8 });
+  assert.equal(boutonPremium(corps).disabled, false);
+  assert.equal(messages(lobby).filter(m => m.includes('2026-11')).length, 2);
+  assert.deepEqual(envoyes(lobby, 'hubReceipt').map(e => e.charge.id), [7, 8]);
+  lobby.emettre('hubClaim', { ok: false, receipt: 9 });
+  assert.equal(envoyes(lobby, 'hubReceipt').length, 2);
 });

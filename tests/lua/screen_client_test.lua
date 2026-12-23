@@ -56,6 +56,27 @@ local function reponse(sb, paquet)
     return reponses
 end
 
+do
+    local v = client()
+    v.env.source = 4
+    local init = { session = 10, revision = 1, preset = 'haute', name = 'Test', bps = 409400 }
+    v.env.TriggerEvent('gf_screen:captureStart', init)
+    v.env.TriggerEvent('gf_screen:viewStart', init)
+    T.equal(#v.nuiMessages, 0, 'aucune capture ou ouverture locale hors aperçu')
+    v:emit('gf_screen:captureStart', init)
+    v:emit('gf_screen:viewStart', init)
+    v.env.source = 4
+    v.env.TriggerEvent('gf_screen:cle', init)
+    v.env.TriggerEvent('gf_screen:captureStop', 10)
+    v.env.TriggerEvent('gf_screen:viewStop', 10)
+    v.env.TriggerEvent('gf_screen:fermerVues')
+    T.equal(#v.nuiMessages, 2, 'seul le serveur interrompt les échanges')
+    v:emit('gf_screen:fermerVues')
+    T.equal(#v.nuiMessages, 4, 'fermeture de la capture et de la vue sans attendre un nouvel envoi')
+    T.check(not v.focus[1] and not v.focus[2], 'libérer la souris après arrêt du registre')
+    T.check(not v:nuiCall('frame', image(10, 1)).ok, 'aucune image après arrêt du registre')
+end
+
 local sb, envoyes = client()
 local cfg = sb.env.Config
 sb:emit('gf_screen:frame', { image = 'data:image/webp;base64,AAAA' })
@@ -410,7 +431,10 @@ local cible, monte = client()
 local admin = client()
 local screen
 local serveur = F.sandbox({ resource = 'gf_screen', source = 3,
-    exports = { gf_core = {
+    exports = { gf_db = dofile('tests/lua/lib/visites.lua')({
+        uid = function(src) return src == 3 and 90003 or src end,
+        route = function(uid) return uid == 90003 and 3 or uid end,
+    }), gf_core = {
         Peut = function(_, id, droit, sur)
             return id == 1 and droit == 'screen' and (not sur or sur == 3)
         end,
@@ -420,16 +444,22 @@ local serveur = F.sandbox({ resource = 'gf_screen', source = 3,
         RegisterCommand = function(nom, fn) if nom == 'screen' then screen = fn end end,
         GetPlayerName = function(id) return ({ [1] = 'Admin', [3] = 'Joueur' })[id] end,
         GetConvar = function() return '600' end,
-        GetResourceState = function() return 'stopped' end,
+        GetResourceState = function(nom) return nom == 'gf_db' and 'started' or 'stopped' end,
     },
 })
+serveur:load('server-data/resources/[sol]/gf_db/visites.lua')
 for _, nom in ipairs({ 'config.lua', 'flux.lua', 'config_serveur.lua', 'server.lua' }) do serveur:load(base .. nom) end
 local lu, accuses, images, active = 0, 0, 0, nil
 local function distribuer()
     while lu < #serveur.sent do
         lu = lu + 1
         local msg = serveur.sent[lu]
-        if msg.nom == 'gf_screen:captureStart' then active = msg.args[1] end
+        if msg.nom == 'gf_screen:captureStart' then
+            assert(msg.cible == 3)
+            active = msg.args[1]
+        elseif msg.nom == 'gf_screen:viewStart' then
+            assert(msg.cible == 1 and msg.args[1].target == 90003)
+        end
         if msg.nom == 'gf_screen:ack' then accuses = accuses + 1 end
         if msg.nom == 'gf_screen:frame' then
             assert(msg.cible == 1 and msg.args[1] == serveur.env.Config.ForwardBps)
@@ -454,9 +484,9 @@ for n = 1, 600 do
             assert(admin.nuiMessages[#admin.nuiMessages].type == 'viewStop')
             assert(cible.nuiMessages[#cible.nuiMessages].type == 'captureStop')
         end
-        screen(1, { '3' })
+        screen(1, { '90003' })
     elseif i == 15 then
-        screen(1, { '3', 'ultra' })
+        screen(1, { '90003', 'ultra' })
     end
     distribuer()
     if n > 1 and i % 15 == 0 then

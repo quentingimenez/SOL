@@ -65,8 +65,10 @@ crée que des entités locales, non réseau : aperçus, studio photo de
 `gf_thumbs`. C'est la condition de `sv_entityLockdown strict` (C5). *Doit pour
 tout nouveau code. Revue.*
 
-**S6 — Un identifiant de joueur reçu n'est pas cru sur parole.** Un id dans
-un payload (invitation, cible) est vérifié : le joueur existe
+**S6 — Un identifiant de joueur reçu n'est pas cru sur parole.** L'UID public reçu
+dans une invitation ou une action ciblée est résolu par `gf_db:Route`.
+Une réponse différée vérifie le compte et le jeton avec `gf_db:MemeSession`.
+Le joueur existe
 (`GetPlayerName`), il est dans le même mode ou la même escouade, l'émetteur a
 le droit d'agir sur lui. *Doit. Revue, test Lua.*
 
@@ -85,7 +87,7 @@ CI.*
 
 **S9 — Tout refus est journalisé.** Sans journal, un bug et un tricheur ne se
 distinguent pas. Une ligne préfixée `[ressource]`, avec la raison et le joueur
-(nom et numéro de session, jamais l'identifiant de licence), limitée en débit
+(nom et UID public si nécessaire, sans clé de compte ni licence), limitée en débit
 comme `Config.RefusLogRateLimit`. *Doit. Revue.*
 
 ## 2. Architecture et lisibilité

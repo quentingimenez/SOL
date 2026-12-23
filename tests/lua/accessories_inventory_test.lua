@@ -9,7 +9,7 @@ local buckets = { [1] = 1007 }
 local customsEnregistrees = {}
 local mode, outside, tick = 'redzone', false, 0
 local lecturesPossession = 0
-local tris = 0
+local tris, avis = 0, 0
 local core = {
     OwnsWeapon = function(_, _, id) lecturesPossession = lecturesPossession + 1 return id == 'special' end,
     GetWeaponCatalog = function() return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } } end,
@@ -18,9 +18,9 @@ local core = {
         return { { id = 'special', name = 'WEAPON_SPECIALCARBINE' } }
     end,
     GetMode = function() return mode end,
-    Notify = function() end,
+    Notify = function() avis = avis + 1 end,
 }
-local ex = { gf_core = core, gf_db = { Pret = function() return true end },
+local ex = { gf_core = core, gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }),
     gf_redzone = { CanChangeWeapons = function() return outside end },
     gf_weapons = { GetWeaponMeta = function(_, name) return nil end },
     gf_lobby = { RestoreLobbyWorld = function(_, src) buckets[src] = 1007 return true end } }
@@ -66,8 +66,10 @@ local env = setmetatable({
 assert(loadfile(base .. 'gf_inventory/accessories.lua', 't', env))()
 assert(loadfile(base .. 'gf_inventory/coloris.lua', 't', env))()
 assert(loadfile(base .. 'gf_core/rate_limit.lua', 't', env))()
+assert(loadfile(base .. 'gf_db/visites.lua', 't', env))()
 assert(loadfile(base .. 'gf_inventory/custom.lua', 't', env))()
 assert(loadfile(base .. 'gf_inventory/server.lua', 't', env))()
+assert(loadfile(base .. 'gf_inventory/dons.lua', 't', env))()
 local set = assert(handlers['gf_inventory:setAccessories'])
 set('special', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })
 assert(saves == 0, 'zone de combat : écriture refusée')
@@ -76,12 +78,15 @@ set('special', { sight = 'COMPONENT_AT_PI_SUPP' })
 assert(saves == 0, 'composant incompatible refusé')
 local _, anciennes = exported.GetWeaponAccessories(1,'special','WEAPON_SPECIALCARBINE')
 assert(#anciennes==0,'ancien réglage ignoré')
+local avantRefus = avis
 set('other', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })
 assert(saves == 0, 'arme non possédée refusée')
+assert(avis == avantRefus, 'une arme absente ne provoque pas de fausse erreur de base')
 lecturesPossession = 0
 set('special', { sight = 'COMPONENT_AT_SCOPE_MEDIUM' })
 assert(saves == 1 and changes == 1, 'choix valide enregistré')
 assert(lecturesPossession == 2, 'une lecture avant écriture et une pour le casier actualisé, obtenu ' .. lecturesPossession)
+assert(stored.version == 2 and stored.choices.sight == 'COMPONENT_AT_SCOPE_MEDIUM', 'format relu après admission Cfx')
 local remove, add = exported.GetWeaponAccessories(1, 'special', 'WEAPON_SPECIALCARBINE')
 assert(#remove == 1 and remove[1] == 'COMPONENT_AT_SCOPE_MEDIUM' and add[1] == remove[1], 'composant transmis')
 mode = 'attack'
@@ -134,12 +139,16 @@ assert(ouvert and ouvert.cible == 1 and ouvert.data.joueur == true and ouvert.da
 assert(ouvert.data.customs.gt.primary.r == 1, 'custom enregistrée transmise au menu')
 assert(buckets[1] ~= 1007 and buckets[1] ~= 0, 'monde privé pendant la custom')
 
-enregistrer('autre', { primary = {} })
+local edition=assert(ouvert.data.edition)
+enregistrer('gt', {})
+fermer()
+assert(#customsEnregistrees==0 and buckets[1]~=1007,'édition obligatoire')
+enregistrer('autre', { primary = {} }, edition)
 assert(#customsEnregistrees == 0, 'seule la voiture ouverte peut être enregistrée')
-enregistrer('gt', { primary = { r = 9, g = 9, b = 9 } })
+enregistrer('gt', { primary = { r = 9, g = 9, b = 9 } }, edition)
 assert(#customsEnregistrees == 1 and customsEnregistrees[1].modele == 'gt', 'custom transmise au garage')
 
-fermer()
+fermer(edition)
 assert(buckets[1] == 1007, 'retour au monde d’avant (lobby)')
 enregistrer('gt', { primary = {} })
 assert(#customsEnregistrees == 1, 'plus d’enregistrement après la fermeture')
@@ -154,7 +163,7 @@ for i = avant + 1, #clientEvents do
     if clientEvents[i].nom == 'gf_vehicles:openMenu' then ouvertures = ouvertures + 1 end
 end
 assert(ouvertures == 2, 'session restée ouverte : le menu se rouvre quand même')
-fermer()
+fermer(dernier('gf_vehicles:openMenu').data.edition)
 assert(buckets[1] == 1007, 'retour au monde d’origine, pas au monde privé')
 
 -- Arrêt de gf_inventory pendant une custom : personne ne reste dans le monde privé.
@@ -164,4 +173,25 @@ localEvents.onResourceStop('gf_inventory')
 assert(buckets[1] == 1007, 'arrêt de la ressource : retour au monde d’origine')
 remove, add = exported.GetWeaponAccessories(1, 'special', 'WEAPON_SPECIALCARBINE')
 assert(#remove == 1 and #add == 0, 'choix restauré après reconnexion')
+-- Le mode, la liste des armes et les emplacements sont obtenus par des exports.
+-- S'ils rendent la main, aucune commande ne doit passer à la visite suivante.
+do
+    local jeton = 'menu'
+    ex.gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }, function()
+        return 'fivem:2001', jeton, 10020
+    end)
+    local total, messages = saves, #clientEvents
+    core.GetMode = function() jeton = 'nouveau' return 'lobby' end
+    ouvrirCustom('gt')
+    assert(buckets[1] == 1007 and #clientEvents == messages, 'aucun transfert après la vérification du mode')
+    core.GetMode = function() return 'lobby' end
+    local possede = core.GetOwnedWeapons
+    core.GetOwnedWeapons = function() jeton = 'autre' return possede() end
+    set('special', { sight = '' })
+    assert(saves == total, 'aucune écriture des accessoires après reconnexion')
+    core.GetOwnedWeapons = possede
+    core.ResolveSelection = function() jeton = 'suivant' return {} end
+    handlers['gf_inventory:equip'](1, 'special')
+    assert(saves == total, 'aucune écriture des emplacements après reconnexion')
+end
 print('Accessoires : propriété, zone, validation et application serveur vérifiées')

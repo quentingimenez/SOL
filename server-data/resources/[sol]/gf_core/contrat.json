@@ -5,6 +5,7 @@
     "BannirHorsLigne",
     "BuildWeaponList",
     "CheckModePlaces",
+    "CloseLife",
     "CountPlayersInMode",
     "Debannir",
     "DefinirRole",
@@ -23,6 +24,7 @@
     "GetWeaponThumbList",
     "GiveModeVehicle",
     "GiveWeapons",
+    "IsDeathPending",
     "IsProtected",
     "ListerBans",
     "Notify",
@@ -41,7 +43,10 @@
   ],
   "consomme": [
     "gf_admin:LogAction",
+    "gf_db:MemeSession",
     "gf_db:Pret",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_vehicles:ApplyCustom"
   ],
   "emet": [
@@ -61,7 +66,9 @@
     "gf_ui:scoreboard",
     "gf_ui:weapons"
   ],
-  "ecoute": [],
+  "ecoute": [
+    "gf_db:sessionRouverte"
+  ],
   "state_bags": {
     "ecrit": [
       "gf_mode",

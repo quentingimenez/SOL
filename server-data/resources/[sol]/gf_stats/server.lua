@@ -5,7 +5,8 @@
 --  Alimenté par deux événements émis par les modes :
 --    gf:modeKill   { mode, victim, killer }  killer vaut false si le kill
 --                  n'est pas crédité (suicide, coéquipier, hors zone)
---    gf:matchEnded { mode, map, participants = { { src, won }, ... } }
+--    gf:matchEnded { mode, map, participants } chaque fiche donne le compte
+--                  confirmé, le pseudo à l'inscription et la victoire éventuelle.
 --
 --  Table : gf_stats_players (voir gf_db/migrations/0001_gf_stats_players.sql)
 -- =============================================================================
@@ -20,39 +21,108 @@ local function attendreSchema()
         end)
         if ok and pret then return true end
         if GetGameTimer() >= limite then
-            print('[gf_stats] schéma gf_db non prêt après 60 s : poursuite sans garantie')
+            print('[gf_stats] schéma gf_db non prêt après 60 s, écritures en attente')
             return false
         end
         Wait(500)
     end
 end
 
-local function execute(query, params)
-    local ok, err = pcall(function()
-        exports.oxmysql:execute(query, params, function() end)
+-- Un lot est immuable dès sa première tentative. Si la réponse au COMMIT
+-- se perd, la même clé permet de vérifier le résultat sans compter deux fois.
+local enAttente, debut, fin = {}, 1, 0
+local tentative, planifie
+local traiter
+
+local function programmer(delai)
+    if planifie or tentative or debut > fin then return end
+    planifie = true
+    SetTimeout(delai, function()
+        planifie = false
+        traiter()
     end)
-    if not ok then
-        print(('[gf_stats] requête impossible : %s'):format(tostring(err)))
-    end
 end
 
--- Identifiant stable : license en priorité, sinon fivem/steam/discord.
--- L'adresse IP n'est jamais enregistrée.
-local function identifierOf(src)
-    local fallback
-    for _, id in ipairs(GetPlayerIdentifiers(src)) do
-        if id:find('^license:') then return id end
-        if not fallback then
-            if id:find('^fivem:') or id:find('^steam:') or id:find('^discord:') then
-                fallback = id
-            end
+-- Les exceptions du rappel peuvent contenir les paramètres SQL. Renvoyer
+-- un refus explicite au pilote avant qu'il journalise l'exception.
+local function transaction(operation)
+    return MySQL.startTransaction(function(sql)
+        local ok, accord = pcall(operation, sql)
+        return ok and accord == true
+    end)
+end
+
+local function ecrire(lot, ticket)
+    if not exports.gf_db:Pret() then return false end
+    local cle = lot.cle or MySQL.scalar.await('SELECT UUID()')
+    if not cle or tentative ~= ticket then return false end
+    lot.cle = cle
+    return transaction(function(sql)
+        local reserve = sql('INSERT IGNORE INTO gf_stats_lots (cle) VALUES (?)', { cle })
+        if not reserve then return false end
+        if reserve.affectedRows == 0 then
+            local existant = sql('SELECT cle FROM gf_stats_lots WHERE cle = ?', { cle })
+            return existant and existant[1] and existant[1].cle == cle or false
         end
+        if reserve.affectedRows ~= 1 then return false end
+        for _, valeur in ipairs(lot) do
+            local resultat = sql(valeur.sql, valeur.params)
+            if not resultat or not resultat.affectedRows or resultat.affectedRows < 1 then return false end
+        end
+        return tentative == ticket
+    end)
+end
+
+traiter = function()
+    local lot = enAttente[debut]
+    if not lot or tentative then return end
+    local ticket = {}
+    tentative, lot.ferme = ticket, true
+    SetTimeout(35000, function()
+        if tentative ~= ticket then return end
+        tentative = nil
+        programmer(1000)
+    end)
+    local ok, resultat = pcall(ecrire, lot, ticket)
+    if tentative ~= ticket then return end
+    tentative = nil
+    if not ok or resultat ~= true then
+        if not lot.signale then
+            lot.signale = true
+            print('[gf_stats] lot de statistiques non confirmé, nouvel essai prévu')
+        end
+        return programmer(2000)
     end
-    return fallback
+    if lot.participants then print(('[gf_stats] %d joueur(s) enregistré(s)'):format(lot.participants)) end
+    enAttente[debut] = nil
+    debut = debut + 1
+    if debut > fin then debut, fin = 1, 0 end
+    programmer(0)
+end
+
+local function execute(query, params, participant)
+    local lot = enAttente[fin]
+    if not lot or lot.ferme or #lot >= 100 then
+        lot = {}
+        fin = fin + 1
+        enAttente[fin] = lot
+    end
+    lot[#lot + 1] = { sql = query, params = params }
+    if participant then lot.participants = (lot.participants or 0) + 1 end
+    programmer(100)
+end
+
+-- L'identité ne vient jamais d'un événement client.
+local function identifierOf(src)
+    local ok, id, jeton, uid = pcall(function() return exports.gf_db:Session(src) end)
+    if ok then return id, jeton, uid end
 end
 
 local function nameOf(src)
-    return (GetPlayerName(src) or '?'):sub(1, 60)
+    local nom = GetPlayerName(src) or '?'
+    local taille = utf8.len(nom)
+    if not taille then return '?' end
+    return taille > 64 and nom:sub(1, utf8.offset(nom, 65) - 1) or nom
 end
 
 -- Une fonction passée à un export par une autre ressource arrive comme une
@@ -67,11 +137,11 @@ end
 -- Partagés avec social.lua (classement et amis) et trefles.lua.
 GFStats = {
     identifierOf = identifierOf, nameOf = nameOf, attendreSchema = attendreSchema,
-    estAppelable = estAppelable,
+    estAppelable = estAppelable, transaction = transaction,
 }
 
--- Exporté pour les ressources serveur qui ont besoin du même identifiant stable (gf_pass) : la règle d'identification reste possédée par gf_stats.
-exports('IdentifierOf', function(src) return identifierOf(src) end)
+-- Contrat historique conservé pour les autres ressources serveur.
+exports('IdentifierOf', function(src) return (identifierOf(src)) end)
 
 local SQL_DEATH = [[
 INSERT INTO gf_stats_players (identifier, display_name, deaths)
@@ -93,45 +163,36 @@ ON DUPLICATE KEY UPDATE display_name = VALUES(display_name), matches = matches +
 ]]
 
 AddEventHandler('gf:modeKill', function(data)
-    if type(data) ~= 'table' or not data.victim then return end
-
-    local victim = identifierOf(data.victim)
-    if victim then execute(SQL_DEATH, { victim, nameOf(data.victim) }) end
-
-    if data.killer then
-        local killer = identifierOf(data.killer)
-        if killer then execute(SQL_KILL, { killer, nameOf(data.killer) }) end
-    end
+    if type(data) ~= 'table' or data.forced or not GfParticipants.valide(data.victim) then return end
+    execute(SQL_DEATH, { data.victim.compte, data.victim.nom })
+    local tueur = GfParticipants.tueur(data)
+    if tueur then execute(SQL_KILL, { tueur.compte, tueur.nom }) end
 end)
 
 AddEventHandler('gf:matchEnded', function(data)
-    if type(data) ~= 'table' or type(data.participants) ~= 'table' then return end
-
-    for _, p in ipairs(data.participants) do
-        if p.src then
-            local id = identifierOf(p.src)
-            if id then
-                local gagne = p.won and 1 or 0
-                -- Classement du lobby : victoires en attaque de zone seulement.
-                execute(SQL_MATCH, { id, nameOf(p.src), gagne, data.mode == 'attack' and gagne or 0 })
-            end
-        end
+    if type(data) ~= 'table' or data.forced then return end
+    local participants = GfParticipants.liste(data.participants)
+    for _, p in ipairs(participants) do
+        local gagne = p.won == true and 1 or 0
+        -- Classement du lobby, victoires en attaque de zone seulement.
+        execute(SQL_MATCH, { p.compte, p.nom, gagne, data.mode == 'attack' and gagne or 0 }, true)
     end
-    print(('[gf_stats] partie terminée (%s) : %d joueur(s) enregistré(s)'):format(
-        tostring(data.mode), #data.participants))
 end)
 
 -- Vérifie la connexion une fois au démarrage (visible dans les logs).
 CreateThread(function()
-    attendreSchema()
+    if not attendreSchema() then return end
     Wait(2000)
-    local ok, err = pcall(function()
+    -- Une clé de la ressource précédente n'est plus rejouée. Conserver une
+    -- semaine de traces pour permettre le diagnostic, sans aucun identifiant.
+    pcall(function() MySQL.update.await('DELETE FROM gf_stats_lots WHERE applique_le < NOW() - INTERVAL 7 DAY') end)
+    local ok = pcall(function()
         exports.oxmysql:execute('SELECT 1 AS ok', {}, function(result)
             if result then print('[gf_stats] MariaDB connectée, statistiques persistantes actives')
             else print('[gf_stats] MariaDB sans réponse : vérifie mysql_connection_string') end
         end)
     end)
-    if not ok then print('[gf_stats] oxmysql indisponible : ' .. tostring(err)) end
+    if not ok then print('[gf_stats] oxmysql indisponible') end
 end)
 
 --- Lit les statistiques d'un joueur (lecture seule, hors chemin chaud).
@@ -150,19 +211,27 @@ exports('GetPlayerStats', function(src, callback, includeLoadout)
         return
     end
 
-    local identifiant = identifierOf(src)
+    local identifiant, jeton = identifierOf(src)
     if not identifiant then
         livrer(nil)
         return
     end
 
     local repondu = false
+    local function present()
+        local actuel, cle = identifierOf(src)
+        return actuel == identifiant and cle == jeton
+    end
     local function repondre(stats)
         if repondu then return end
+        if stats and includeLoadout and GFStats.equipment and present() then
+            if not pcall(GFStats.equipment, { stats }) then stats = nil end
+            if repondu then return end
+        end
         repondu = true
-        if includeLoadout and stats and GFStats.equipment then GFStats.equipment({ stats }) end
-        livrer(stats)
+        livrer(stats and present() and stats or nil)
     end
+    SetTimeout(5000, function() repondre(nil) end)
 
     local requete = includeLoadout and [[
         SELECT p.kills, p.deaths, p.matches, p.wins, l.slot1, l.slot2,
@@ -176,7 +245,7 @@ exports('GetPlayerStats', function(src, callback, includeLoadout)
         FROM gf_stats_players WHERE identifier = ?
     ]]
 
-    local ok, err = pcall(function()
+    local ok = pcall(function()
         exports.oxmysql:single(requete, includeLoadout and { identifiant, identifiant } or { identifiant }, function(ligne)
             if type(ligne) ~= 'table' then
                 repondre(nil)
@@ -193,7 +262,7 @@ exports('GetPlayerStats', function(src, callback, includeLoadout)
         end)
     end)
     if not ok then
-        print(('[gf_stats] lecture des statistiques impossible : %s'):format(tostring(err)))
+        print('[gf_stats] lecture des statistiques impossible')
         repondre(nil)
     end
 end)

@@ -33,6 +33,10 @@ local function charger(reglages)
 
     local sb = F.sandbox({
         resource = 'gf_core',
+        exports = { gf_db = require('visites')({
+            uid = function(id) return (etat.decalage or 5400) + id end,
+            jeton = function() return etat.jeton end,
+        }) },
         globals = {
             CancelEvent = function() etat.annule = true end,
             GetPlayerName = function(src)
@@ -53,11 +57,14 @@ local function charger(reglages)
     if reglages.versions ~= nil then
         sb.env.GlobalState.gf_vehicle_versions = reglages.versions
     end
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
     sb:load(CORE .. 'config.lua')
     sb:load(CORE .. 'config_serveur.lua')
     if reglages.config then reglages.config(sb.env.Config) end
     sb:load(CORE .. 'shot_validation.lua')
     sb:load(CORE .. 'state_guard.lua')
+    sb:load(CORE .. 'roles.lua')
+    sb:load(CORE .. 'joueurs.lua')
     sb:load(CORE .. 'net_guard.lua')
     sb:load(CORE .. 'server_net_guard.lua')
 
@@ -114,7 +121,7 @@ for nom, donnees in pairs(VISANT) do
     g.poser(12, { type = PED, proprietaire = 8 })
     T.check(g.emettre(nom, '7', donnees(12)), nom .. ' : personnage d\'un autre joueur : annulé')
     T.equal(#g.journal, 1, nom .. ' : une ligne de journal')
-    T.check(contient(g.journal[1], '[gf_core] ' .. nom .. ' refusé pour Joueur7 (id 7) : personnage id=12, proprietaire=8'),
+    T.check(contient(g.journal[1], '[gf_core] ' .. nom .. ' refusé pour Joueur7 (UID 5407) : personnage réseau=12, propriétaire UID 5408'),
         nom .. ' : journal avec l\'événement, le joueur et le personnage, reçu ' .. tostring(g.journal[1]))
 
     -- Les dons et projectiles ne sont jamais relayés, même sans cible connue.
@@ -244,6 +251,21 @@ end
 
 -- ---------------------------------------------------------------- entités : véhicules
 local VERSIONS = { gbbisonhf = '123', keyhawk = '456' }
+for _, cause in ipairs({ 'personne', 'visite' }) do
+    local g = charger({ versions = VERSIONS })
+    local function voiture()
+        return g.creer({ type = VEHICULE, population = MISSION, modele = g.hash('keyhawk') })
+    end
+    for _ = 1, 8 do T.check(not voiture(), cause .. ' : crédits initiaux') end
+    T.check(voiture(), cause .. ' : débit plafonné')
+    if cause == 'personne' then g.decalage = 6500 end
+    g.jeton = 'suivante'
+    T.check(not voiture(), cause .. ' : le nouveau joueur conserve son budget')
+    for _ = 1, 7 do voiture() end
+    T.check(voiture(), cause .. ' : la nouvelle visite reste plafonnée')
+    T.equal(#g.journal, 2, cause .. ' : deux alertes pour deux visites')
+end
+
 do
     local g = charger({ versions = VERSIONS })
     local function voiture(modele, population) return { type = VEHICULE, population = population, modele = modele } end
@@ -252,7 +274,7 @@ do
     T.check(not g.creer(voiture(g.hash('keyhawk'), MISSION)), 'véhicule du garage : accepté (hash non signé)')
     T.equal(#g.journal, 0, 'véhicules normaux : pas de journal')
     T.check(g.creer(voiture(g.signe('hydra'), MISSION)), 'véhicule hors catalogue : refusé')
-    T.check(contient(g.journal[1], 'entityCreating refusé pour Joueur7 (id 7)'), 'véhicule refusé : journalisé')
+    T.check(contient(g.journal[1], 'entityCreating refusé pour Joueur7 (UID 5407)'), 'véhicule refusé : journalisé')
     T.check(contient(g.journal[1], ('vehicule modele=%d'):format(g.hash('hydra'))),
         'véhicule refusé : modèle dans le journal, reçu ' .. tostring(g.journal[1]))
 

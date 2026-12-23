@@ -16,9 +16,20 @@ local function verifier(nom, fonction)
 end
 
 verifier('identifiant : lu dans fivem:, absent sinon', function()
-    assert(C.idCfx({ 'license:abc', 'fivem:123456', 'discord:1' }) == 123456)
+    assert(C.idCfx({ 'license:abc', 'fivem:123456', 'discord:1' }) == '123456')
     assert(C.idCfx({ 'license:abc', 'steam:11' }) == nil)
     assert(C.idCfx({ 'fivem:abc' }) == nil and C.idCfx(nil) == nil)
+end)
+
+verifier('compte Cfx sans arrondi et sans conversion ambiguë', function()
+    local tresLong = ('9'):rep(58)
+    assert(C.idCfx({'fivem:'..tresLong}) == tresLong)
+    assert(not C.idCfx({'fivem:012'}) and not C.idCfx({'fivem:0'}))
+    assert(not C.idCfx({'fivem:1', 'fivem:2'}))
+    assert(C.urlCartes({tresLong, '01', '-3', '3.2', '1e2'}) == C.FORUM .. '/user-cards.json?user_ids=' .. tresLong)
+    local cartes = C.lireCartes({users={{id=tresLong,username='exact'},{id=9.9e18,username='arrondi'}}})
+    assert(cartes[tresLong] and cartes[tresLong].pseudo == 'exact')
+    for cle in pairs(cartes) do assert(cle==tresLong) end
 end)
 
 verifier('requête : une URL du forum, ids uniques, limite par lot', function()
@@ -48,11 +59,11 @@ verifier('cartes : profil complet par identifiant', function()
         { id = 2, username = 'pas bien<script>', avatar_template = '/user_avatar/x/{size}/1.png' },
         { id = 'x', username = 'sansid' },
     } })
-    local p = assert(cartes[1], 'profil 1')
+    local p = assert(cartes['1'], 'profil 1')
     assert(p.pseudo == 'root' and p.depuis == '2016-12-21' and p.titre == 'Fondateur')
     assert(p.avatar:find('^https://forum%.cfx%.re/user_avatar/'))
-    assert(cartes[2] and cartes[2].pseudo == nil, 'pseudo douteux retiré, photo gardée')
-    assert(cartes[2].avatar ~= nil)
+    assert(cartes['2'] and cartes['2'].pseudo == nil, 'pseudo douteux retiré, photo gardée')
+    assert(cartes['2'].avatar ~= nil)
     local n = 0
     for _ in pairs(cartes) do n = n + 1 end
     assert(n == 2, 'carte sans identifiant ignorée')
@@ -88,7 +99,7 @@ end)
 
 verifier('Cfx.re : la source est indiquée', function()
     local cartes = C.lireCartes({ users = { { id = 3, username = 'x', avatar_template = '/user_avatar/f/x/{size}/1.png' } } })
-    assert(cartes[3].source == 'cfx')
+    assert(cartes['3'].source == 'cfx')
 end)
 
 print(('Profil Cfx.re : %d test(s) réussi(s), %d échec(s)'):format(reussis, echecs))

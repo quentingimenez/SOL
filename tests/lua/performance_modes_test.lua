@@ -126,11 +126,19 @@ T.equal(#morts, 4, 'une mort par partie')
 T.equal(#credits, 4, 'un crédit par partie')
 local parVictime, parMode = {}, {}
 for _, mort in ipairs(morts) do parVictime[mort[1]] = { mort[2], mort[3], mort[4] } end
-for _, e in ipairs(credits) do parMode[e[1].victim] = { e[1].killer, e[1].mode } end
+for _, e in ipairs(credits) do
+    local v, k = e[1].victim, e[1].killer
+    for _, joueur in ipairs({ v, k }) do
+        T.equal(joueur.compte, 'fivem:' .. (100000 + joueur.uid), 'identité du participant confirmée')
+        T.equal(joueur.jeton, tostring(m.joueurs[joueur.uid - 88000]), 'visite au moment du tir')
+        T.equal(joueur.src, nil, 'aucune adresse de connexion dans le crédit')
+    end
+    parMode[v.uid] = { k.uid, e[1].mode }
+end
 T.equal(#m:recus('gf_ui:killfeed'), 48, 'aucune annonce diffusée en dehors des parties')
 for _, p in ipairs(parties) do
     T.deepEqual(parVictime[p.victime], { p.tireur, arme, p.mode }, 'crédit du noyau pour ' .. p.victime)
-    T.deepEqual(parMode[p.victime], { p.tireur, p.mode }, 'crédit du mode pour ' .. p.victime)
+    T.deepEqual(parMode[p.victime + 88000], { p.tireur + 88000, p.mode }, 'crédit du mode pour ' .. p.victime)
     for id = p.debut, p.fin do
         local annonces = m:recus('gf_ui:killfeed', id)
         local annonce = (annonces[1] or {})[1] or {}

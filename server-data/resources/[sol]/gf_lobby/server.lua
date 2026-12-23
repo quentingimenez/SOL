@@ -14,8 +14,8 @@ local Invites = Etat.Invites
 local Votes = Etat.Votes
 local Queue = Etat.Queue
 
-exports('EnRecherche', function(src)
-    local party = Etat.findParty(src)
+exports('EnRecherche', function(route)
+    local party = Etat.findParty(Etat.uid(route))
     return party ~= nil and LobbyQueue.has(Queue, party.id)
 end)
 local notify = Etat.notify
@@ -24,7 +24,6 @@ local findParty = Etat.findParty
 local displayNameOf = Etat.displayNameOf
 local normalizeCharacter = Etat.normalizeCharacter
 local saveCharacter = Etat.saveCharacter
-local resetCharacter = Etat.resetCharacter
 local sendState = Etat.sendState
 local broadcastParty = Etat.broadcastParty
 local joinLobby = Escouade.joinLobby
@@ -62,34 +61,34 @@ local function refusal(reason, invalidText)
 end
 
 RegisterNetEvent('gf_lobby:createCharacter', function(payload)
-    local src = source
-    local player = ensurePlayer(src)
+    local player = ensurePlayer(source)
+    local auteur = player and player.uid
     if not player or not player.inLobby then return end
     if player.temporary then
-        TriggerClientEvent('gf_lobby:createResult', src, { ok = false, error = TEMPORARY_ERROR })
+        TriggerClientEvent('gf_lobby:createResult', player.route, { ok = false, error = TEMPORARY_ERROR })
         return
     end
     if player.character then
-        TriggerClientEvent('gf_lobby:createResult', src, { ok = false, error = 'Tu as déjà un personnage.' })
+        TriggerClientEvent('gf_lobby:createResult', player.route, { ok = false, error = 'Tu as déjà un personnage.' })
         return
     end
 
     local now = GetGameTimer()
     if now - player.lastCreate < 2000 then
-        TriggerClientEvent('gf_lobby:createResult', src, { ok = false, error = 'Patiente avant de réessayer.' })
+        TriggerClientEvent('gf_lobby:createResult', player.route, { ok = false, error = 'Patiente avant de réessayer.' })
         return
     end
     player.lastCreate = now
 
     -- Plus de champ nom dans l'éditeur : le personnage prend le pseudo FiveM.
-    if type(payload) == 'table' then payload.name = Etat.nomPersonnage(src) end
+    if type(payload) == 'table' then payload.name = Etat.nomPersonnage(auteur) end
     local character = normalizeCharacter(payload)
     if not character then
-        TriggerClientEvent('gf_lobby:createResult', src, { ok = false, error = INVALID_ERROR })
+        TriggerClientEvent('gf_lobby:createResult', player.route, { ok = false, error = INVALID_ERROR })
         return
     end
     if player.saving then
-        TriggerClientEvent('gf_lobby:createResult', src, { ok = false, error = BUSY_ERROR })
+        TriggerClientEvent('gf_lobby:createResult', player.route, { ok = false, error = BUSY_ERROR })
         return
     end
 
@@ -97,23 +96,24 @@ RegisterNetEvent('gf_lobby:createCharacter', function(payload)
     player.saving = true
     local accepted, reason = saveCharacter(player, character, function(ok)
         player.saving = false
-        if Players[src] ~= player then return end
+        if not Etat.actuel(auteur, player) then return end
         if not ok then
-            TriggerClientEvent('gf_lobby:createResult', src, { ok = false, error = SAVE_ERROR })
+            TriggerClientEvent('gf_lobby:createResult', player.route, { ok = false, error = SAVE_ERROR })
             return
         end
         player.character = character
 
-        TriggerClientEvent('gf_lobby:createResult', src, { ok = true })
-        notify(src, 'Personnage créé. Bienvenue dans le lobby.', 'success')
+        TriggerClientEvent('gf_lobby:createResult', player.route, { ok = true })
+        notify(auteur, 'Personnage créé. Bienvenue dans le lobby.', 'success')
         -- L'escouade d'abord : l'état immédiat du joueur annule alors son envoi groupé.
         if player.partyId then broadcastParty(player.partyId) end
-        sendState(src)
+        sendState(auteur)
         broadcastQueueState()
     end)
     if not accepted then
         player.saving = false
-        TriggerClientEvent('gf_lobby:createResult', src, {
+        if not Etat.actuel(auteur, player) then return end
+        TriggerClientEvent('gf_lobby:createResult', player.route, {
             ok = false,
             error = refusal(reason, INVALID_ERROR),
         })
@@ -123,17 +123,17 @@ end)
 -- Mise à jour de l'apparence depuis l'éditeur (onglet Personnage). Le nom, le
 -- genre et la seed ne bougent pas : seuls l'apparence et la carnation changent.
 RegisterNetEvent('gf_lobby:updateAppearance', function(payload)
-    local src = source
-    local player = ensurePlayer(src)
+    local player = ensurePlayer(source)
+    local auteur = player and player.uid
     if not player or not player.character or not player.inLobby then return end
     if player.temporary then
-        TriggerClientEvent('gf_lobby:appearanceResult', src, { ok = false, error = TEMPORARY_ERROR })
+        TriggerClientEvent('gf_lobby:appearanceResult', player.route, { ok = false, error = TEMPORARY_ERROR })
         return
     end
 
     local now = GetGameTimer()
     if now - player.lastAppearance < 1000 then
-        TriggerClientEvent('gf_lobby:appearanceResult', src, {
+        TriggerClientEvent('gf_lobby:appearanceResult', player.route, {
             ok = false,
             error = 'Patiente avant de réessayer.',
         })
@@ -144,7 +144,7 @@ RegisterNetEvent('gf_lobby:updateAppearance', function(payload)
     if type(payload) ~= 'table'
         or type(GFLobbyAppearanceSchema) ~= 'table'
         or type(GFLobbyAppearanceSchema.normalize) ~= 'function' then
-        TriggerClientEvent('gf_lobby:appearanceResult', src, {
+        TriggerClientEvent('gf_lobby:appearanceResult', player.route, {
             ok = false,
             error = 'Apparence invalide.',
         })
@@ -173,28 +173,29 @@ RegisterNetEvent('gf_lobby:updateAppearance', function(payload)
     for key, value in pairs(player.character) do edited[key] = value end
     edited.appearance, edited.skin, edited.gender = appearance, skin, gender
     if player.saving then
-        TriggerClientEvent('gf_lobby:appearanceResult', src, { ok = false, error = BUSY_ERROR })
+        TriggerClientEvent('gf_lobby:appearanceResult', player.route, { ok = false, error = BUSY_ERROR })
         return
     end
 
     player.saving = true
     local accepted, reason = saveCharacter(player, edited, function(ok)
         player.saving = false
-        if Players[src] ~= player then return end
+        if not Etat.actuel(auteur, player) then return end
         if not ok then
-            TriggerClientEvent('gf_lobby:appearanceResult', src, { ok = false, error = SAVE_ERROR })
+            TriggerClientEvent('gf_lobby:appearanceResult', player.route, { ok = false, error = SAVE_ERROR })
             return
         end
         player.character = edited
 
-        TriggerClientEvent('gf_lobby:appearanceResult', src, { ok = true })
-        notify(src, 'Apparence enregistrée.', 'success')
+        TriggerClientEvent('gf_lobby:appearanceResult', player.route, { ok = true })
+        notify(auteur, 'Apparence enregistrée.', 'success')
         if player.partyId then broadcastParty(player.partyId) end
-        sendState(src)
+        sendState(auteur)
     end)
     if not accepted then
         player.saving = false
-        TriggerClientEvent('gf_lobby:appearanceResult', src, {
+        if not Etat.actuel(auteur, player) then return end
+        TriggerClientEvent('gf_lobby:appearanceResult', player.route, {
             ok = false,
             error = refusal(reason, 'Apparence invalide.'),
         })
@@ -202,8 +203,8 @@ RegisterNetEvent('gf_lobby:updateAppearance', function(payload)
 end)
 
 RegisterNetEvent('gf_lobby:requestState', function()
-    local src = source
-    local player = ensurePlayer(src)
+    local player = ensurePlayer(source)
+    local auteur = player and player.uid
     if not player then return end
 
     local now = GetGameTimer()
@@ -214,52 +215,56 @@ RegisterNetEvent('gf_lobby:requestState', function()
     -- gf_core n'a pas encore décidé, on renvoie un état sans fermer la NUI.
     local ok, mode
     if not player.inLobby then
-        ok, mode = pcall(function() return exports.gf_core:GetMode(src) end)
+        ok, mode = pcall(function() return exports.gf_core:GetMode(player.route) end)
+        if not Etat.actuel(auteur, player) then return end
         if ok and mode and mode ~= 'lobby' then
             -- Le joueur est réellement dans un autre mode : la NUI doit se fermer.
-            TriggerClientEvent('gf_lobby:close', src)
+            TriggerClientEvent('gf_lobby:close', player.route)
             return
         end
         if ok and mode == 'lobby' then
             -- Mode lobby explicite : recovery idempotent.
-            joinLobby(src)
+            joinLobby(auteur)
         elseif not ok or not mode then
-            print(('[gf_lobby] requestState %s : gf_core sans mode, état sans join'):format(src))
+            print(('[gf_lobby] requestState %s : gf_core sans mode, état sans join'):format(player.uid))
         end
     end
-    sendState(src)
+    sendState(auteur)
 end)
 
-local sessions = {}
-AddEventHandler('playerJoining', function() sessions[source] = GetGameTimer() end)
-AddEventHandler('playerDropped', function() sessions[source] = nil end)
+AddEventHandler('playerJoining', function()
+    local v = GfVisites.lire(tonumber(source))
+    if v and not v.arrivee then v.arrivee = GetGameTimer() end
+end)
 
--- Seuls les membres du groupe actuel peuvent être demandés par id serveur.
+-- Les profils se choisissent par UID. Le service de statistiques reçoit
+-- l'adresse de la visite confirmée uniquement au moment de la demande.
 RegisterNetEvent('gf_lobby:profile', function(id, request)
-    local src = source
-    local player, target = Players[src], type(id) == 'number' and Players[id]
-    if not player or not player.inLobby or not target or not target.inLobby then return end
-    if type(request) ~= 'number' or request < 1 or request > 2147483647 then return end
-    local party = findParty(src)
-    if src ~= id and (not party or findParty(id) ~= party) then return end
+    local auteur = Etat.uid(source)
+    local player, target = Players[auteur], type(id) == 'number' and Players[id]
+    if not player or not player.inLobby or not Etat.actuel(id, target) or not target.inLobby then return end
+    if type(request) ~= 'number' or request < 1 or request > 2147483647 or request % 1 ~= 0 then return end
+    local party = findParty(auteur)
+    if auteur ~= id and (not party or findParty(id) ~= party) then return end
     local now = GetGameTimer()
     if player.lastProfile and now - player.lastProfile < 150 then return end
     player.lastProfile = now
     local function answer(stats)
-        if Players[src] ~= player or Players[id] ~= target or not player.inLobby then return end
-        if src ~= id and (findParty(src) ~= party or findParty(id) ~= party) then return end
-        if stats and sessions[id] then stats.session = math.floor((GetGameTimer() - sessions[id]) / 1000) end
-        TriggerClientEvent('gf_lobby:profileResult', src, { id = id, request = request, stats = stats })
+        if not Etat.actuel(auteur, player) or not Etat.actuel(id, target) or not player.inLobby or not target.inLobby then return end
+        if auteur ~= id and (findParty(auteur) ~= party or findParty(id) ~= party) then return end
+        if stats then stats.session = math.floor((GetGameTimer() - target.arrivee) / 1000) end
+        TriggerClientEvent('gf_lobby:profileResult', player.route, { id = id, request = request, stats = stats })
     end
     if GetResourceState('gf_stats') ~= 'started' then return answer(nil) end
-    local ok = pcall(function() exports.gf_stats:GetPlayerStats(id, answer, true) end)
+    local ok = pcall(function() exports.gf_stats:GetPlayerStats(target.route, answer, true) end)
     if not ok then answer(nil) end
 end)
 
 RegisterNetEvent('gf_lobby:requestPlayers', function()
-    local src = source
-    local player = Players[src]
-    local party = findParty(src)
+    local auteur = Etat.uid(source)
+    if not auteur then return end
+    local player = Players[auteur]
+    local party = findParty(auteur)
     if not player or not player.inLobby or not party then return end
 
     -- Anti-spam : une requête trop rapprochée est ignorée. La NUI demande la
@@ -269,84 +274,83 @@ RegisterNetEvent('gf_lobby:requestPlayers', function()
     player.lastPlayers = now
 
     local list = {}
-    for _, rawId in ipairs(GetPlayers()) do
-        local other = tonumber(rawId)
-        if other and other ~= src then
-            -- Lecture seule : ne pas joindre/resync un autre joueur depuis la
-            -- modale (aucun effet de bord sur son bucket ni sa party).
-            local otherPlayer = Players[other]
-            if otherPlayer and otherPlayer.inLobby and otherPlayer.character then
-                local inParty = false
-                for _, member in ipairs(party.members) do
-                    if member == other then inParty = true break end
-                end
-                if not inParty then
-                    local otherParty = findParty(other)
-                    list[#list + 1] = {
-                        id = other,
-                        name = displayNameOf(other),
-                        avatar = Etat.avatarOf(other),
-                        partySize = otherParty and #otherParty.members or 1,
-                    }
-                end
-            end
+    for other, candidat in pairs(Players) do
+        if other ~= auteur and candidat.inLobby and candidat.character
+            and candidat.partyId ~= party.id and Etat.actuel(other, candidat) then
+            local otherParty = findParty(other)
+            list[#list + 1] = {
+                id = other,
+                name = displayNameOf(other),
+                avatar = Etat.avatarOf(other),
+                partySize = otherParty and #otherParty.members or 1,
+            }
         end
     end
     table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
-
-    TriggerClientEvent('gf_lobby:players', src, { players = list })
+    if Etat.actuel(auteur, player) then
+        TriggerClientEvent('gf_lobby:players', player.route, { players = list })
+    end
 end)
 
+local numeroInvitation = 0
 RegisterNetEvent('gf_lobby:invite', function(payload)
-    local src = source
+    local auteur = Etat.uid(source)
+    if not auteur then return end
     local target = tonumber(type(payload) == 'table' and payload.id or payload)
-    local player = Players[src]
-    local party = findParty(src)
+    local player = Players[auteur]
+    local party = findParty(auteur)
     if not player or not player.inLobby or not party then return end
     if not player.character then
-        notify(src, 'Crée ton personnage avant d’inviter.', 'error')
+        notify(auteur, 'Crée ton personnage avant d’inviter.', 'error')
         return
     end
-    if not target or target == src then
-        notify(src, 'Joueur invalide.', 'error')
+    if not target or target == auteur then
+        notify(auteur, 'Joueur invalide.', 'error')
         return
     end
 
     local targetPlayer = Players[target]
-    if not targetPlayer or not targetPlayer.inLobby then
-        notify(src, 'Ce joueur n’est pas dans le lobby.', 'error')
+    if not Etat.actuel(target, targetPlayer) or not targetPlayer.inLobby then
+        notify(auteur, 'Ce joueur n’est pas dans le lobby.', 'error')
         return
     end
     if not targetPlayer.character then
-        notify(src, 'Ce joueur doit créer un personnage avant d’être invité.', 'error')
+        notify(auteur, 'Ce joueur doit créer un personnage avant d’être invité.', 'error')
         return
     end
     if targetPlayer.partyId == party.id then
-        notify(src, 'Ce joueur est déjà dans ton escouade.', 'error')
+        notify(auteur, 'Ce joueur est déjà dans ton escouade.', 'error')
         return
     end
     if #party.members >= Config.Party.maxSize then
-        notify(src, "L'escouade est complète.", 'error')
+        notify(auteur, "L'escouade est complète.", 'error')
         return
     end
 
     local now = os.time()
     if now - player.lastInvite < Config.Party.inviteCooldown then
-        notify(src, 'Patiente avant d’envoyer une autre invitation.', 'info')
+        notify(auteur, 'Patiente avant d’envoyer une autre invitation.', 'info')
         return
     end
     player.lastInvite = now
 
+    numeroInvitation = numeroInvitation + 1
     local invite = {
+        inviteId = ('inv-%d-%d-%d'):format(now, GetGameTimer(), numeroInvitation),
         partyId = party.id,
-        from = src,
+        from = auteur,
+        auteur = player,
+        destinataire = targetPlayer,
         expiresAt = now + Config.Party.inviteTimeout,
     }
+    local envoi = invitePayload(invite)
+    local nom = displayNameOf(target)
+    if not Etat.actuel(auteur, player) or not Etat.actuel(target, targetPlayer) then return end
     Invites[target] = invite
-    TriggerClientEvent('gf_lobby:invite', target, invitePayload(invite))
-    TriggerClientEvent('gf_lobby:inviteResult', src, {
+    TriggerClientEvent('gf_lobby:invite', targetPlayer.route, envoi)
+    TriggerClientEvent('gf_lobby:inviteResult', player.route, {
         ok = true,
-        message = ('Invitation envoyée à %s.'):format(displayNameOf(target)),
+        message = ('Invitation envoyée à %s.'):format(nom),
     })
 
     SetTimeout(Config.Party.inviteTimeout * 1000, function()
@@ -357,70 +361,74 @@ RegisterNetEvent('gf_lobby:invite', function(payload)
 end)
 
 RegisterNetEvent('gf_lobby:respondInvite', function(payload)
-    local src = source
-    local partyId = tonumber(type(payload) == 'table' and payload.partyId or nil)
-    local accept = type(payload) == 'table' and payload.accept == true
-    local invite = clearExpiredInvite(src)
+    local auteur = Etat.uid(source)
+    if not auteur then return end
+    local invite = clearExpiredInvite(auteur)
 
-    if not invite or not partyId or invite.partyId ~= partyId then
-        notify(src, 'Invitation expirée ou introuvable.', 'error')
+    if not invite or type(payload) ~= 'table' or type(payload.accept) ~= 'boolean'
+        or invite.partyId ~= payload.partyId or invite.inviteId ~= payload.inviteId then
+        notify(auteur, 'Invitation expirée ou introuvable.', 'error')
         return
     end
 
-    if not accept then
-        Invites[src] = nil
-        TriggerClientEvent('gf_lobby:inviteResult', src, { ok = true, message = 'Invitation refusée.' })
+    if not payload.accept then
+        Invites[auteur] = nil
+        TriggerClientEvent('gf_lobby:inviteResult', Players[auteur].route, { ok = true, message = 'Invitation refusée.' })
         return
     end
 
-    acceptInvite(src, invite)
+    acceptInvite(auteur, invite)
 end)
 
 RegisterNetEvent('gf_lobby:leaveParty', function()
-    leaveParty(source)
+    local auteur = Etat.uid(source)
+    if auteur then leaveParty(auteur) end
 end)
 
 RegisterNetEvent('gf_lobby:kickMember', function(payload)
-    local src = source
+    local auteur = Etat.uid(source)
+    if not auteur then return end
     local target = tonumber(type(payload) == 'table' and payload.id or payload)
     if not target then
-        notify(src, 'Joueur invalide.', 'error')
+        notify(auteur, 'Joueur invalide.', 'error')
         return
     end
-    kickMember(src, target)
+    kickMember(auteur, target)
 end)
 
 RegisterNetEvent('gf_lobby:selectMode', function(payload)
-    local src = source
+    local auteur = Etat.uid(source)
+    if not auteur then return end
     local modeId = type(payload) == 'table' and payload.mode or payload
     if type(modeId) ~= 'string' then return end
     -- Annulation de la recherche serveur : le client envoie une table
     -- `{ mode = ..., cancel = true }` via `selectMode`. Le relais transmet la
     -- table telle quelle ; `cancelQueue` vérifie ensuite les droits du chef.
     if type(payload) == 'table' and payload.cancel == true then
-        cancelQueue(src)
+        cancelQueue(auteur)
         return
     end
-    selectMode(src, modeId)
+    selectMode(auteur, modeId)
 end)
 
 RegisterNetEvent('gf_lobby:play', function(payload)
-    local src = source
+    local auteur = Etat.uid(source)
+    if not auteur then return end
     local modeId = type(payload) == 'table' and payload.mode or payload
     if type(modeId) ~= 'string' then return end
-    launchParty(src, modeId)
+    launchParty(auteur, modeId)
 end)
 
 -- Vote pour la carte du prochain match d'Attaque de zone. `id = false` (ou le
 -- même id que le vote courant) annule le vote. Les votes des joueurs hors file
 -- ne sont pas acceptés.
 RegisterNetEvent('gf_lobby:voteMap', function(payload)
-    if not Lancement.votePossible(source, payload) then return end
-    local src = source
-    local player = Players[src]
-    local party = findParty(src)
+    local auteur = Etat.uid(source)
+    if not auteur or not Lancement.votePossible(auteur, payload) then return end
+    local player = Players[auteur]
+    local party = findParty(auteur)
     if not player or not player.inLobby or not party or not LobbyQueue.has(Queue, party.id) then
-        notify(src, 'Inscris ton escouade dans la file pour voter.', 'error')
+        notify(auteur, 'Inscris ton escouade dans la file pour voter.', 'error')
         return
     end
 
@@ -430,8 +438,8 @@ RegisterNetEvent('gf_lobby:voteMap', function(payload)
 
     payload = type(payload) == 'table' and payload or {}
     local id = payload.id
-    if id == false or (type(id) == 'string' and id == Votes[src]) then
-        Votes[src] = nil
+    if id == false or (type(id) == 'string' and id == Votes[auteur]) then
+        Votes[auteur] = nil
     else
         local known = type(id) == 'string' and id ~= '' and #id <= 64
         if known then
@@ -441,146 +449,90 @@ RegisterNetEvent('gf_lobby:voteMap', function(payload)
             end
         end
         if not known then
-            notify(src, 'Carte inconnue.', 'error')
+            notify(auteur, 'Carte inconnue.', 'error')
             return
         end
-        Votes[src] = id
+        Votes[auteur] = id
     end
-    changementFile({ src })
+    changementFile({ auteur })
 end)
 -- ---------------------------------------------------------------------------
 --  Cycle de vie
 -- ---------------------------------------------------------------------------
 
-AddEventHandler('gf:modeJoined', function(src, mode)
-    src = tonumber(src)
-    if not src then return end
-    ensurePlayer(src)
+AddEventHandler('gf:modeJoined', function(route, mode)
+    local player = ensurePlayer(route)
+    if not player then return end
+    local auteur = player.uid
     if mode == 'lobby' then
-        joinLobby(src)
+        joinLobby(auteur)
     else
         if mode == 'staff' then
-            local party = findParty(src)
+            local party = findParty(auteur)
             if party and LobbyQueue.has(Queue, party.id) then cancelQueue(party.leader) end
         end
-        leaveLobby(src)
+        leaveLobby(auteur)
     end
 end)
 
-AddEventHandler('gf:modeLeft', function(src, _mode)
-    src = tonumber(src)
-    if not src then return end
-    leaveLobby(src)
+AddEventHandler('gf:modeLeft', function(route)
+    local uid = Etat.uid(route)
+    if uid then leaveLobby(uid) end
 end)
 
-AddEventHandler('playerDropped', function(_reason)
-    local src = source
-    local player = Players[src]
-    if not player then return end
-
+GfVisites.auRetrait(function(v)
+    local auteur = v.uid
+    local player = Players[auteur]
+    if not player or player.visite ~= v then return end
     player.inLobby = false
-    Votes[src] = nil
-    removeFromParty(src)
+    Votes[auteur] = nil
+    removeFromParty(auteur)
     broadcastQueueState()
-    Invites[src] = nil
+    Invites[auteur] = nil
     for target, invite in pairs(Invites) do
-        if invite.from == src then Invites[target] = nil end
+        if invite.from == auteur then Invites[target] = nil end
     end
-    Players[src] = nil
+    Etat.oublierLecture(player)
+    Players[auteur] = nil
+end)
+
+-- Réouverture explicite de la même visite. Conserver le groupe et sa durée
+-- de présence, détacher toute demande ou confirmation de l'ancien jeton.
+AddEventHandler('gf_db:sessionRouverte', function(route, compte, jeton)
+    local v = Etat.rouvrir(route, compte, jeton)
+    if not v then return end
+    local uid = v.uid
+    local avant = Players[uid]
+    if avant and avant.visite == v then return end
+    if avant then
+        Votes[uid], Invites[uid] = nil, nil
+        if avant.inLobby then TriggerClientEvent('gf_lobby:matchPrompt', route, { phase = 'retry' }) end
+        Etat.oublierLecture(avant)
+        Players[uid] = nil
+    end
+    local player = ensurePlayer(route, avant and avant.partyId, avant and avant.arrivee)
+    if player and exports.gf_core:GetMode(route) == 'lobby' and Etat.actuel(uid, player) then joinLobby(uid) end
 end)
 
 AddEventHandler('onResourceStop', function(resource)
     if resource ~= RESOURCE then return end
     Etat.flushCharacters()
-    for _, src in ipairs(GetPlayers()) do
-        local target = tonumber(src)
+    for _, adresse in ipairs(GetPlayers()) do
+        local target = tonumber(adresse)
         if target then
             TriggerClientEvent('gf_lobby:close', target)
         end
     end
 end)
 
-RegisterCommand('resetchar', function(src, args)
-    src = tonumber(src) or 0
-    if src ~= 0 and not exports.gf_core:Peut(src, 'resetchar') then
-        notify(src, 'Accès administrateur requis.', 'error')
-        return
-    end
-
-    local target = tonumber(args[1])
-    if not target then
-        if src == 0 then
-            print('Usage : resetchar <id>')
-        else
-            notify(src, 'Usage : /resetchar <id>', 'info')
-        end
-        return
-    end
-    if not GetPlayerName(target) then
-        if src == 0 then
-            print(('Joueur %d introuvable.'):format(target))
-        else
-            notify(src, 'Joueur introuvable.', 'error')
-        end
-        return
-    end
-    -- Hiérarchie : on ne remet pas à zéro un rôle égal ou supérieur, ni soi-même.
-    if src ~= 0 and not exports.gf_core:Peut(src, 'resetchar', target) then
-        notify(src, 'Tu ne peux pas agir sur ce joueur.', 'error')
-        return
-    end
-
-    local player = ensurePlayer(target)
-    local function tellAdmin(text)
-        if src == 0 then print(text) else notify(src, text, 'error') end
-    end
-    if player.saving then
-        tellAdmin(('Personnage du joueur %d : enregistrement en cours, réessaie.'):format(target))
-        return
-    end
-
-    player.saving = true
-    local accepted = resetCharacter(player, function(ok)
-        player.saving = false
-        if Players[target] ~= player then return end
-        if not ok then
-            tellAdmin(('Réinitialisation du joueur %d non enregistrée : la base ne répond pas.')
-                :format(target))
-            return
-        end
-        player.character, player.temporary = nil, false
-        if player.inLobby then
-            if player.partyId then broadcastParty(player.partyId) end
-            sendState(target)
-            broadcastQueueState()
-        end
-        notify(target, 'Ton personnage a été réinitialisé.', 'info')
-
-        if src ~= 0 then notify(src, 'Personnage réinitialisé.', 'success') end
-
-        if GetResourceState('gf_admin') == 'started' then
-            pcall(function() exports.gf_admin:LogAction(src, 'resetchar', target, 'personnage') end)
-        end
-    end)
-    if not accepted then
-        player.saving = false
-        tellAdmin(('Personnage du joueur %d pas encore chargé : réessaie.'):format(target))
-    end
-end, false)
-
 CreateThread(function()
     Wait(500)
 
-    for _, rawId in ipairs(GetPlayers()) do
-        local src = tonumber(rawId)
-        if src then
-            ensurePlayer(src)
-            local ok, mode = pcall(function()
-                return exports.gf_core:GetMode(src)
-            end)
-            if ok and mode == 'lobby' then
-                joinLobby(src)
-            end
+    for _, adresse in ipairs(GetPlayers()) do
+        local player = ensurePlayer(tonumber(adresse))
+        if player then
+            local ok, mode = pcall(function() return exports.gf_core:GetMode(player.route) end)
+            if ok and mode == 'lobby' and Etat.actuel(player.uid, player) then joinLobby(player.uid) end
         end
     end
 end)

@@ -6,7 +6,7 @@
 --  Règles tenues ici :
 --    1. rien n'est écrit pour un joueur dont la ligne n'a pas été lue ;
 --    2. une seule écriture à la fois par joueur. Elle n'est confirmée au joueur
---       qu'après la réponse de la base ; sans réponse ou en erreur, elle est
+--       qu'après relecture de la valeur stockée ; sans réponse ou en erreur, elle est
 --       annoncée non enregistrée et n'est jamais rejouée ;
 --    3. `revision` : 0 = venue du fichier, 1 et plus = écrite en jeu. Une ligne
 --       n'est jamais remplacée par une révision plus ancienne ou égale ;
@@ -31,14 +31,14 @@ M.SQL = {
     write = [[
 INSERT INTO gf_characters (identifier, character_data, revision) VALUES (?, ?, ?)
 ON DUPLICATE KEY UPDATE
-    character_data = IF(VALUES(revision) > revision, VALUES(character_data), character_data),
-    revision = GREATEST(revision, VALUES(revision))]],
+    character_data = IF(revision <= ? AND VALUES(revision) > revision, VALUES(character_data), character_data),
+    revision = IF(revision <= ?, GREATEST(revision, VALUES(revision)), revision)]],
     -- Réinitialisation : la ligne reste, vide, pour que l'import ne la recrée pas.
     reset = [[
 INSERT INTO gf_characters (identifier, character_data, revision) VALUES (?, NULL, ?)
 ON DUPLICATE KEY UPDATE
-    character_data = IF(VALUES(revision) > revision, VALUES(character_data), character_data),
-    revision = GREATEST(revision, VALUES(revision))]],
+    character_data = IF(revision <= ? AND VALUES(revision) > revision, VALUES(character_data), character_data),
+    revision = IF(revision <= ?, GREATEST(revision, VALUES(revision)), revision)]],
     importDone = 'SELECT source FROM gf_character_imports WHERE source = ?',
     importMark = [[
 INSERT INTO gf_character_imports (source, entries, kept, rejected) VALUES (?, ?, ?, ?)
@@ -170,22 +170,35 @@ function M.new(deps)
         opened = false, -- vrai quand la base est prête et le fichier examiné
         waiting = {},   -- lectures demandées avant l'ouverture
         legacy = nil,   -- [identifiant] = texte, le temps de l'import
-        revisions = {}, -- [identifiant] = dernière révision connue (lue ou écrite)
+        revisions = {}, -- dernière révision demandée, même après un refus
+        confirmees = {}, -- dernière révision effectivement lue en base
+        relectures = {}, -- dernière visite connectée à avertir en cas d'écriture tardive
         pending = {},   -- [identifiant] = écriture pas encore confirmée
     }, Store)
 end
 
 -- Requête avec limite de temps : oxmysql ne rappelle jamais quand la base tombe
--- (docs/pieges-fivem.md § 8). Une réponse tardive est ignorée.
-function Store:ask(sql, params, timeoutMs, done)
-    local settled = false
+-- (docs/pieges-fivem.md § 8). Après expiration seule une confirmation
+-- tardive d'écriture peut déclencher une nouvelle lecture, sans double réponse.
+function Store:ask(sql, params, timeoutMs, done, tardive)
+    local settled, expiree = false, false
     local function settle(ok, result)
-        if settled then return end
+        if settled then
+            if expiree and ok and tardive then
+                expiree = false
+                tardive()
+            end
+            return
+        end
         settled = true
         if ok then self.failing = nil end
         done(ok, result)
     end
-    self.deps.setTimeout(timeoutMs, function() settle(false, 'sans réponse') end)
+    self.deps.setTimeout(timeoutMs, function()
+        if settled then return end
+        expiree = true
+        settle(false, 'sans réponse')
+    end)
     self.deps.query(sql, params, settle)
 end
 
@@ -203,7 +216,7 @@ end
 --- done('unavailable') une fois si la base tarde ; la lecture continue ensuite.
 function Store:load(identifier, wanted, done)
     local options = self.deps.options
-    local finished, warned = false, false
+    local finished, warned, numero = false, false, 0
     local attempt
 
     local function unavailable()
@@ -221,25 +234,36 @@ function Store:load(identifier, wanted, done)
         done('invalid')
     end
 
-    attempt = function()
-        if not wanted() then return end
-        -- Une écriture attend encore : elle est plus récente que la base.
+    -- Une autre session peut encore avoir une sauvegarde en vol. Sa valeur
+    -- n'est pas définitive. Relire le résultat en base après succès ou échec.
+    local function attendreEcriture()
         local entry = self.pending[identifier]
-        if entry then return finish(entry.payload) end
+        if not entry then return false end
+        entry.readers = entry.readers or {}
+        entry.readers[#entry.readers + 1] = attempt
+        return true
+    end
+
+    attempt = function()
+        if not wanted() or attendreEcriture() then return end
         if not self.opened then
             self.waiting[#self.waiting + 1] = attempt
             return
         end
+        numero = numero + 1
+        local tour, avant = numero, self.revisions[identifier]
         self:ask(M.SQL.read, { identifier }, options.queryTimeoutMs, function(ok, rows)
-            if not wanted() then return end
+            if tour ~= numero or not wanted() then return end
             if not ok then
                 self:report('lecture', rows)
                 unavailable()
                 self.deps.setTimeout(options.retryMs, attempt)
                 return
             end
-            entry = self.pending[identifier]
-            if entry then return finish(entry.payload) end
+            if attendreEcriture() then return end
+            -- Une sauvegarde peut avoir entièrement fini depuis ce SELECT.
+            -- Repartir de l'état confirmé au lieu de publier la réponse périmée.
+            if avant ~= self.revisions[identifier] then return attempt() end
             -- Fichier de secours illisible et aucune ligne : un personnage s'y trouve
             -- peut-être. Pas de créateur à sa place ; la ligne, elle, reste intacte.
             if not rows[1] and self.blocked then
@@ -247,11 +271,13 @@ function Store:load(identifier, wanted, done)
                 return done('blocked')
             end
             local payload, revision = M.choose(rows[1], self.legacy and self.legacy[identifier])
+            self.confirmees[identifier] = math.max(self.confirmees[identifier] or 0, revision)
             self.revisions[identifier] = math.max(self.revisions[identifier] or 0, revision)
             finish(payload)
         end)
     end
 
+    self.relectures[identifier] = attempt
     attempt()
     if not finished then self.deps.setTimeout(options.queryTimeoutMs, unavailable) end
 end
@@ -308,28 +334,70 @@ local function abandon(entry)
     for _, waiter in ipairs(due) do waiter.done(false, 'unavailable') end
 end
 
-local function writeQuery(identifier, entry)
-    if entry.payload == nil then return M.SQL.reset, { identifier, entry.revision } end
-    return M.SQL.write, { identifier, entry.payload, entry.revision }
+-- Une révision réservée puis refusée crée un trou. Une ancienne requête
+-- même de numéro supérieur ne dépasse jamais une ligne qu'elle n'a pas lue.
+local function writeQuery(identifier, entry, lue)
+    if entry.payload == nil then return M.SQL.reset, { identifier, entry.revision, lue, lue } end
+    return M.SQL.write, { identifier, entry.payload, entry.revision, lue, lue }
 end
 
-function Store:push(identifier, entry)
-    local options = self.deps.options
-    local revision = entry.revision
-    local sql, params = writeQuery(identifier, entry)
-    self:ask(sql, params, options.queryTimeoutMs, function(ok, failure)
-        if not ok then
-            self:report('écriture', failure)
-            self.pending[identifier] = nil
-            return abandon(entry)
+local function relire(entry)
+    for _, lire in ipairs(entry.readers or {}) do lire() end
+end
+
+function Store:push(identifier, entry, reprise)
+    local timeout = self.deps.options.queryTimeoutMs
+    local revision, payload = entry.revision, entry.payload
+    local sql, params = writeQuery(identifier, entry, self.confirmees[identifier])
+
+    local function echec(motif)
+        self:report('écriture', motif)
+        self.pending[identifier] = nil
+        abandon(entry)
+        relire(entry)
+    end
+
+    local function verifier(ok, rows)
+        if not ok then return echec(rows) end
+        local row = rows[1]
+        local observee = row and tonumber(row.revision)
+        if not observee or rows[2] then return echec('ligne non confirmée') end
+        self.revisions[identifier] = math.max(self.revisions[identifier], observee)
+        local connue = self.confirmees[identifier]
+        self.confirmees[identifier] = math.max(connue, observee)
+        if observee > revision or observee < connue then return echec('révision différente') end
+        if observee ~= revision or row.character_data ~= payload then
+            -- Le serveur précédent a pu écrire la même révision entre la
+            -- lecture initiale et notre requête. Seul le serveur encore actif
+            -- peut reprendre ce choix, une fois, sur la révision suivante.
+            if reprise or entry.fermee or observee <= connue or observee >= 4294967295 then
+                return echec('révision déjà utilisée')
+            end
+            entry.revision = math.max(entry.revision, observee + 1)
+            self.revisions[identifier] = entry.revision
+            return self:push(identifier, entry, true)
         end
         confirm(entry, revision)
-        if entry.revision ~= revision then
-            self:push(identifier, entry) -- modifié entre-temps
-        else
-            self.pending[identifier] = nil
+        if entry.revision ~= revision and not entry.fermee then
+            return self:push(identifier, entry) -- modifié entre-temps
         end
+        self.pending[identifier] = nil
+        if entry.fermee then abandon(entry) end
+        relire(entry)
+    end
+
+    self:ask(sql, params, timeout, function(ok, failure)
+        if not ok then return echec(failure) end
+        -- ON DUPLICATE KEY peut réussir sans changer la ligne.
+        self:ask(M.SQL.read, { identifier }, timeout, verifier)
+    end, function()
+        local relireVisite = self.relectures[identifier]
+        if relireVisite then relireVisite() end
     end)
+end
+
+function Store:oublierLecture(identifier)
+    self.relectures[identifier] = nil
 end
 
 --- Dernière tentative à l'arrêt : renvoie le nombre d'écritures non confirmées.
@@ -338,7 +406,8 @@ function Store:flush()
     local count = 0
     for identifier, entry in pairs(self.pending) do
         count = count + 1
-        local sql, params = writeQuery(identifier, entry)
+        entry.fermee = true
+        local sql, params = writeQuery(identifier, entry, self.confirmees[identifier])
         self.deps.query(sql, params, function() end)
     end
     return count

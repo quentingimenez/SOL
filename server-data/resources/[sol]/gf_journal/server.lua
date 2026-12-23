@@ -8,54 +8,47 @@
 --  `donnees` (JSON) et ne sont jamais écrits dans un log console.
 -- =============================================================================
 
-local PLATEAU_LIGNES = 20000
-local TAILLE_LOT = 200
-local MAX_TENTATIVES = 3
+local matchs, presences, contacts = {}, {}, {}
+local compteurMatch = math.random(0, 0x7FFFFFFF)
 
-local tampon = Journal.nouveau(PLATEAU_LIGNES)
-local idsMatch = {}        -- id de match courant par mode et instance
-local manches = {}         -- numéro de manche courant par mode
-local compteurMatch = 0
-local lotEnAttente = nil
-local tentatives = 0
-local perduesDepuisLog = 0
-local dernierLogPlein = 0
-
--- ---------------------------------------------------------------------------
---  Joueurs (aucune IP, jamais de licence dans les logs)
--- ---------------------------------------------------------------------------
-
---- Identifiant stable : license en priorité, sinon fivem/steam/discord.
---- Protégé par pcall : une ressource tierce ne peut pas faire planter un handler.
-local function identifierOf(src)
-    local ok, identifiants = pcall(GetPlayerIdentifiers, src)
-    if not ok or type(identifiants) ~= 'table' then return nil end
-
-    local fallback
-    for _, id in ipairs(identifiants) do
-        if type(id) == 'string' then
-            if id:find('^license:') then return id end
-            if not fallback and (id:find('^fivem:') or id:find('^steam:') or id:find('^discord:')) then
-                fallback = id
-            end
-        end
-    end
-    return fallback
+-- Compte Cfx confirmé et UID public. L'adresse réseau et le jeton restent
+-- dans les variables locales du serveur pendant la visite.
+local function fiche(p)
+    if not GfParticipants.valide(p) then return false end
+    return { id = p.compte, uid = p.uid, nom = p.nom }
 end
 
---- Décrit un joueur pour la colonne `donnees` (licence incluse, mais en base).
 local function joueur(src)
-    if type(src) ~= 'number' then return false end
-    local ok, nom = pcall(GetPlayerName, src)
-    return {
-        src = src,
-        id = identifierOf(src),
-        nom = (ok and nom or nil) or '?',
-    }
+    return fiche(GfParticipants.capturer(src))
+end
+
+-- Le compte suit le match. L'index de transport ne sert qu'aux événements
+-- moteur, notamment au départ et pendant une admission encore en attente.
+local function memoriser(src, visite)
+    local ancienne = contacts[src]
+    if ancienne and ancienne.identite and presences[ancienne.identite.compte] == ancienne then
+        presences[ancienne.identite.compte] = nil
+    end
+    contacts[src] = visite
+    if not visite then return end
+    visite.route = src
+    if visite.identite then
+        local compte = visite.identite.compte
+        local autre = presences[compte]
+        if autre then contacts[autre.route] = nil end
+        presences[compte] = visite
+    end
+end
+
+local function memeVisite(src, visite)
+    local v = visite.identite
+    if not v then return false end
+    local ok, meme = pcall(function() return exports.gf_db:MemeSession(src, v.compte, v.jeton) end)
+    return ok and meme == true
 end
 
 local function equipeDe(src)
-    if type(src) ~= 'number' then return nil end
+    if type(src) ~= 'number' or GetResourceState('gf_core') ~= 'started' then return nil end
     local ok, equipe = pcall(function()
         return exports.gf_core:GetTeam(src)
     end)
@@ -64,6 +57,7 @@ local function equipeDe(src)
 end
 
 local function modeDe(src)
+    if GetResourceState('gf_core') ~= 'started' then return nil end
     local ok, mode = pcall(function()
         return exports.gf_core:GetMode(src)
     end)
@@ -71,21 +65,8 @@ local function modeDe(src)
     return mode
 end
 
--- ---------------------------------------------------------------------------
---  Ajout dans le tampon
--- ---------------------------------------------------------------------------
-
-local function logPlein(maintenant)
-    if maintenant - dernierLogPlein < 60000 then return end
-    dernierLogPlein = maintenant
-    if perduesDepuisLog <= 0 then return end
-    print(('[gf_journal] tampon plein : %d lignes perdues'):format(perduesDepuisLog))
-    perduesDepuisLog = 0
-end
-
---- Ajoute une ligne au tampon, en appliquant le plafond et en journalisant les pertes.
 local function cleMatch(mode, instance)
-    if mode == 'attack' and instance and instance >= 101 then return mode .. ':' .. instance end
+    if (mode == 'attack' or mode == 'domination') and instance then return mode .. ':' .. instance end
     return mode
 end
 
@@ -95,153 +76,40 @@ end
 
 local function ajouter(typeLigne, mode, donnees, manche, instance)
     if type(mode) ~= 'string' or mode == '' then return end
-
-    local cle = cleMatch(mode, instance)
-    local ligne = {
-        match_id = idsMatch[cle],
+    local match = matchs[cleMatch(mode, instance)]
+    if mode == 'attack' or mode == 'domination' then donnees.instance = instance end
+    if match then donnees.forced = match.essai end
+    Journal.consigner({
+        match_id = match and match.id,
         mode = mode,
-        manche = manche or manches[cle],
+        manche = manche or (match and match.manche),
         t_ms = GetGameTimer(),
         type = typeLigne,
-        donnees = donnees or {},
-    }
-    local _, perte = Journal.ajouter(tampon, ligne)
-    if perte then
-        tampon.perdues = (tampon.perdues or 0) + 1
-        perduesDepuisLog = perduesDepuisLog + 1
-    end
-    logPlein(ligne.t_ms)
+        donnees = donnees,
+    })
 end
 
--- ---------------------------------------------------------------------------
---  Écriture par lots
--- ---------------------------------------------------------------------------
-
---- Construit une requête multi-lignes entièrement paramétrée.
---- Seuls les `?`, le mot-clé `NULL` et les noms de colonnes sont concaténés ;
---- aucune valeur utilisateur n'entre dans le SQL.
-local function construireInsert(lot)
-    local colonnes = '(match_id, mode, manche, t_ms, type, donnees)'
-    local groupes = {}
-    local params = {}
-
-    for _, ligne in ipairs(lot) do
-        local valeurs = {}
-        -- match_id : NULL autorisé en base.
-        if ligne.match_id ~= nil then
-            valeurs[#valeurs + 1] = '?'
-            params[#params + 1] = ligne.match_id
-        else
-            valeurs[#valeurs + 1] = 'NULL'
-        end
-        -- mode et type : NOT NULL en base, donc toujours paramétrés (jamais NULL).
-        valeurs[#valeurs + 1] = '?'
-        params[#params + 1] = ligne.mode
-        if ligne.manche ~= nil then
-            valeurs[#valeurs + 1] = '?'
-            params[#params + 1] = ligne.manche
-        else
-            valeurs[#valeurs + 1] = 'NULL'
-        end
-        valeurs[#valeurs + 1] = '?'
-        params[#params + 1] = ligne.t_ms
-        valeurs[#valeurs + 1] = '?'
-        params[#params + 1] = ligne.type
-        valeurs[#valeurs + 1] = '?'
-        local ok, json = pcall(Journal.encoderJson, ligne.donnees or {})
-        params[#params + 1] = ok and json or '{}'
-
-        groupes[#groupes + 1] = '(' .. table.concat(valeurs, ', ') .. ')'
-    end
-
-    local requete = ('INSERT INTO gf_match_events %s VALUES %s'):format(
-        colonnes, table.concat(groupes, ', '))
-    return requete, params
-end
-
---- Tente d'écrire un lot. Retourne true si le lot peut être oublié.
-local function ecrireLot(lot)
-    if type(lot) ~= 'table' or #lot == 0 then return true end
-
-    local requete, params = construireInsert(lot)
-    local ok, err = pcall(function()
-        MySQL.insert.await(requete, params)
-    end)
-    if ok then
-        tentatives = 0
-        return true
-    end
-
-    -- Message seul : ni les données, ni un identifiant, ni la requête.
-    print(('[gf_journal] ERREUR %s'):format(tostring(err)))
-    return false
-end
-
-local function abandonnerLot(lot)
-    local pertes = type(lot) == 'table' and #lot or 0
-    if pertes > 0 then
-        tampon.perdues = (tampon.perdues or 0) + pertes
-        perduesDepuisLog = perduesDepuisLog + pertes
-        print(('[gf_journal] lot abandonné après %d tentatives : %d lignes perdues'):format(
-            MAX_TENTATIVES, pertes))
-        logPlein(GetGameTimer())
-    end
-    tentatives = 0
-end
-
-local function traiterLot()
-    if not lotEnAttente and #tampon.lignes == 0 then return end
-    local okPret, pret = pcall(function()
-        return exports.gf_db:Pret()
-    end)
-    if not okPret or not pret then return end
-
-    local lot = lotEnAttente
-    if lot then
-        if ecrireLot(lot) then
-            lotEnAttente = nil
-        else
-            tentatives = tentatives + 1
-            if tentatives >= MAX_TENTATIVES then
-                abandonnerLot(lot)
-                lotEnAttente = nil
-            end
-        end
-        return
-    end
-
-    lot = Journal.extraireLot(tampon, TAILLE_LOT)
-    if type(lot) ~= 'table' or #lot == 0 then return end
-
-    lotEnAttente = lot
-    tentatives = 1
-    if ecrireLot(lot) then
-        lotEnAttente = nil
-    elseif tentatives >= MAX_TENTATIVES then
-        abandonnerLot(lot)
-        lotEnAttente = nil
+function Journal.interrompre()
+    for cle, match in pairs(matchs) do
+        ajouter('abandon', match.mode, { raison = 'arrêt du journal' }, nil, match.instance)
+        matchs[cle] = nil
     end
 end
 
-CreateThread(function()
-    while true do
-        Wait(2000)
-        local ok, err = pcall(traiterLot)
-        if not ok then
-            print(('[gf_journal] ERREUR %s'):format(tostring(err)))
-        end
+local function confirmerArrivee(visite, participantFinal)
+    local src, v = visite.route, visite.identite
+    if contacts[src] ~= visite or visite.annoncee or not v then return end
+    if participantFinal then
+        if participantFinal.compte ~= v.compte or participantFinal.jeton ~= v.jeton then return end
+        visite.equipe = participantFinal.equipe or visite.equipe
+    else
+        if not memeVisite(src, visite) then return end
+        visite.equipe = equipeDe(src) or visite.equipe
+        visite.instance = visite.instance or instanceDe(src)
     end
-end)
-
--- Dernier passage best effort à l'arrêt de la ressource.
-AddEventHandler('onResourceStop', function(resource)
-    if resource ~= GetCurrentResourceName() then return end
-    pcall(traiterLot)
-end)
-
--- ---------------------------------------------------------------------------
---  Événements écoutés (jamais TriggerEvent / TriggerClientEvent ici)
--- ---------------------------------------------------------------------------
+    visite.annoncee = true
+    ajouter('arrivee', visite.mode, { joueur = fiche(v), equipe = visite.equipe }, nil, visite.instance)
+end
 
 AddEventHandler('gf:hit', function(data)
     if type(data) ~= 'table' then return end
@@ -266,23 +134,48 @@ AddEventHandler('gf:matchStarted', function(data)
     if type(mode) ~= 'string' or mode == '' then return end
 
     compteurMatch = compteurMatch + 1
-    idsMatch[cleMatch(mode, data.instance)] = Journal.nouvelIdMatch(mode, os.time(), compteurMatch)
-    manches[cleMatch(mode, data.instance)] = 0
+    local cle = cleMatch(mode, data.instance)
+    matchs[cle] = {
+        id = Journal.nouvelIdMatch(mode, os.time(), compteurMatch),
+        manche = 0, essai = data.forced == true, mode = mode, instance = data.instance,
+    }
     -- Effectif au coup d'envoi : les joueurs restés à 0 kill / 0 mort sans ligne
     -- rattachée au match seraient sinon absents du recalcul.
     local listeJoueurs = {}
-    for _, entree in ipairs(type(data.joueurs) == 'table' and data.joueurs or {}) do
-        if type(entree) == 'table' and type(entree.src) == 'number' then
-            local fiche = joueur(entree.src)
-            if fiche then
-                listeJoueurs[#listeJoueurs + 1] = {
-                    joueur = fiche,
-                    equipe = entree.equipe,
-                }
+    local inscrits = GfParticipants.liste(data.joueurs)
+    for _, p in ipairs(inscrits) do
+        local visite = presences[p.compte]
+        if visite and visite.mode == mode and visite.identite.jeton == p.jeton then
+            visite.instance, visite.equipe = data.instance, p.equipe
+        elseif not visite then
+            -- Lors d'une rotation après relance du journal, les joueurs restés
+            -- en jeu n'émettent aucune nouvelle entrée.
+            local src = GfParticipants.route(p)
+            if src and not contacts[src] and modeDe(src) == mode
+                and (not data.instance or instanceDe(src) == data.instance) then
+                memoriser(src, { identite = p, mode = mode, equipe = p.equipe, instance = data.instance, annoncee = true })
             end
         end
+        listeJoueurs[#listeJoueurs + 1] = {
+            joueur = fiche(p), equipe = p.equipe, kills = p.kills, deaths = p.deaths,
+        }
     end
     ajouter('debut_match', mode, { map = data.map, joueurs = listeJoueurs }, 0, data.instance)
+end)
+
+-- Les transferts décidés par le serveur peuvent provoquer la fin de la
+-- partie immédiatement. Enregistrer l'équipe avant le classement final.
+AddEventHandler('gf_attack:radioTeam', function(src, equipe, instance)
+    if (equipe ~= 'A' and equipe ~= 'B') or not matchs[cleMatch('attack', instance)] then return end
+    local visite = contacts[src]
+    if visite and (visite.mode ~= 'attack' or (visite.instance and visite.instance ~= instance)) then return end
+    if instance and instanceDe(src) ~= instance then return end
+    local p
+    if visite then p = GfParticipants.confirmer(src, visite.identite)
+    else p = GfParticipants.capturer(src) end
+    if not p then return end
+    if visite then visite.equipe = equipe end
+    ajouter('equipe', 'attack', { joueur = fiche(p), equipe = equipe }, nil, instance)
 end)
 
 AddEventHandler('gf:phase', function(data)
@@ -290,8 +183,9 @@ AddEventHandler('gf:phase', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
-    if data.manche ~= nil then manches[cleMatch(mode, data.instance)] = data.manche end
-    ajouter('phase', mode, { phase = data.phase, manche = data.manche }, nil, data.instance)
+    local match = matchs[cleMatch(mode, data.instance)]
+    if match and data.manche ~= nil then match.manche = data.manche end
+    ajouter('phase', mode, { phase = data.phase, manche = data.manche }, data.manche, data.instance)
 end)
 
 AddEventHandler('gf:roundEnded', function(data)
@@ -313,9 +207,12 @@ AddEventHandler('gf:matchResults', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
-    ajouter('resultats', mode, { rows = data.rows or {} }, nil, data.instance)
-    idsMatch[cleMatch(mode, data.instance)] = nil
-    manches[cleMatch(mode, data.instance)] = nil
+    local rows = {}
+    for _, row in ipairs(data.rows or {}) do
+        rows[#rows+1] = { name = row.name, team = row.team, kills = row.kills, deaths = row.deaths }
+    end
+    ajouter('resultats', mode, { rows = rows }, nil, data.instance)
+    matchs[cleMatch(mode, data.instance)] = nil
 end)
 
 AddEventHandler('gf:matchAborted', function(data)
@@ -323,9 +220,8 @@ AddEventHandler('gf:matchAborted', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
-    ajouter('abandon', mode, {}, nil, data.instance)
-    idsMatch[cleMatch(mode, data.instance)] = nil
-    manches[cleMatch(mode, data.instance)] = nil
+    ajouter('abandon', mode, { raison = data.raison }, nil, data.instance)
+    matchs[cleMatch(mode, data.instance)] = nil
 end)
 
 AddEventHandler('gf:matchEnded', function(data)
@@ -333,30 +229,104 @@ AddEventHandler('gf:matchEnded', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
+    local participants = {}
+    local inscrits = GfParticipants.liste(data.participants)
+    for _, p in ipairs(inscrits) do
+        local visite = presences[p.compte]
+        if visite and visite.mode == mode and (not visite.instance or visite.instance == data.instance) then
+            confirmerArrivee(visite, p)
+        end
+        participants[#participants+1] = { joueur = fiche(p), won = p.won == true }
+    end
     ajouter('fin_match', mode, {
         map = data.map,
         score = data.score,
-        participants = data.participants,
+        participants = participants,
+        winner = data.winner,
     }, nil, data.instance)
 end)
 
--- gf_journal démarre avant gf_attack : l'équipe n'est pas encore posée quand cet
--- handler tourne. On capture joueur/mode tout de suite et on diffère la ligne au
--- tick suivant, où gf_attack a eu le temps d'appliquer son propre gf:modeJoined.
-AddEventHandler('gf:modeJoined', function(src, mode)
+local function quitter(src, mode)
     if type(mode) ~= 'string' or mode == '' then return end
-    local joueurArrivee = joueur(src)
-    SetTimeout(0, function()
-        pcall(ajouter, 'arrivee', mode, {
-            joueur = joueurArrivee or false,
-            equipe = equipeDe(src),
-        }, nil, instanceDe(src))
-    end)
+    local visite = contacts[src]
+    if not visite or visite.mode ~= mode then return end
+    memoriser(src, nil)
+    if not visite.identite then return end
+    -- gf_db peut avoir déjà fermé la visite. La fiche du mode est alors
+    -- la seule source fiable, même si le moteur ne connaît plus la route.
+    local present = not GfParticipants.disconnected(src) and memeVisite(src, visite)
+    ajouter('depart', mode, {
+        joueur = fiche(visite.identite),
+        equipe = (present and equipeDe(src)) or visite.equipe,
+    }, nil, visite.instance or (present and instanceDe(src) or nil))
+end
+
+-- La place a changé de titulaire sans réception du départ moteur. Fermer
+-- exclusivement la participation inscrite dans le mode et le monde d'origine.
+AddEventHandler('gf:participationRetiree', function(data)
+    if type(data) ~= 'table' or not GfParticipants.valide(data.joueur) then return end
+    local p, mode = data.joueur, data.mode
+    local visite = presences[p.compte]
+    if not visite or visite.mode ~= mode or visite.identite.jeton ~= p.jeton or visite.identite.uid ~= p.uid then return end
+    if mode == 'attack' or mode == 'domination' then
+        if not data.instance or (visite.instance and visite.instance ~= data.instance) then return end
+        visite.instance, visite.equipe = data.instance, data.equipe or visite.equipe
+    elseif mode ~= 'redzone' then return end
+    quitter(visite.route, mode)
 end)
 
-AddEventHandler('gf:modeLeft', function(src, mode)
+AddEventHandler('gf:modeJoined', function(src, mode)
     if type(mode) ~= 'string' or mode == '' then return end
-    ajouter('depart', mode, { joueur = joueur(src) or false, equipe = equipeDe(src) }, nil, instanceDe(src))
+    local v = GfParticipants.capturer(src)
+    -- Après redémarrage, le mode peut avoir envoyé son début de partie
+    -- dans son propre gestionnaire de l'entrée avant cet écouteur.
+    local actuelle = contacts[src]
+    if v and actuelle and actuelle.mode == mode and actuelle.identite
+        and actuelle.identite.jeton == v.jeton and actuelle.identite.compte == v.compte then return end
+    if actuelle and actuelle.identite and v and (actuelle.identite.compte ~= v.compte
+        or actuelle.identite.jeton ~= v.jeton) then quitter(src, actuelle.mode) end
+    if v then
+        local autre = presences[v.compte]
+        if autre and autre.route ~= src and autre.identite.jeton ~= v.jeton then quitter(autre.route, autre.mode) end
+    end
+    -- L'ouverture de gf_db peut encore être en cours. Ne retenir alors
+    -- qu'une attente pour le titulaire moteur, sans inscrire de résultat.
+    local visite = { identite = v, mode = mode }
+    if not v then
+        visite.attente = GfParticipants.titulaire(src)
+        if not visite.attente then return end
+        if actuelle and actuelle.identite then
+            if actuelle.mode == mode and actuelle.identite.compte == visite.attente then return end
+            quitter(src, actuelle.mode)
+        end
+    end
+    memoriser(src, visite)
+    SetTimeout(0, function() confirmerArrivee(visite) end)
+end)
+
+AddEventHandler('gf_db:sessionRouverte', function(src, compte, jeton)
+    local visite = contacts[src]
+    if not visite or (visite.identite and visite.identite.compte or visite.attente) ~= compte then return end
+    local v = GfParticipants.capturer(src)
+    if not v or v.compte ~= compte or v.jeton ~= jeton then return end
+    visite.identite, visite.attente = v, nil
+    memoriser(src, visite)
+    confirmerArrivee(visite)
+end)
+
+AddEventHandler('gf:modeLeft', quitter)
+AddEventHandler('playerDropped', function()
+    local src = tonumber(source)
+    local visite = contacts[src]
+    if not visite then return end
+    local v = visite.identite
+    local function fermer()
+        if contacts[src] == visite and visite.identite == v then quitter(src, visite.mode) end
+    end
+    if v then return GfParticipants.depart(src, v, fermer) end
+    SetTimeout(0, function()
+        if GfParticipants.titulaire(src) ~= visite.attente then fermer() end
+    end)
 end)
 
 AddEventHandler('gf:playerKilled', function(victim, killer, weapon, mode, depart)
@@ -374,11 +344,12 @@ AddEventHandler('gf:modeKill', function(data)
     local mode = data.mode
     if type(mode) ~= 'string' or mode == '' then return end
 
+    local victime, tueur = fiche(data.victim), GfParticipants.tueur(data)
     ajouter('kill', mode, {
-        victime = joueur(data.victim) or false,
-        tueur = data.killer and joueur(data.killer) or false,
-        equipe_victime = equipeDe(data.victim),
-        equipe_tueur = data.killer and equipeDe(data.killer) or nil,
+        forced = data.forced == true,
+        victime = victime, tueur = fiche(tueur),
+        equipe_victime = victime and data.victim.equipe or nil,
+        equipe_tueur = tueur and tueur.equipe or nil,
     }, nil, data.instance)
 end)
 

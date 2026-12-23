@@ -308,13 +308,7 @@ local function newServer()
         return { 'license:test' .. tostring(src) }
     end
     env.json = dofile(repoRoot() .. '/tests/lua/lib/json.lua')
-    -- Base des personnages (characters.lua) : import déjà fait, aucune ligne,
-    -- réponse immédiate. Les pannes sont testées dans lobby_characters_test.lua.
-    env.MySQL = {
-        query = function(sql, _params, cb)
-            cb(sql:find('gf_character_imports', 1, true) and { { source = 'fait' } } or {})
-        end,
-    }
+    env.MySQL = dofile(repoRoot() .. '/tests/lua/lib/characters_db.lua').immediate()
 
     env.RegisterNetEvent = function(name, handler)
         if type(name) == 'function' and handler == nil then
@@ -346,11 +340,11 @@ local function newServer()
             end,
             CountPlayersInMode = function() return 0 end,
         },
-        gf_db = { Pret = function() return true end },
+        gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }),
         gf_attack = {
             CanJoin = function() return canJoin end,
-            RegisterSquads = function(self, escouades)
-                local call = { escouades = escouades }
+            RegisterSquads = function(self, escouades, force, cle)
+                local call = { escouades = escouades, force = force, cle = cle }
                 journal[#journal + 1] = { kind = 'RegisterSquads', call = call }
                 return true
             end,
@@ -376,7 +370,10 @@ local function newServer()
         return out
     end
 
+    local dialogues, invitations = {}, {}
     env.TriggerClientEvent = function(name, target, data)
+        if name == 'gf_lobby:invite' then invitations[target] = copy(data) end
+        if name == 'gf_lobby:matchPrompt' then dialogues[target] = copy(data) end
         if name == 'gf_lobby:state' then
             states[target] = copy(data)
         elseif name == 'gf_lobby:queue' then
@@ -392,6 +389,7 @@ local function newServer()
 
     setmetatable(env, { __index = _G })
 
+    assert(loadfile(RESOURCE .. '../gf_db/visites.lua', 't', env))()
     for _, file in ipairs({
         'config.lua', 'config_serveur.lua',
         'queue.lua',
@@ -440,10 +438,10 @@ local function newServer()
         end
     end
 
-    local function callNet(name, src, payload)
+    local function callNet(name, src, ...)
         env.source = src
         local handler = assert(netHandlers[name], 'handler net absent: ' .. name)
-        handler(payload)
+        handler(...)
         env.source = nil
     end
 
@@ -504,7 +502,11 @@ local function newServer()
     tick()
 
     return {
-        env = env, tick = tick, flushTimers = flushTimers,
+        env = env, tick = tick, flushTimers = flushTimers, dialogues = dialogues,
+        accepter = function(route, partyId)
+            local offre = assert(invitations[route], 'invitation effectivement reçue')
+            callNet('gf_lobby:respondInvite', route, { partyId = partyId, inviteId = offre.inviteId, accept = true })
+        end,
         callNet = callNet, callEvent = callEvent, makePlayer = makePlayer,
         stateOf = stateOf, queueOf = queueOf, partyOf = partyOf,
         noticesOf = noticesOf, lastNotice = lastNotice,
@@ -558,9 +560,9 @@ local function newServer()
         end,
         min = function(value) env.Config.Matchmaking.attackMin = value end,
         max = function(value) env.Config.Matchmaking.attackMax = value end,
-        forceLaunch = function(maxPlayers, admin)
+        forceLaunch = function(maxPlayers, admin, cle)
             local fn = assert(registeredExports.ForceLaunchQueue, 'export ForceLaunchQueue absent')
-            return fn(maxPlayers, admin)
+            return fn(maxPlayers, admin, cle)
         end,
     }
 end
@@ -577,7 +579,7 @@ check('un seul relevé de noms pour toute une diffusion de dix membres', functio
     for i = 2, 10 do
         s.makePlayer(i)
         s.callNet('gf_lobby:invite', 1, { id = i })
-        s.callNet('gf_lobby:respondInvite', i, { partyId = id, accept = true })
+        s.accepter(i, id)
         equal(i, s.partyOf(1).size, 'membre ajouté')
     end
     local appels, versions, prefixe = 0, 0, 'Test'
@@ -603,7 +605,7 @@ check('un seul relevé de noms pour toute une diffusion de dix membres', functio
     equal(1, versions, 'une lecture de version par diffusion')
     equal(10, appels, 'une lecture du pseudo par joueur sur la diffusion')
     prefixe = 'Autre'
-    s.env.GfLobbyEtat.Cfx[1] = { pseudo = 'Admin' }
+    s.env.GfLobbyEtat.profil = function(src) if src == 1 then return { pseudo = 'Admin' } end end
     s.advance(2000)
     s.callNet('gf_lobby:selectMode', 1, { mode = 'attack' })
     equal('Autre2', s.partyOf(3).members[2].displayName, 'pseudo relu au changement suivant')
@@ -678,6 +680,64 @@ check('F10 : entrée en service puis retour hors file', function()
     equal(false, s.queueOf(1).joined, 'file quittée')
 end)
 
+check('une invitation ne survit pas au départ en partie du chef', function()
+    local s = newServer()
+    s.makePlayer(1)
+    s.makePlayer(2)
+    local partie = s.partyOf(1).id
+    local avant = s.partyOf(2).id
+    s.callNet('gf_lobby:invite', 1, { id = 2 })
+    assert(s.env.GfLobbyEtat.Invites[2])
+    s.callEvent('gf:modeLeft', 1, 'lobby')
+    s.accepter(2, partie)
+    equal(avant, s.partyOf(2).id, 'le joueur invité reste dans sa propre escouade')
+    equal(nil, s.env.GfLobbyEtat.Invites[2], 'invitation invalidée')
+end)
+
+check('la sélection publique utilise les UID, même si les routes sont différentes', function()
+    local s = newServer()
+    s.env.exports.gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }, function(src)
+        return 'fivem:' .. (99000 + src), 'visite', src + 70000
+    end)
+    s.makePlayer(1)
+    s.makePlayer(2)
+    equal(70001, s.stateOf(1).me.id, 'UID du profil')
+    s.callNet('gf_lobby:invite', 1, { id = 2 })
+    equal(nil, s.env.GfLobbyEtat.Invites[70002], 'une adresse brute est refusée')
+    equal(nil, s.env.GfLobbyEtat.Invites[2], 'aucune invitation par adresse')
+    s.callNet('gf_lobby:invite', 1, { id = 70002 })
+    assert(s.env.GfLobbyEtat.Invites[70002], 'cible par UID')
+    s.env.Config.Matchmaking.readySeconds = 10
+    equal(0, s.forceLaunch(30, 1), 'lancement refusé sur adresse seule')
+    equal(1, s.forceLaunch(30, 70001), 'lancement par UID public')
+end)
+
+check('un état en préparation ne suit ni le chef ni un membre sur une adresse réutilisée', function()
+    local s, jetons = newServer(), { 'un', 'deux' }
+    s.env.exports.gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }, function(src)
+        return 'fivem:' .. (99000 + src), jetons[src], src
+    end)
+    s.makePlayer(1)
+    s.makePlayer(2)
+    s.callNet('gf_lobby:invite', 1, { id = 2 })
+    local partyId = s.stateOf(1).party.id
+    s.accepter(2, partyId)
+    equal(2, s.partyOf(1).size, 'escouade formée')
+    local M, envois = s.env.GfLobbyEtat, 0
+    s.env.TriggerClientEvent = function(nom) if nom == 'gf_lobby:state' then envois = envois + 1 end end
+    jetons[1] = 'autre'
+    M.sendState(2)
+    equal(0, envois, 'pas de chef périmé')
+    jetons[1] = 'un'
+    local file = M.queueState
+    M.queueState = function(src) jetons[2] = 'autre' return file(src) end
+    M.sendState(2)
+    equal(0, envois, 'visite du destinataire changée en cours de préparation')
+    jetons[2] = 'deux'
+    M.sendState(1)
+    equal(0, envois, 'visite du membre changée pendant la préparation')
+end)
+
 check('a. joueur seul : play inscrit sans notice d erreur', function()
     local s = newServer()
     s.makePlayer(1)
@@ -723,7 +783,7 @@ check('c2. un non-chef ne peut pas annuler', function()
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     equal(2, s.partyOf(1).size, 'escouade 1+2')
     s.play(1, 'attack')
     -- Le joueur 2 est membre, pas chef.
@@ -741,7 +801,7 @@ check('d. escouade 1+2 inscrite ensemble', function()
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     equal(2, s.partyOf(1).size, 'escouade formée')
     equal(2, s.partyOf(2).size, 'escouade formée pour le membre')
     s.play(1, 'attack')
@@ -758,7 +818,7 @@ check('e. seuil, départ, retour et relancement', function()
     s.makePlayer(3)  -- observateur
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
 
     s.threshold()
@@ -804,7 +864,7 @@ check('f. CanJoin false bloque le seuil', function()
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     local beforeModes = s.setModeCount()
     local beforeLaunch = s.launchingCount()
@@ -820,7 +880,7 @@ check('g. un membre hors lobby n est pas compté ni lancé', function()
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     equal(2, s.queueOf(1).size, 'deux joueurs inscrits')
 
@@ -845,11 +905,11 @@ check('h. pick ne coupe pas deux escouades de 2', function()
     -- Première escouade : 1+2.
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local party1 = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = party1, accept = true })
+    s.accepter(2, party1)
     -- Deuxième escouade : 3+4.
     s.callNet('gf_lobby:invite', 3, { id = 4 })
     local party2 = s.stateOf(3).party.id
-    s.callNet('gf_lobby:respondInvite', 4, { partyId = party2, accept = true })
+    s.accepter(4, party2)
     s.play(1, 'attack')
     s.play(3, 'attack')
     equal(4, s.queueOf(1).size, 'quatre joueurs dans la file')
@@ -915,7 +975,7 @@ check('i. RegisterSquads enregistre les deux escouades avant SetMode', function(
     -- Escouade {1, 2}.
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     -- Joueur 3 seul dans sa propre escouade.
     s.play(1, 'attack')
     s.play(3, 'attack')
@@ -938,7 +998,7 @@ check('i. RegisterSquads enregistre les deux escouades avant SetMode', function(
     equal(true, s.setModeFor(3, 'attack'), 'SetMode pour 3')
 end)
 
-check('j. un RegisterSquads qui lève une erreur n empêche pas les SetMode', function()
+check('j. un RegisterSquads qui échoue laisse les groupes intacts et en attente', function()
     local s = newServer()
     s.min(2)
     -- Remplacement de la méthode du faux export avant le seuil.
@@ -950,15 +1010,17 @@ check('j. un RegisterSquads qui lève une erreur n empêche pas les SetMode', fu
     s.makePlayer(3)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     s.play(3, 'attack')
 
     s.threshold()
 
-    equal(true, s.setModeFor(1, 'attack'), 'SetMode pour 1 malgré l erreur')
-    equal(true, s.setModeFor(2, 'attack'), 'SetMode pour 2 malgré l erreur')
-    equal(true, s.setModeFor(3, 'attack'), 'SetMode pour 3 malgré l erreur')
+    equal(0, s.setModeCount(), 'aucun départ sans confirmation des escouades')
+    for i = 1, 3 do
+        equal(true, s.queueOf(i).joined, 'priorité conservée')
+        equal(false, s.partyOf(i).launching, 'aucune attente bloquée')
+    end
 end)
 
 -- ---------------------------------------------------------------------------
@@ -981,6 +1043,7 @@ check('k. ForceLaunchQueue lance une escouade solo sous le seuil', function()
     equal(true, s.setModeFor(1, 'attack'), 'SetMode pour le joueur 1')
     local registerCalls = s.registerCalls()
     equal(1, #registerCalls, 'un seul appel à RegisterSquads')
+    equal(true, registerCalls[1].force, 'essai déclaré avant le premier SetMode')
     assert(memesEscouades({ { 1 } }, registerCalls[1].escouades),
         'RegisterSquads doit recevoir l escouade {1}')
     local premierSetMode = s.firstSetModeIndex()
@@ -997,11 +1060,11 @@ check('l. ForceLaunchQueue respecte la limite et l ordre FIFO', function()
     -- Première escouade inscrite : 1+2.
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local party1 = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = party1, accept = true })
+    s.accepter(2, party1)
     -- Deuxième escouade inscrite : 3+4.
     s.callNet('gf_lobby:invite', 3, { id = 4 })
     local party2 = s.stateOf(3).party.id
-    s.callNet('gf_lobby:respondInvite', 4, { partyId = party2, accept = true })
+    s.accepter(4, party2)
     s.play(1, 'attack')
     s.play(3, 'attack')
     equal(4, s.queueOf(1).size, 'quatre joueurs dans la file')
@@ -1040,13 +1103,122 @@ check('m. ForceLaunchQueue sans cible ou limite invalide renvoie 0', function()
     equal(beforeModes, s.setModeCount(), 'aucun SetMode après un retour 0')
 end)
 
+local function changerVisite(s, src)
+    local joueurs = s.env.GfLobbyEtat.Players
+    local copie, base = {}, s.env.exports.gf_db
+    for cle, valeur in pairs(joueurs[src]) do copie[cle] = valeur end
+    copie.jeton = 'visite renouvelée'
+    joueurs[src] = copie
+    local session = base.Session
+    function base:Session(id)
+        if id == src then return copie.identifier, copie.jeton, copie.uid end
+        return session(self, id)
+    end
+end
+
+for _, changement in ipairs({ 'départ', 'remplacement', 'nouveau jeton' }) do
+    check('transfert différé après ' .. changement, function()
+        local s = newServer()
+        s.makePlayer(1)
+        s.makePlayer(2)
+        s.callNet('gf_lobby:invite', 1, { id = 2 })
+        s.accepter(2, s.partyOf(1).id)
+        s.play(1, 'attack')
+        equal(2, s.forceLaunch(30), 'sélection initiale')
+        if changement == 'départ' then
+            s.callNet('gf_lobby:leaveParty', 2)
+        elseif changement == 'remplacement' then
+            s.env.source = 2
+            s.callEvent('playerDropped')
+            s.env.source = nil
+            s.makePlayer(2)
+        else
+            changerVisite(s, 2)
+        end
+        s.env.GfLobbyEtat.Votes[2] = 'a'
+        s.flushTimers()
+        equal(false, s.setModeFor(2, 'attack'), 'aucun transfert du joueur sorti de la sélection')
+        equal('a', s.env.GfLobbyEtat.Votes[2], 'un autre vote reste intact')
+        for _, call in ipairs(s.registerCalls()) do
+            for _, groupe in ipairs(call.escouades) do
+                for _, id in ipairs(groupe) do assert(id ~= 2, 'inscription tardive du joueur parti') end
+            end
+        end
+        if changement == 'nouveau jeton' then
+            equal(false, s.setModeFor(1, 'attack'), 'une escouade restée groupée ne doit pas être scindée')
+        end
+    end)
+end
+
+check('fermer la confirmation après départ sans toucher à une autre visite', function()
+    for _, renouvelle in ipairs({ false, true }) do
+        local s = newServer()
+        s.env.Config.Matchmaking.readySeconds = 10
+        s.min(2)
+        s.makePlayer(1)
+        s.makePlayer(2)
+        s.callNet('gf_lobby:invite', 1, { id = 2 })
+        s.accepter(2, s.partyOf(1).id)
+        s.play(1, 'attack')
+        s.tick()
+        equal('found', s.dialogues[2].phase, 'partie trouvée')
+        s.callNet('gf_lobby:leaveParty', 2)
+        if renouvelle then changerVisite(s, 2) end
+        s.dialogues[2] = {}
+        s.tick()
+        if renouvelle then
+            equal(nil, s.dialogues[2].phase, 'aucun envoi vers une autre visite')
+        else
+            equal('retry', s.dialogues[2].phase, 'fenêtre fermée sur la même visite')
+        end
+        equal('retry', s.dialogues[1].phase, 'fenêtre fermée sur le chef')
+    end
+end)
+
+check('annuler et rechercher à nouveau exige une nouvelle confirmation', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(1)
+    s.makePlayer(1)
+    s.play(1, 'attack')
+    s.tick()
+    local initial = s.dialogues[1].token
+    s.callNet('gf_lobby:acceptMatch', 1, initial)
+    s.cancel(1)
+    s.play(1, 'attack')
+    s.tick()
+    equal('retry', s.dialogues[1].phase, 'ancienne confirmation fermée')
+    s.tick()
+    equal('found', s.dialogues[1].phase, 'nouveau ticket')
+    equal(false, s.dialogues[1].accepted, 'aucune confirmation héritée')
+    assert(s.dialogues[1].token ~= initial)
+end)
+
+check('une confirmation ne peut pas servir après changement de visite', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(1)
+    s.env.exports.gf_attack.PrepareMatch = function() return true end
+    s.makePlayer(1)
+    s.play(1, 'attack')
+    s.tick()
+    s.callNet('gf_lobby:acceptMatch', 1, 1)
+    s.tick()
+    changerVisite(s, 1)
+    s.callNet('gf_lobby:voteMap', 1, { token = 1, id = 'a' })
+    equal(nil, s.env.GfLobbyEtat.Votes[1], 'vote de la visite précédente refusé')
+    s.advance(20000)
+    s.tick()
+    equal(0, s.setModeCount(), 'nouvelle confirmation nécessaire')
+end)
+
 check('n. l escouade revient hors file après un lancement forcé et un retour lobby', function()
     local s = newServer()
     s.makePlayer(1)
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     equal(2, s.forceLaunch(30), 'deux joueurs lancés')
     s.flushTimers()
@@ -1189,7 +1361,7 @@ check('v. vote : deux joueurs inscrits votent pour des cartes distinctes', funct
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     s.vote(1, 'a')
     s.vote(2, 'b')
@@ -1205,7 +1377,7 @@ check('w. vote : revoter la même carte retire le vote, id inconnu refusé', fun
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     s.vote(1, 'a')
     s.vote(2, 'b')
@@ -1230,7 +1402,7 @@ check('x. lancement : SetNextMap avant l enregistrement et le premier SetMode', 
     s.makePlayer(3)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     s.play(3, 'attack')
     s.vote(1, 'a')
@@ -1275,7 +1447,7 @@ check('y. égalité : le gagnant suit math.random', function()
         s.makePlayer(2)
         s.callNet('gf_lobby:invite', 1, { id = 2 })
         local partyId = s.stateOf(1).party.id
-        s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+        s.accepter(2, partyId)
         s.play(1, 'attack')
         s.vote(1, 'a')
         s.vote(2, 'b')
@@ -1300,7 +1472,7 @@ check('z. aucun vote : SetNextMap jamais appelé mais escouades enregistrées', 
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     s.threshold()
     equal(0, #s.setNextMapCalls, 'aucun appel à SetNextMap')
@@ -1315,7 +1487,7 @@ check('aa. annulation par le chef : votes de l escouade effacés', function()
     s.makePlayer(2)
     s.callNet('gf_lobby:invite', 1, { id = 2 })
     local partyId = s.stateOf(1).party.id
-    s.callNet('gf_lobby:respondInvite', 2, { partyId = partyId, accept = true })
+    s.accepter(2, partyId)
     s.play(1, 'attack')
     s.vote(1, 'a')
     s.vote(2, 'b')
@@ -1339,9 +1511,10 @@ check('personnage sans nom : le pseudo FiveM est affiché partout', function()
     equal('Joueur1', s.partyOf(1).leaderName, 'chef : pseudo FiveM')
     equal('Joueur1', s.stateOf(1).me.displayName, 'profil : nom affiché transmis à la page')
     -- Profil Steam ou Discord trouvé (cfx_serveur.lua) : son pseudo est affiché.
-    s.env.GfLobbyEtat.Cfx[1] = { source = 'steam', pseudo = 'NomSteam' }
+    local profil = { source = 'steam', pseudo = 'NomSteam' }
+    s.env.GfLobbyEtat.profil = function(src) if src == 1 then return profil end end
     equal('NomSteam', s.env.GfLobbyEtat.displayNameOf(1), 'nom affiché : pseudo Steam ou Discord')
-    s.env.GfLobbyEtat.Cfx[1] = { source = 'steam' }
+    profil = { source = 'steam' }
     equal('Joueur1', s.env.GfLobbyEtat.displayNameOf(1), 'profil sans pseudo : pseudo FiveM')
 end)
 
@@ -1370,6 +1543,36 @@ check('Domination : file indépendante, douze confirmations et vote Nuketown',fu
     equal(12,s.setModeCount(),'seuls les joueurs Domination sont transférés')
 end)
 
+check('un essai direct prend toute l’escouade du staff et confirme sa demande', function()
+    local s=newServer()
+    for i=1,3 do s.makePlayer(i) end
+    s.callNet('gf_lobby:invite',1,{id=2})
+    s.accepter(2, s.partyOf(1).id)
+    s.play(3,'attack')
+    local total = s.forceLaunch(2,1,'essai-7')
+    equal(2,total,'les deux membres prioritaires')
+    local second,traite=s.forceLaunch(30,1,'essai-8')
+    equal(-1,second,'un lancement à la fois')
+    equal(true,traite,'aucun repli en solo pendant le transfert')
+    s.flushTimers()
+    local appel=s.registerCalls()[1] or {}
+    equal('essai-7',appel.cle,'même demande à la confirmation')
+    assert(memesEscouades({{1,2}},appel.escouades))
+    equal(true,s.queueOf(3).joined,'priorité du suivant retenue')
+end)
+
+check('Domination immédiate relève du mode réservé, sans lancement Attaque différé', function()
+    local s = newServer()
+    s.makePlayer(1)
+    s.play(1,'domination')
+    s.env.exports.gf_domination = { PrepareMatch = function(_, _, carte, force)
+        return carte == 'nuketown' and force == true
+    end }
+    local total, traite = s.forceLaunch(30, 1)
+    equal(1, total, 'essai Domination')
+    equal(true, traite, 'ne pas basculer le staff en Attaque après 2,5 s')
+end)
+
 check('Domination : lancement solo du staff depuis la bonne file',function()
     local s=newServer()
     s.env.Config.Matchmaking.readySeconds=10
@@ -1388,6 +1591,60 @@ check('Domination : lancement solo du staff depuis la bonne file',function()
     s.advance(10000)
     s.tick()
     equal('nuketown',resultat,'test staff')
+end)
+
+check('les cartes reprennent les bornes du serveur indépendamment du mode en file', function()
+    local s = newServer()
+    local cfg = s.env.Config.Matchmaking
+    cfg.dominationMin, cfg.dominationMax = 14, 18
+    cfg.attackMin, cfg.attackMax = 22, 27
+    s.makePlayer(1)
+    local modes = {}
+    for _, mode in ipairs(s.stateOf(1).modes) do modes[mode.id] = mode end
+    equal(14, modes.domination.queueMin, 'seuil Domination')
+    equal(18, modes.domination.queueMax, 'plafond Domination')
+    equal(22, modes.attack.queueMin, 'seuil Attaque')
+    equal(27, modes.attack.queueMax, 'plafond Attaque')
+    equal(nil, modes.redzone.queueMin, 'entrée directe en Redzone')
+end)
+
+check('la zone de Redzone garde son rayon pendant la partie', function()
+    local s = newServer()
+    s.makePlayer(1)
+    for _, mode in ipairs(s.stateOf(1).modes) do
+        if mode.id == 'redzone' then
+            return contains(mode.description, 'rayon fixe', 'règle de Redzone')
+        end
+    end
+    error('Redzone absente')
+end)
+
+check('deux escouades sans vote utilisent une des propositions, le reste du lobby attend', function()
+    local s = newServer()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(2)
+    for i = 1, 3 do s.makePlayer(i) end
+    local resultat
+    s.env.exports.gf_attack.PrepareMatch = function(_, groupes, carte, force)
+        assert(not force and #groupes == 2)
+        resultat = carte
+        return true
+    end
+    for i = 1, 2 do s.play(i, 'attack') end
+    s.tick()
+    for i = 1, 2 do s.callNet('gf_lobby:acceptMatch', i, s.dialogues[i].token) end
+    s.tick()
+    local propositions = s.dialogues[1]
+    equal('vote', propositions.phase, 'scrutin ouvert')
+    s.advance(10000)
+    s.tick()
+    local presente = false
+    for _, carte in ipairs(propositions.maps) do
+        if carte.id == resultat then presente = true end
+    end
+    assert(presente and resultat, 'carte tirée parmi les propositions')
+    equal(2, s.setModeCount(), 'deux participants')
+    equal(false, s.setModeFor(3, 'attack'), 'aucune inscription implicite')
 end)
 
 check('confirmation, retardataire, vote isolé et majorité', function()
@@ -1421,6 +1678,37 @@ check('confirmation, retardataire, vote isolé et majorité', function()
     equal('b',winner,'majorité')
     equal(21,s.setModeCount(),'21 participants')
 end)
+
+for _, absent in ipairs({1, 2}) do
+    check('une confirmation manquante conserve l’escouade entière, absent ' .. absent, function()
+        local s = newServer()
+        s.env.Config.Matchmaking.readySeconds = 10
+        s.min(3)
+        for i = 1, 3 do s.makePlayer(i) end
+        local partyId = s.partyOf(1).id
+        s.callNet('gf_lobby:invite', 1, { id = 2 })
+        s.accepter(2, partyId)
+        s.play(1,'attack')
+        s.play(3,'attack')
+        s.tick()
+        for i = 1, 3 do
+            if i ~= absent then s.callNet('gf_lobby:acceptMatch', i, 1) end
+        end
+        s.advance(10000)
+        s.tick()
+        equal(0,s.setModeCount(),'aucun transfert incomplet')
+        for i = 1, 2 do
+            equal(partyId, s.partyOf(i).id, 'même escouade')
+            equal(2, s.partyOf(i).size, 'toujours ensemble')
+            equal(false, s.queueOf(i).joined, 'réinscription du chef requise')
+            equal('afk', s.dialogues[i].phase, 'délai expliqué')
+        end
+        equal(true,s.queueOf(3).joined,'priorité du groupe prêt inchangée')
+        s.play(1,'attack')
+        s.tick()
+        equal(3, s.dialogues[1].total, 'le groupe revient entier')
+    end)
+end
 
 check('AFK retiré sans perdre les joueurs prêts', function()
     local s = newServer()
@@ -1466,6 +1754,242 @@ check('startround solo depuis le lobby, confirmation et vote complets', function
     s.callEvent('gf:modeJoined', 1, 'attack')
     s.callEvent('gf:modeJoined', 1, 'lobby')
     equal(false,s.queueOf(1).joined,'admin de retour hors file')
+end)
+
+-- L'UID public peut coïncider avec la route d'un autre joueur.
+local function serveurVisites()
+    local s, comptes = newServer(), { [7] = 31, [31] = 7, [2] = 81234 }
+    local visites, paquet = {}, {}
+    local function session(route)
+        local uid = comptes[route]
+        if uid then return 'fivem:' .. (99000 + uid), visites[route] or ('passage-' .. uid), uid end
+    end
+    s.env.exports.gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }, session)
+    s.seaux = {}
+    s.env.SetPlayerRoutingBucket = function(route, numero) s.seaux[route] = numero end
+    local emettre = s.env.TriggerClientEvent
+    s.env.TriggerClientEvent = function(nom, route, data)
+        assert(comptes[route] ~= nil, 'envoi hors visite active vers ' .. tostring(route))
+        paquet[#paquet+1] = { nom = nom, route = route, data = data }
+        emettre(nom, route, data)
+    end
+    function s.dernier(nom, route)
+        for i = #paquet, 1, -1 do
+            local r = paquet[i]
+            if nom == r.nom and route == r.route then return r.data end
+        end
+    end
+    function s.moteur(nom, route, ...)
+        s.env.source = route
+        s.callEvent(nom, ...)
+        s.env.source = nil
+    end
+    function s.renouveler(route, uid, jeton, reprise)
+        comptes[route], visites[route] = uid, jeton
+        if reprise then
+            local compte = session(route)
+            s.moteur('gf_db:sessionRouverte', 0, route, compte, jeton)
+        else
+            s.moteur('playerJoining', route)
+            s.makePlayer(route)
+        end
+    end
+    function s.grouper()
+        local partyId = s.partyOf(7).id
+        s.callNet('gf_lobby:invite', 7, { id = 7 })
+        s.accepter(31, partyId)
+        equal(2, s.partyOf(7).size, 'groupe formé')
+        return partyId
+    end
+    for _, route in ipairs({ 7, 31, 2 }) do
+        s.moteur('playerJoining', route)
+        s.makePlayer(route)
+    end
+    s.flushTimers()
+    return s, s.env.GfLobbyEtat, comptes, visites
+end
+
+check('deux UID et adresses inversés dans le lobby, les votes et les invitations', function()
+    local s, etat = serveurVisites()
+    equal(nil, etat.Players[2], 'aucune fiche indexée par une simple route')
+    equal(81234, etat.Players[81234].uid, 'troisième UID')
+    equal(31, etat.Players[31].uid, 'fiche du premier compte')
+    local groupe = s.grouper()
+    local party = etat.Parties[groupe]
+    equal(31, party.leader, 'chef par UID')
+    equal(7, party.members[2], 'coéquipier par UID')
+    equal(7, s.partyOf(7).members[1].route, 'adresse du premier personnage')
+    equal(31, s.partyOf(7).members[2].route, 'adresse du second personnage')
+    equal('Joueur7', s.partyOf(31).leaderName, 'nom du chef')
+    equal(s.env.Config.BucketBase + groupe, s.seaux[31], 'monde du destinataire')
+    s.callNet('gf_lobby:requestPlayers', 7)
+    local liste = assert(s.dernier('gf_lobby:players', 7)).players
+    equal(1, #liste, 'un autre groupe')
+    equal(81234, liste[1].id, 'UID du joueur à inviter')
+    s.callNet('gf_lobby:invite', 31, { id = 81234 })
+    equal(7, etat.Invites[81234].from, 'auteur de la seconde invitation')
+    equal(7, s.dernier('gf_lobby:invite', 2).from.id, 'auteur vu par le destinataire')
+    s.play(7, 'attack')
+    s.vote(31, 'b')
+    equal('b', etat.Votes[7], 'vote par UID')
+    equal(nil, etat.Votes[31], 'le chef ne vote pas')
+    equal(2, s.forceLaunch(30), 'groupe complet')
+    s.flushTimers()
+    equal('b', s.setNextMapCalls[1].id, 'vote décompté')
+    equal(7, s.registerCalls()[1].escouades[1][1], 'adresse du chef pour le mode')
+    equal(31, s.registerCalls()[1].escouades[1][2], 'adresse du membre pour le mode')
+    assert(s.setModeFor(7, 'attack') and s.setModeFor(31, 'attack') and not s.setModeFor(2, 'attack'))
+end)
+
+for _, meme in ipairs({ false, true }) do
+    check('une réattribution ne transmet ni escouade ni invitation, même compte ' .. tostring(meme), function()
+        local s, etat = serveurVisites()
+        local groupe = s.grouper()
+        s.callNet('gf_lobby:invite', 31, { id = 81234 })
+        s.play(7, 'attack')
+        s.vote(31, 'a')
+        local uid = meme and 7 or 991
+        s.renouveler(31, uid, 'suivante')
+        equal(uid, s.stateOf(31).me.id, 'arrivée sans départ annoncé')
+        equal(1, s.partyOf(7).size, 'escouade initiale nettoyée')
+        equal(1, s.partyOf(31).size, 'nouvel arrivant seul')
+        assert(s.partyOf(31).id ~= groupe and not s.queueOf(31).joined)
+        equal(nil, etat.Invites[81234], 'ancienne invitation retirée')
+        equal(nil, etat.Votes[7], 'ancien vote retiré')
+        s.moteur('playerDropped', 31)
+        s.flushTimers()
+        assert(etat.Players[uid] and etat.Players[uid].inLobby, 'le départ tardif ne ferme pas la visite active')
+        s.play(31, 'attack')
+        equal(true, s.queueOf(31).joined, 'réinscription possible')
+    end)
+end
+
+check('une demande périmée ne quitte pas la file ou le groupe existant', function()
+    local s, etat, _, visites = serveurVisites()
+    local groupe = s.grouper()
+    s.play(7, 'attack')
+    visites[7] = 'inconnue'
+    s.cancel(7)
+    s.callNet('gf_lobby:kickMember', 7, { id = 7 })
+    s.callNet('gf_lobby:leaveParty', 7)
+    local p = etat.Parties[groupe]
+    assert(p and p.members[1] == 7, 'le membre restant est toujours dans son groupe')
+    assert(etat.Queue.entries[groupe], 'une autre personne ne peut annuler la file')
+end)
+
+check('la réponse de profil suit la visite interrogée et la durée de présence', function()
+    local s, etat, _, visites = serveurVisites()
+    local groupe, reponse = s.grouper()
+    s.env.exports.gf_stats = { GetPlayerStats = function(_, route, suite)
+        equal(31, route, 'route de la cible')
+        reponse = suite
+    end }
+    s.callNet('gf_lobby:profile', 7, 7, 45)
+    assert(reponse)({ points = 23 })
+    local message = assert(s.dernier('gf_lobby:profileResult', 7))
+    equal(45, message.request, 'réponse corrélée')
+    equal(7, message.id, 'UID interrogé')
+    equal(10, message.stats.session, 'durée depuis playerJoining')
+    s.advance(2000)
+    s.callNet('gf_lobby:profile', 7, 7, 46)
+    visites[31] = 'reprise'
+    s.renouveler(31, 7, 'reprise', true)
+    reponse({ points = 34 })
+    equal(45, s.dernier('gf_lobby:profileResult', 7).request, 'ancien résultat refusé')
+    s.changerMode(31, 'lobby')
+    equal(groupe, etat.Players[7].partyId, 'le groupe est conservé après réouverture')
+    reponse = nil
+    s.advance(151) -- délai de protection entre deux demandes
+    s.callNet('gf_lobby:profile', 7, 7, 47)
+    assert(reponse, 'nouvelle demande transmise')({ points = 56 })
+    local dernier = assert(s.dernier('gf_lobby:profileResult', 7))
+    equal(47, dernier.request, 'nouvel appel autorisé')
+    equal(12, dernier.stats.session, 'durée de présence préservée')
+end)
+
+check('la diffusion différée ignore une route dont la visite a changé', function()
+    local s, _, _, visites = serveurVisites()
+    local envois = 0
+    local avant = s.env.TriggerClientEvent
+    s.env.TriggerClientEvent = function(nom, route, ...)
+        if route == 31 then envois = envois + 1 end
+        return avant(nom, route, ...)
+    end
+    s.play(7, 'attack')
+    visites[31] = 'changement'
+    s.flushTimers()
+    equal(0, envois, 'aucune diffusion à un remplaçant')
+end)
+
+check('la file avec confirmation conserve les UID distincts des adresses', function()
+    local s, etat = serveurVisites()
+    s.env.Config.Matchmaking.readySeconds = 10
+    s.min(2)
+    s.grouper()
+    s.play(7, 'attack')
+    s.tick()
+    local token = s.dialogues[7].token
+    for _, route in ipairs({ 7, 31 }) do s.callNet('gf_lobby:acceptMatch', route, token) end
+    s.tick()
+    s.callNet('gf_lobby:voteMap', 31, { token = token, id = 'a' })
+    equal('a', etat.Votes[7], 'vote avec confirmation')
+    local selection
+    s.env.exports.gf_attack.PrepareMatch = function(_, groupes, carte)
+        selection = { groupes = groupes, carte = carte }
+        return true
+    end
+    s.advance(10000)
+    s.tick()
+    equal('a', selection.carte, 'vote authentifié')
+    equal(7, selection.groupes[1][1], 'chef sur le moteur')
+    equal(31, selection.groupes[1][2], 'membre sur le moteur')
+    equal(2, s.setModeCount(), 'deux transferts')
+end)
+
+for _, accepter in ipairs({true, false}) do
+    check('une réponse tardive laisse intacte la nouvelle invitation, acceptation ' .. tostring(accepter), function()
+        local s, etat = serveurVisites()
+        s.env.os = { time = function() return s.env.GetGameTimer() // 1000 end }
+        local groupe = s.grouper()
+        s.advance(3000)
+        s.callNet('gf_lobby:invite', 7, { id = 81234 })
+        local ancienne = assert(s.dernier('gf_lobby:invite', 2))
+        s.renouveler(2, 81234, 'reprise', true)
+        s.makePlayer(2)
+        s.callNet('gf_lobby:invite', 31, { id = 81234 })
+        local offre = assert(s.dernier('gf_lobby:invite', 2))
+        assert(offre ~= ancienne and offre.partyId == groupe and ancienne.partyId == groupe)
+        local attente = assert(etat.Invites[81234])
+        local function repondre(ref, decision)
+            s.callNet('gf_lobby:respondInvite', 2, { partyId = groupe, accept = decision, inviteId = ref })
+        end
+        repondre(ancienne.inviteId, accepter)
+        equal(attente, etat.Invites[81234], 'la réponse en retard est ignorée')
+        assert(type(offre.inviteId) == 'string' and offre.inviteId ~= ancienne.inviteId)
+        assert(not offre.inviteId:find('fivem:',1,true) and not offre.inviteId:find('reprise',1,true))
+        repondre(nil, accepter)
+        repondre(offre.inviteId, 'non')
+        equal(attente, etat.Invites[81234], 'une réponse invalide ne retire pas l’offre')
+        repondre(offre.inviteId, accepter)
+        equal(nil, etat.Invites[81234], 'la réponse actuelle est prise en compte')
+        equal(accepter, etat.Players[81234].partyId == groupe, 'décision appliquée à la bonne offre')
+    end)
+end
+
+check('l’heure de première arrivée survit à la réouverture avant chargement', function()
+    local s, _, comptes, visites = serveurVisites()
+    comptes[4] = 811
+    s.moteur('playerJoining', 4)
+    s.advance(10000)
+    visites[4] = 'reprise'
+    s.renouveler(4, 811, 'reprise', true)
+    s.makePlayer(4)
+    s.env.exports.gf_stats = { GetPlayerStats = function(_, route, suite)
+        equal(4, route, 'route de la nouvelle fiche')
+        suite({})
+    end }
+    s.callNet('gf_lobby:profile', 4, 811, 11)
+    equal(15, assert(s.dernier('gf_lobby:profileResult', 4)).stats.session, 'durée depuis la première arrivée')
 end)
 
 print(('%d passed, %d failed'):format(passed, failed))

@@ -79,9 +79,9 @@ local function estNombreFini(valeur)
         and valeur ~= math.huge and valeur ~= -math.huge
 end
 
---- Décide si une anomalie doit être signalée pour le couple (src, cle).
+--- Décide si une anomalie doit être signalée pour le couple (uid, cle).
 --- L'état est une table fournie par l'appelant, structurée ainsi :
----   etat[src][cle] = { dernier = instant du dernier signalement, ignores = N }
+---   etat[uid][cle] = { dernier = instant du dernier signalement, ignores = N }
 --- `maintenant` vient de l'appelant (GetGameTimer() côté serveur), ce qui rend
 --- la fonction testable sans attendre. Un couple est signalé au plus une fois
 --- par intervalle de `intervalleMs` millisecondes ; à intervalle exactement
@@ -90,24 +90,24 @@ end
 --- signalement, sans jamais retarder le rétablissement lui-même.
 --- Retourne true, ignores (0 au premier signalement) ou false.
 --- @param etat table État mutable fourni par l'appelant
---- @param src number Identifiant joueur
+--- @param uid number Identifiant joueur
 --- @param cle string Clé de state bag
 --- @param maintenant number Instant courant (millisecondes)
 --- @param intervalleMs number Intervalle minimal entre deux signalements
 --- @return boolean Autorisation du signalement (false si entrée invalide)
 --- @return number|nil Nombre de rétablissements non signalés (si autorisé)
-function GardeEtat.signalable(etat, src, cle, maintenant, intervalleMs)
+function GardeEtat.signalable(etat, uid, cle, maintenant, intervalleMs)
     -- Validation défensive : aucune entrée invalide ne modifie l'état.
     if type(etat) ~= 'table' then return false end
-    if not estNombreFini(src) then return false end
+    if not estNombreFini(uid) then return false end
     if type(cle) ~= 'string' then return false end
     if not estNombreFini(maintenant) then return false end
     if not estNombreFini(intervalleMs) or intervalleMs < 0 then return false end
 
-    local joueur = etat[src]
+    local joueur = etat[uid]
     if type(joueur) ~= 'table' then
         joueur = {}
-        etat[src] = joueur
+        etat[uid] = joueur
     end
 
     local entree = joueur[cle]
@@ -136,8 +136,8 @@ end
 --- Oublie toutes les entrées d'un joueur (toutes ses clés et ses compteurs),
 --- typiquement à la déconnexion. Ne touche pas aux autres joueurs.
 --- @param etat table État mutable fourni par l'appelant
---- @param src number|nil Identifiant joueur
-function GardeEtat.oublier(etat, src)
-    if type(etat) ~= 'table' or src == nil then return end
-    etat[src] = nil
+--- @param uid number|nil Identifiant joueur
+function GardeEtat.oublier(etat, uid)
+    if type(etat) ~= 'table' or uid == nil then return end
+    etat[uid] = nil
 end

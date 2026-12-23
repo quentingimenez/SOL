@@ -1,5 +1,7 @@
 # ADR 0014 — Pass de combat v1
 
+> L’[ADR 0033](0033-compte-cfx.md) remplace les dispositions relatives à la clé de compte et au règlement des achats et récompenses.
+
 - **Statut** : accepté
 - **Date** : 2026-12-03
 - **Décideurs** : Warden696

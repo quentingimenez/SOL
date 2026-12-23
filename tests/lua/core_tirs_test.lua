@@ -28,7 +28,7 @@ local function partie(options)
     h.regle = function() return true end
     local reglages = { resource = 'gf_core', source = 1 }
     -- Comme le relais d'exports Cfx, retirer le receveur avant d'appeler la règle.
-    reglages.exports = { gf_test = { Regle = function(_, ...) return h.regle(...) end }, gf_inventory=options.inventory }
+    reglages.exports = { gf_db = require('visites')(), gf_test = { Regle = function(_, ...) return h.regle(...) end }, gf_inventory=options.inventory }
     reglages.globals = {
         print = function(ligne) h.logs[#h.logs + 1] = tostring(ligne) end,
         CancelEvent = function() h.annulations = h.annulations + 1 end,
@@ -59,12 +59,13 @@ local function partie(options)
     -- server.lua lit _G.Validation, _G.RateLimit… : le _G du bac à sable.
     sb.env._G = sb.env
     h.sb = sb
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
     sb:load(CORE .. 'config.lua')
     sb:load(CORE .. 'config_serveur.lua')
     sb:load(CORE .. 'config_degats.lua')
     if options.config then options.config(sb.env.Config) end
-    for _, fichier in ipairs({ 'validation', 'rate_limit', 'shot_validation', 'victimes', 'state_guard', 'modes',
-        'server_modes', 'apparition', 'server_apparition', 'server' }) do
+    for _, fichier in ipairs({ 'validation', 'rate_limit', 'shot_validation', 'victimes', 'state_guard', 'roles', 'joueurs', 'modes',
+        'server_modes', 'apparition', 'server_apparition', 'server_armes', 'server' }) do
         sb:load(CORE .. fichier .. '.lua')
     end
     sb.env.AddEventHandler('gf:hit', function(data) h.touches[#h.touches + 1] = data end)

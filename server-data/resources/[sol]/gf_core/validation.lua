@@ -116,18 +116,18 @@ end
 
 --- Dérive le tueur à créditer à partir du dernier dégât vu par le serveur.
 ---
---- `entree` = { src = tireur, at = GetGameTimer(), weapon = hash } ou nil.
+--- `entree` = { uid = tireur, at = GetGameTimer(), weapon = hash } ou nil.
 --- Le kill n'est crédité que si :
 ---   * le dégât a moins de `fenetre_ms` millisecondes ;
 ---   * le tireur est dans le même mode (`meme_mode`) ;
 ---   * le tireur n'est pas la victime.
 ---
---- Retourne (src, arme) ou (nil, nil).
+--- Retourne (uid, arme) ou (nil, nil).
 function Validation.tueurCreditable(entree, maintenant, fenetre_ms, meme_mode, victime)
     if type(entree) ~= 'table' then return nil, nil end
     if not estNombreFini(maintenant) or not estNombreFini(entree.at) then return nil, nil end
 
-    local tireur = math.tointeger(entree.src)
+    local tireur = math.tointeger(entree.uid)
     if not tireur or tireur <= 0 or tireur == victime then return nil, nil end
 
     local fenetre = tonumber(fenetre_ms)
@@ -153,7 +153,7 @@ function Validation.tueurValide(tueur, victime, mode, modes, deps)
     return tueur, false
 end
 
---- Kills enchaînés sans mourir : rend le rang de ce kill. `series[src]` = { count, last }.
+--- Kills enchaînés sans mourir : rend le rang de ce kill. `series[uid]` = { count, last }.
 function Validation.compterSerie(series, tueur, maintenant, fenetre_ms)
     local serie = series[tueur]
     if not serie or maintenant - serie.last > fenetre_ms then
@@ -171,12 +171,14 @@ end
 --   ped        : personnage déjà vu vivant depuis l'apparition (nil sinon)
 --   zeros      : lectures de vie à 0 de suite
 --   annonceDue : heure limite de l'annonce attendue après une mort constatée
+--   rotation   : attendre le premier signe de vie sur la nouvelle carte
 
 --- Vie ouverte à chaque apparition.
 function Validation.nouvelleVie(ancienne, maintenant, spectateur)
     return {
         depuis = maintenant, spectateur = spectateur and true or false, mort = false, zeros = 0,
         annonceDue = ancienne and ancienne.annonceDue,
+        rotation = ancienne and ancienne.rotation,
     }
 end
 
@@ -192,6 +194,9 @@ end
 --- Vrai si l'annonce du client concerne une mort déjà traitée.
 function Validation.annonceEnDouble(vie, maintenant)
     if not vie then return false end
+    -- Le moteur peut encore exposer l'ancienne santé après le changement
+    -- de carte. Il faut d'abord une preuve de la nouvelle apparition.
+    if vie.rotation then return true end
     local limite = vie.annonceDue
     vie.annonceDue = nil
     return vie.mort or (limite ~= nil and maintenant < limite)
@@ -201,6 +206,7 @@ end
 --- ratée). Vrai quand la mort est certaine : personnage vu vivant, puis à 0
 --- `regles.reads` fois de suite, hors de la grâce `regles.graceMs`.
 function Validation.constaterMort(vie, ped, raison, maintenant, regles)
+    if vie.rotation then return false end
     if raison == 'vivant' then
         vie.ped, vie.zeros = ped, 0
     elseif raison == 'mort' and vie.ped == ped then
@@ -211,26 +217,29 @@ function Validation.constaterMort(vie, ped, raison, maintenant, regles)
     return vie.zeros >= math.max(1, regles.reads) and maintenant - vie.depuis >= regles.graceMs
 end
 
---- Un passage de surveillance : appelle traiter(src, mode, maintenant) pour
---- chaque mort constatée. `lire(src)` rend le résultat de mortConfirmee. Une
+--- Un passage de surveillance : appelle traiter(uid, mode, maintenant) pour
+--- chaque mort constatée. `lire(uid)` rend le résultat de mortConfirmee. Une
 --- erreur (lecture ou traitement) ne cache que ce joueur, et les erreurs de
 --- traitement sont rendues. Une annonce en attente a déjà ses propres relectures.
-function Validation.surveillerMorts(modes, vies, enAttente, lire, maintenant, regles, traiter)
+function Validation.surveillerMorts(modes, vies, enAttente, lire, maintenant, regles, traiter, afficher)
     local morts, erreurs = {}, {}
-    for src, mode in pairs(modes) do
-        local vie = vies[src]
-        if mode ~= 'lobby' and vie and not vie.mort and not vie.spectateur and not enAttente[src] then
-            local _, _, raison, ped = pcall(lire, src)
+    for uid, mode in pairs(modes) do
+        local vie = vies[uid]
+        if mode ~= 'lobby' and vie and not vie.mort and not vie.spectateur and not enAttente[uid] then
+            local _, _, raison, ped = pcall(lire, uid)
             if Validation.constaterMort(vie, ped, raison, maintenant, regles) then
-                morts[#morts + 1] = { src = src, mode = mode, vie = vie }
+                morts[#morts + 1] = { uid = uid, mode = mode, vie = vie }
             end
         end
     end
     for _, m in ipairs(morts) do
         -- Traiter une mort peut faire réapparaître les suivants (fin de manche).
-        if vies[m.src] == m.vie and modes[m.src] == m.mode then
-            local ok, erreur = pcall(traiter, m.src, m.mode, maintenant)
-            if not ok then erreurs[#erreurs + 1] = ('%s : %s'):format(m.src, tostring(erreur)) end
+        if vies[m.uid] == m.vie and modes[m.uid] == m.mode then
+            local ok, erreur = pcall(traiter, m.uid, m.mode, maintenant)
+            if not ok then
+                local public = afficher and afficher(m.uid) or '?'
+                erreurs[#erreurs + 1] = ('UID %s : %s'):format(public, tostring(erreur))
+            end
         end
     end
     return erreurs

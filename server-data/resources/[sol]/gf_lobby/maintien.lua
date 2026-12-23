@@ -19,7 +19,7 @@ local function filtrer(membres)
     end
     for _, membre in ipairs(membres) do
         if not GFLobbyScene.visible(slot, membre.slot) then
-            ids[#ids + 1] = membre.id
+            if type(membre.route) == 'number' then ids[#ids + 1] = membre.route end
         end
     end
     return ids

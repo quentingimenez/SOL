@@ -30,7 +30,7 @@ local function serverScripts()
     return list
 end
 
-local function license(src) return ('license:%040x'):format(src) end
+local function compte(src) return ('fivem:%d'):format(300000 + src) end
 
 -- Un serveur neuf. `db` et `files` se passent d'un serveur à l'autre pour
 -- simuler un redémarrage.
@@ -42,7 +42,7 @@ local function newServer(options)
         dbReady = options.dbReady ~= false, admin = false,
     }
     local threads, commands = {}, {}
-    local identifierOf = options.identifierOf or license
+    local identifierOf = options.identifierOf or compte
 
     local sb
     sb = F.sandbox({
@@ -55,7 +55,7 @@ local function newServer(options)
                 CountPlayersInMode = function() return 0 end,
                 Peut = function() return s.admin end,
             },
-            gf_db = { Pret = function() return s.dbReady end },
+            gf_db = require('comptes')({ Pret = function() return s.dbReady end }, identifierOf),
         },
         overrides = {
             print = function(text) s.logs[#s.logs + 1] = tostring(text) end,
@@ -88,11 +88,12 @@ local function newServer(options)
                 return list
             end,
             GetPlayerName = function(src) return s.online[tonumber(src)] and ('Joueur%d'):format(src) or nil end,
-            GetPlayerIdentifiers = function(src) return { 'ip:0.0.0.0', identifierOf(src) } end,
+            GetPlayerIdentifiers = function(src) return { 'ip:0.0.0.0', 'license:ab' .. src, identifierOf(src) } end,
             RegisterCommand = function(name, fn) commands[name] = fn end,
         },
     })
     s.sb = sb
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
     for _, name in ipairs(serverScripts()) do sb:load(RESOURCE .. name) end
 
     -- Fait avancer chaque thread jusqu'à son prochain Wait.
@@ -311,13 +312,14 @@ test('date forgée', function()
     end
 end)
 
-test('identifiant de session', function()
+test('aucun personnage sans compte Cfx', function()
     local s = newServer({ identifierOf = function(src) return 'ip:10.0.0.' .. src end })
     s.settle()
     s.join(1)
     s.create(1)
     s.settle()
-    T.equal(s.me(1).character and s.me(1).character.seed, 77, 'sans identifiant stable : personnage de session')
+    T.equal(s.last('gf_lobby:state', 1), nil, 'sans Cfx aucun état de session')
+    T.equal(s.last('gf_lobby:createResult', 1), nil, 'sans Cfx aucun personnage')
     T.equal(s.db.writes + s.db.reads, 1, 'sans identifiant stable : aucune requête pour ce joueur')
 end)
 
@@ -372,6 +374,17 @@ test('changement de mode pendant la lecture', function()
     T.equal(s.me(1).character and s.me(1).character.seed, 77, 'retour au lobby : personnage déjà lu')
 end)
 
+test('aucun numéro de connexion dans le nom de secours', function()
+    local s = newServer({ identifierOf = function(src) return compte(src), 'jeton', 876 end })
+    s.join(423)
+    s.settle()
+    s.sb.env.GetPlayerName = function() return nil end
+    T.equal(s.sb.env.GfLobbyEtat.nomPersonnage(876), 'Joueur', 'nom de personnage anonyme')
+    s.sb.env.GfLobbyEtat.sendState(876)
+    s.settle()
+    T.equal(s.me(423).name, 'Joueur', 'nom de profil anonyme')
+end)
+
 test('joueurs déjà connectés au démarrage de la ressource', function()
     local first = withCharacter(1)
     local s = newServer({ db = first.db })
@@ -412,7 +425,7 @@ for _, case in ipairs({
         s.edit(1, 3)
         s.settle()
         T.equal(s.stored(1).skin, 3, case[1] .. ' : retouche possible après le retour')
-        T.check(not s.logged('license:'), case[1] .. ' : aucun identifiant dans le journal')
+        T.check(not s.logged('license:') and not s.logged('fivem:'), case[1] .. ' : aucun identifiant dans le journal')
     end)
 end
 
@@ -472,13 +485,62 @@ test('départ pendant l\'écriture', function()
     s.drop(1)
     s.db.mode = 'ok'
     s.join(1)
-    T.equal(s.me(1).character and s.me(1).character.skin, 4, 'revenu avant la confirmation : il retrouve sa retouche')
+    T.equal(s.me(1).character and s.me(1).character.skin, 1, 'aucune retouche non confirmée diffusée')
     s.drop(1)
     s.db:release()
     s.settle()
     T.equal(s.stored(1).skin, 4, 'l\'écriture finit après son départ')
+    s.join(1)
+    s.settle()
+    T.equal(s.me(1).character.skin, 4, 'après confirmation il retrouve sa retouche')
     T.equal((s.last('gf_lobby:appearanceResult', 1) or {}).ok, nil, 'la réponse ne part pas vers un joueur parti')
 end)
+
+test('resetchar confirmé après départ reste journalisé', function()
+    local s = withCharacter(1)
+    local trace
+    s.sb.env.GetResourceState = function() return 'started' end
+    s.sb.env.exports.gf_admin = { PreparerAction = function(_, _, action, cible)
+        local nom = s.sb.env.GetPlayerName(cible)
+        return function() trace = { action, nom } end
+    end }
+    s.db.mode = 'late'
+    s.command('resetchar', 0, '1')
+    s.drop(1)
+    s.db:release()
+    s.settle()
+    T.equal(trace, nil, 'aucune trace de succès avant la relecture')
+    T.equal(#s.db.held, 1, 'relecture de la réinitialisation en attente')
+    s.db.mode = 'ok'
+    s.db:release()
+    s.settle()
+    T.check(trace and trace[1] == 'resetchar' and trace[2] == 'Joueur1', 'trace de la visite initiale')
+end)
+
+for _, route in ipairs({ 1, 9 }) do
+    test('resetchar et renouvellement pendant la préparation de la trace ' .. route, function()
+        local jetons = { [1] = 'cible', [9] = 'admin' }
+        local s = newServer({ identifierOf = function(src) return compte(src), jetons[src], src end })
+        s.settle()
+        s.join(1)
+        s.settle()
+        s.create(1)
+        s.settle()
+        s.online[9], s.admin = true, true
+        local preparer, tracer = 0, 0
+        s.sb.env.GetResourceState = function() return 'started' end
+        s.sb.env.exports.gf_admin = { PreparerAction = function()
+            preparer = preparer + 1
+            jetons[route] = 'nouvelle'
+            return function() tracer = tracer + 1 end
+        end }
+        s.command('resetchar', 9, '1')
+        s.settle()
+        T.equal(preparer, 1, 'préparation exécutée')
+        T.equal(tracer, 0, 'aucune annonce après remplacement')
+        T.equal((s.stored(1) or {}).seed, 77, 'aucune suppression après remplacement')
+    end)
+end
 
 test('resetchar pendant une panne', function()
     local s = withCharacter(1)
@@ -494,6 +556,82 @@ test('resetchar pendant une panne', function()
     s.wait(RETRY + TIMEOUT)
     T.equal(s.stored(1).seed, 77, 'provisoire : ligne intacte')
 end)
+
+-- Une écriture envoyée à l'arrêt peut arriver après la première lecture
+-- du lobby redémarré. Elle ne doit pas faire confirmer une valeur refusée.
+for _,moment in ipairs({'avant', 'après'}) do
+    for _,action in ipairs({'retouche','réinitialisation'}) do
+        test('redémarrage '..moment..' '..action, function()
+            local a = withCharacter(1)
+            a.db.mode = 'late'
+            a.edit(1, 2)
+            a.call('onResourceStop', 1, 'gf_lobby')
+            T.equal(#a.db.held, 2, 'ancienne retouche et dernière tentative en attente')
+            a.db.mode = 'ok'
+            local b = newServer({ db = a.db })
+            b.settle()
+            b.join(1)
+            b.settle()
+            T.equal(b.me(1).character.skin, 1, 'lecture avant la fin de la retouche')
+            if moment == 'avant' then
+                b.db:release()
+                b.settle()
+                T.equal(b.stored(1).skin, 2, 'ancienne écriture reçue après la lecture')
+            end
+            if action == 'retouche' then b.edit(1, 3) else b.command('resetchar', 0, '1') end
+            b.settle()
+            if moment == 'après' then b.db:release() b.settle() end
+            local attendu
+            if action == 'retouche' then attendu = 3 end
+            T.equal((b.me(1).character or {}).skin, attendu, 'validation affichée '..moment..' '..action)
+            T.equal((b.stored(1) or {}).skin, attendu, 'données persistées '..moment..' '..action)
+            b.drop(1)
+            b.join(1)
+            b.settle()
+            T.equal((b.me(1).character or {}).skin, attendu, 'reconnexion '..moment..' '..action)
+        end)
+    end
+end
+
+-- Un refus crée un trou dans la suite locale des révisions. Une requête
+-- envoyée à l'arrêt ne doit pas pouvoir franchir une écriture du nouveau lobby.
+for _, panne in ipairs({ 'error', 'silent', 'late' }) do
+    for _, action in ipairs({ 'retouche', 'reset' }) do
+        test('redémarrage après ' .. panne .. ' et ' .. action, function()
+            local a = withCharacter(1)
+            a.db.mode = panne
+            a.edit(1, 2)
+            a.wait(TIMEOUT)
+            T.equal(a.last('gf_lobby:appearanceResult', 1).ok, false, 'première panne visible')
+            a.db.mode = 'late'
+            a.edit(1, 3)
+            a.call('onResourceStop', 1, 'gf_lobby')
+            T.check(#a.db.held >= 2, 'ancienne écriture encore en transit')
+            a.db.mode = 'ok'
+            local b = newServer({ db = a.db })
+            b.settle()
+            b.join(1)
+            b.settle()
+            T.equal(b.me(1).character.skin, 1, 'apparence relue au démarrage')
+            local attendu
+            if action == 'retouche' then
+                attendu = 4
+                b.edit(1, attendu)
+            else
+                b.command('resetchar', 0, '1')
+            end
+            b.settle()
+            T.equal((b.stored(1) or {}).skin, attendu, 'modification du nouveau lobby')
+            b.db:release()
+            b.settle()
+            T.equal((b.stored(1) or {}).skin, attendu, 'écriture précédente écartée')
+            b.drop(1)
+            b.join(1)
+            b.settle()
+            T.equal((b.me(1).character or {}).skin, attendu, 'dernière valeur conservée')
+        end)
+    end
+end
 
 test('arrêt de la ressource', function()
     local s = withCharacter(1)
@@ -523,6 +661,55 @@ test('resetchar', function()
     T.equal(s.me(1).character, nil, 'resetchar : toujours sans personnage après reconnexion')
 end)
 
+test('reprise du lobby après réouverture des comptes sans déconnexion', function()
+    local visite = 'avant'
+    local s = newServer({ identifierOf = function(src) return compte(src), visite, 100 + src end })
+    s.settle()
+    s.join(1)
+    s.settle()
+    s.create(1)
+    s.settle()
+    local ancien = s.last('gf_lobby:state', 1)
+    local etat = s.sb.env.GfLobbyEtat
+    local initiale = etat.Players[101].partyId
+    local lire, pendant = etat.loadCharacter
+    etat.loadCharacter = function(src, joueur)
+        pendant = joueur.partyId
+        lire(src, joueur)
+    end
+    visite = 'apres'
+    etat.Votes[101] = 'carte'
+    s.call('gf_db:sessionRouverte', 0, 1, compte(1), visite)
+    T.equal((s.last('gf_lobby:matchPrompt', 1) or {}).phase, 'retry', 'confirmation expirée au redémarrage')
+    T.equal(etat.Votes[101], nil, 'la nouvelle visite ne reprend pas un vote antérieur')
+    T.check(initiale and pendant == initiale, 'l’escouade est disponible dès le premier rappel de lecture')
+    s.wait(1000)
+    s.call('gf_lobby:requestState', 1)
+    s.settle()
+    T.check(s.last('gf_lobby:state', 1) ~= ancien, 'le jeton renouvelé donne une nouvelle fiche')
+    s.edit(1, 3)
+    s.settle()
+    T.equal(s.stored(1).skin, 3, 'la visite reconstruite peut modifier son personnage')
+end)
+
+test('resetchar par UID croisé avec une adresse de transport', function()
+    local s = newServer({ identifierOf = function(src)
+        return compte(src), 'a-' .. src, src == 7 and 31 or 7
+    end })
+    s.settle()
+    for _, src in ipairs({ 7,31 }) do
+        s.join(src)
+        s.settle()
+        s.create(src)
+        s.settle()
+        T.equal(s.stored(src).seed, 77, 'personnage présent')
+    end
+    s.command('resetchar', 0, '7')
+    s.settle()
+    T.check(s.stored(7) ~= nil, 'le joueur connecté sur la route 7 garde son personnage')
+    T.equal(s.stored(31), nil, 'le joueur d’UID 7 voit son personnage réinitialisé')
+end)
+
 test('resetchar pendant la lecture', function()
     local s = withCharacter(1)
     s.drop(1)
@@ -539,11 +726,25 @@ test('resetchar pendant la lecture', function()
 end)
 
 -- ---------------------------------------------------------------- Import
+local function importFini(s)
+    local pret = false
+    s.call('gf_db:checkLegacyImport', 0, function() pret = true end)
+    return pret
+end
+
+test('admission sans fichier historique', function()
+    local s = newServer()
+    T.check(not importFini(s), 'suspendue au démarrage')
+    s.settle()
+    T.check(importFini(s), 'ouverte après vérification')
+end)
+
 test('import', function()
-    local raw = legacyFile({ [license(1)] = character('Vex'), [license(2)] = character('Nox', 3), bad = { name = 1 } })
+    local raw = legacyFile({ [compte(1)] = character('Vex'), [compte(2)] = character('Nox', 3), bad = { name = 1 } })
     local files = { [FILE] = raw }
     local s = newServer({ files = files })
     s.settle()
+    T.check(importFini(s), 'admission ouverte après la marque')
     T.equal(s.stored(1).name, 'Vex', 'import : premier personnage en base')
     T.equal(s.stored(2).skin, 3, 'import : deuxième personnage en base')
     T.equal(files[FILE], raw, 'import : fichier intact')
@@ -566,7 +767,7 @@ end)
 
 test('import interrompu', function()
     local list = {}
-    for i = 1, 250 do list[license(i)] = character('Nom' .. i, i % 5) end
+    for i = 1, 250 do list[compte(i)] = character('Nom' .. i, i % 5) end
     local files = { [FILE] = legacyFile(list) }
     local s = newServer({ files = files })
     s.tick()
@@ -580,6 +781,7 @@ test('import interrompu', function()
     local count = 0
     for _ in pairs(s.db.tables.gf_characters) do count = count + 1 end
     T.equal(count, 100, 'import interrompu : un seul lot écrit')
+    T.check(not importFini(s), 'pas de migration de clé à mi-import')
     T.equal(next(s.db.tables.gf_character_imports), nil, 'import interrompu : pas de marque')
     s.db.queue = {}
 
@@ -593,7 +795,7 @@ end)
 
 test('import et joueur plus rapide', function()
     -- Le joueur arrive avant l'écriture de son lot, retouche, puis l'import passe.
-    local files = { [FILE] = legacyFile({ [license(1)] = character('Vex', 0) }) }
+    local files = { [FILE] = legacyFile({ [compte(1)] = character('Vex', 0) }) }
     local s = newServer({ files = files })
     s.tick()
     s.db:run(1)
@@ -626,6 +828,7 @@ test('fichier illisible', function()
     s.settle()
     T.equal(s.row(1), nil, 'fichier illisible : aucune ligne créée à la place')
     T.equal(next(s.db.tables.gf_character_imports), nil, 'fichier illisible : import non marqué fait')
+    T.check(not importFini(s), 'pas de nouvelle admission sans vérifier le fichier')
     T.check(s.logged('illisible'), 'fichier illisible : écrit dans le journal')
     T.equal(files[FILE], '{"version":1,"characters":{', 'fichier illisible : intact')
 end)

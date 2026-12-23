@@ -338,10 +338,10 @@ local function newState(options)
     local other = 0
     for i = 1, count do
         if i == slot then
-            members[i] = { id = ME, slot = i, isSelf = true, character = { gender = gender, seed = options.seed or 5, skin = 0 } }
+            members[i] = { id = ME, route = ME, slot = i, isSelf = true, character = { gender = gender, seed = options.seed or 5, skin = 0 } }
         else
             other = other + 1
-            members[i] = { id = 20 + other, slot = i, isSelf = false,
+            members[i] = { id = 90000 + other, route = 20 + other, slot = i, isSelf = false,
                 character = { gender = 'male', seed = options.otherSeed or 9, skin = 0 } }
         end
     end
@@ -382,6 +382,19 @@ local function inLobby(options)
     local world = newGame()
     world:receive(newState(options))
     return world
+end
+
+do
+    local monde, jeu = newGame(), newState({ count = 2 })
+    local affiche
+    monde.sb.env.SendNUIMessage = function(message)
+        if message.type == 'state' then affiche = message.data end
+    end
+    monde:receive(jeu)
+    T.check(affiche and affiche.party and affiche.party.members, 'état de l’escouade reçu par la page')
+    local coequipier = affiche and affiche.party.members[2]
+    T.check(coequipier and coequipier.id == 90001 and coequipier.route == nil, 'seul l’UID public part à la page')
+    T.equal(jeu.party.members[2].route, 21, 'la scène garde l’adresse de transport')
 end
 
 -- The next identical state must redo the scene once, then leave it alone.
@@ -1060,6 +1073,9 @@ do
     local message = 'guard while the first model loads'
     local world = newGame({ model = 7 })
     world.loaded[MALE] = nil
+    local demandes, finies = {}, {}
+    world.sb.env.RequestModel = function(model) demandes[#demandes + 1] = model end
+    world.sb.env.SetModelAsNoLongerNeeded = function(model) finies[#finies + 1] = model end
     local placedWhileLoading = 0
     local function loading()
         world.sb.now = world.sb.now + 1000
@@ -1072,6 +1088,9 @@ do
     world.sb:emit('gf_lobby:state', newState({ slot = 2, count = 2 }))
     world.waits = nil
     T.equal(placedWhileLoading, 0, message .. ': not placed before the scene')
+    T.equal(#demandes, 1, message .. ': one request')
+    T.equal(#finies, 1, message .. ': release the timed out model')
+    T.equal(finies[1], MALE, message .. ': release the requested model')
     checkPlaced(world, 1.45 / 2, message .. ' (once the scene is set)')
 end
 
@@ -1090,6 +1109,16 @@ do
     oneFrame(world)
     T.equal(world:take().scene, 0, message .. ': left alone by the guard')
     T.equal(p.x, -67.0, message .. ': not moved')
+end
+
+do
+    local world = inLobby({ count = 5, slot = 1 })
+    local masque
+    world.players[24], world.players[90004] = 224, 999
+    world.sb.env.SetEntityLocallyInvisible = function(ped) masque = ped end
+    world.sb.env.SetEntityNoCollisionEntity = function() end
+    oneFrame(world)
+    T.equal(masque, 224, 'le cinquième personnage est trouvé avec sa route et pas son UID')
 end
 
 -- The guard looks at the ped on every frame in the lobby, and idles outside.

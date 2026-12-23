@@ -108,9 +108,13 @@ icônes et photos d'armes.
 ### Heure dans l'image
 
 En haut à gauche : heure du serveur en UTC, temps depuis le début de la
-capture, numéro d'image, nom et numéro du joueur. Le client demande l'heure
-par `gf_killcam:heure` au démarrage, puis toutes les `Config.Video.ClockMs`, et
-la corrige de la moitié de l'aller-retour. Toutes les vidéos partagent donc la
+capture, numéro d'image, nom et UID public du joueur. Tant que le client
+n'a pas reçu de réponse valide du serveur, seul le nom apparaît. Le compte
+Cfx et le numéro de connexion ne sont jamais incrustés. Le client demande
+l'heure et l'UID par `gf_killcam:heure` au démarrage, puis toutes les
+`Config.Video.ClockMs`. Le serveur renvoie la référence numérique de la
+demande. Le client ignore les réponses des demandes précédentes et corrige
+l'heure de la moitié de l'aller-retour. Toutes les vidéos partagent donc la
 même horloge, à une seconde près par rapport à l'heure réelle.
 
 ## 2. Demande, envoi par morceaux et relais
@@ -314,6 +318,11 @@ navigue pas de façon fiable dans une balise. Le positionnement se fait donc dan
 le lecteur, image par image. Le pilotage de la page est dans `app.js`, la liste
 admin dans `liste_admin.js`.
 
+`killerId` et `victimId` désignent les UID publics du répertoire au moment
+de la mort. Les vérifications de visite restent côté serveur. Un changement
+de visite interrompt le transfert concerné, y compris si un autre joueur
+occupe la même adresse réseau. Une vidéo terminée conserve les UID d'origine.
+
 Commandes du lecteur, identiques pour la victime et l'administrateur :
 
 | Action | Bouton | Clavier |
@@ -496,7 +505,7 @@ rate-limit. Ceux de la killcam :
 | `gf_killcam:videoAbort` | serveur vers victime | le clip est abandonné : l'écran d'attente se ferme |
 | `gf_killcam:viewing` | victime vers serveur | visionnage : `true` pendant la lecture, `false` à la fermeture |
 | `gf_killcam:preference` | victime vers serveur | préférence « killcam » : `false` la coupe, `true` la remet ; un drapeau par joueur |
-| `gf_killcam:heure` | client vers serveur, puis serveur vers client | heure du serveur (aller-retour) |
+| `gf_killcam:heure` | client vers serveur, puis serveur vers client | heure du serveur, UID public et référence de la demande |
 | `gf_killcam:adminList` | client vers serveur, puis serveur vers admin | liste des clips gardés |
 | `gf_killcam:adminWatch` | client vers serveur | relecture d'un clip gardé, identifiant et numéro de demande |
 | `gf_killcam:adminCancel` | client vers serveur | annulation de la demande de cet admin par son numéro |

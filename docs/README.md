@@ -98,6 +98,10 @@ Quand écrire un ADR, et son modèle : [`adr/README.md`](adr/README.md).
 | [`adr/0026-killcam-binaire.md`](adr/0026-killcam-binaire.md) | transfert binaire de la killcam et contrôle des lectures |
 | [`adr/0027-fluidite-ecran-admin.md`](adr/0027-fluidite-ecran-admin.md) | reprise du direct admin et fermeture de la visionneuse |
 | [`adr/0028-protection-addons.md`](adr/0028-protection-addons.md) | limiter les fichiers transmis et refuser les armes sans attribution |
+| [`adr/0030-ecriture-ressources.md`](adr/0030-ecriture-ressources.md) | Vérifier les écritures des cartes, du véhicule et des photos |
+| [`adr/0031-parties-escouades.md`](adr/0031-parties-escouades.md) | escouades intactes, équilibrage des équipes et parties de test |
+| [`adr/0032-reprise-journal.md`](adr/0032-reprise-journal.md) | rattachement des parties et reprise du journal |
+| [`adr/0033-compte-cfx.md`](adr/0033-compte-cfx.md) | clé de compte Cfx.re, UID public et réconciliation des règlements |
 
 ## Règles en une ligne
 

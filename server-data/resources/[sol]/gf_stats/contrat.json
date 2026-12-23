@@ -2,6 +2,7 @@
   "ressource": "gf_stats",
   "exports": [
     "DepenserTrefles",
+    "EnregistrerRecu",
     "GagnerTrefles",
     "GetPlayerStats",
     "IdentifierOf",
@@ -9,26 +10,35 @@
     "OffrirTrefles"
   ],
   "consomme": [
-    "gf_admin:LogAction",
+    "gf_admin:PreparerAction",
     "gf_core:GetStarterWeapons",
     "gf_core:GetWeaponCatalog",
     "gf_core:Notify",
     "gf_core:Peut",
+    "gf_db:MemeSession",
     "gf_db:Pret",
+    "gf_db:Route",
+    "gf_db:Session",
+    "gf_inventory:ActualiserCasier",
+    "gf_inventory:ColorisArme",
     "gf_inventory:GetObtained",
     "gf_inventory:GetOwnedVehicles",
-    "gf_inventory:GiveVehicleToLocker",
-    "gf_inventory:GiveWeaponToLocker",
     "gf_vehicles:GetVehicles"
   ],
   "emet": [],
   "ecoute": [
     "gf:matchEnded",
-    "gf:modeKill"
+    "gf:modeKill",
+    "gf_db:sessionRouverte"
   ],
   "state_bags": {
-    "ecrit": [],
-    "lit": []
+    "ecrit": [
+      "gf_stats_prochaine_liste"
+    ],
+    "lit": [
+      "gf_stats_prochaine_liste",
+      "gf_vehicle_base"
+    ]
   },
   "dependances": {
     "dures": [
@@ -38,11 +48,12 @@
     "optionnelles": [
       "gf_admin",
       "gf_core",
+      "gf_db",
+      "gf_inventory",
       "gf_vehicles"
     ]
   },
   "dette": [
-    "cycle:gf_admin",
-    "dependance-cachee:gf_inventory"
+    "cycle:gf_admin"
   ]
 }

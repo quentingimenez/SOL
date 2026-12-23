@@ -20,6 +20,7 @@ client_scripts {
 server_scripts {
     'config_serveur.lua',
     'store.lua',
+    '@gf_db/visites.lua',
     'server.lua',
 }
 

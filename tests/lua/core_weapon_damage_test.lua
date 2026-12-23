@@ -31,9 +31,7 @@ local function scriptsServeur()
     fichier:close()
     local liste = {}
     for mot, nom in texte:gmatch("\n(%l+_script) '([^']+)'") do
-        -- '@ressource/…' : fourni par une autre ressource (ici MySQL, factice).
-        local duDossier = nom:sub(1, 1) ~= '@'
-        if duDossier and (mot == 'shared_script' or mot == 'server_script') then liste[#liste + 1] = nom end
+        if mot == 'shared_script' or mot == 'server_script' then liste[#liste + 1] = nom end
     end
     assert(#liste > 5, 'fxmanifest.lua illisible')
     return liste
@@ -54,6 +52,7 @@ local function nouveau(options)
     local controles = {}
     local sb = F.sandbox({
         exports = {
+            gf_db = require('visites')(),
             jeu_test = {
                 -- Le premier argument de l'export est son receveur Cfx.
                 AllowDamage = function(_, tireur, victime)
@@ -114,7 +113,7 @@ local function nouveau(options)
     env.NetworkGetEntityOwner = function(entite) return parId[entite] and parId[entite].proprietaire or 0 end
 
     for _, nom in ipairs(MODULE) do
-        sb:load(DOSSIER .. nom)
+        sb:script(DOSSIER, nom)
         if nom == 'config_serveur.lua' and options.config then options.config(env.Config) end
     end
 

@@ -102,8 +102,10 @@
     var bloc = el('div', 'pass-premium');
     var info = el('div', 'pass-premium-info');
     info.appendChild(el('p', 'eyebrow', 'Piste premium'));
+    var recompenses = Array.isArray(pass.rewards) ? pass.rewards : [];
+    var nombre = recompenses.filter(function (r) { return r && r.piste === 'premium'; }).length;
     info.appendChild(el('p', 'pass-premium-texte',
-      'Débloque les récompenses premium des 30 paliers de la saison.'));
+      'Débloque ' + nombre + ' récompense' + (nombre > 1 ? 's' : '') + ' premium cette saison.'));
     bloc.appendChild(info);
     bloc.appendChild(prixTrefles(pass.prix, 'trèfles'));
     var bouton = el('button', 'btn primary', 'DÉBLOQUER LA PISTE PREMIUM');
@@ -342,13 +344,27 @@
     });
   }
 
+  function confirmerRecu(payload) {
+    if (Number.isSafeInteger(payload.receipt)) Lobby.send('hubReceipt', { id: payload.receipt });
+  }
+
+  function autreSaison(payload, objet) {
+    if (!payload.season || (donnees && donnees.season && donnees.season.id === payload.season)) return false;
+    Lobby.toast(objet + ' · Saison ' + payload.season + ' confirmée.', 'info');
+    confirmerRecu(payload);
+    if (visible()) Lobby.send('hubPass');
+    return true;
+  }
+
   Lobby.on('hubClaim', function (payload) {
     if (!payload || payload.ok !== true) return; // l'échec passe par hubError
     annulerGarde('claim');
     claimEnCours = null;
+    if (autreSaison(payload, payload.label || 'Récompense')) return;
     marquerPris(payload.level, payload.track);
     Lobby.toast((payload.label || 'Récompense') + ' récupéré', 'success');
     rendre();
+    confirmerRecu(payload);
     if (visible()) Lobby.send('hubPass');
   });
 
@@ -356,8 +372,11 @@
     if (!payload || payload.ok !== true) return; // l'échec passe par hubError
     annulerGarde('achat');
     achatEnCours = false;
+    if (autreSaison(payload, 'Piste premium')) return;
     if (donnees) donnees.premium = true;
+    if (payload.reprise) Lobby.toast('Achat précédent de la piste premium confirmé.', 'info');
     rendre();
+    confirmerRecu(payload);
     if (visible()) Lobby.send('hubPass');
   });
 

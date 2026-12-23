@@ -5,7 +5,7 @@
 --  server.lua (GfModeRegistre) et reçoit les enregistrements des modes.
 -- =============================================================================
 
-local GfModes = _G.GfModes
+local GfModes, Joueurs = _G.GfModes, _G.GfJoueurs
 local RateLimit = _G.RateLimit
 local registre = GfModes.new()
 local erreursRegle = {} -- [mode] = signalement limité d'une règle en erreur
@@ -47,7 +47,7 @@ function M.canJoin(mode)
     end)
 end
 
--- Table `Modes` de server.lua ([src] = mode). Les places se comptent toujours
+-- Table `Modes` de server.lua ([uid] = mode). Les places se comptent toujours
 -- dessus, sans compteur à part : une sortie, un changement de mode ou une
 -- déconnexion libère la place sans rien faire de plus.
 local occupation = {}
@@ -57,7 +57,13 @@ function M.suivre(modes) occupation = modes end
 -- Le compte et l'entrée (setMode) se suivent sans Wait : deux joueurs ne
 -- peuvent pas prendre la même place.
 function M.refusPlaces(mode, joueurs)
-    return GfModes.refusPlaces(registre, mode, occupation, joueurs)
+    local uids = {}
+    for _, src in ipairs(joueurs) do
+        local uid = Joueurs.uid(src)
+        if not uid then return 'Une session de jeu est indisponible.' end
+        uids[#uids + 1] = uid
+    end
+    return GfModes.refusPlaces(registre, mode, occupation, uids, Joueurs.route)
 end
 
 -- Refus d'un setmode admin : le plafond du mode vaut aussi pour lui (ADR 0016).
@@ -73,7 +79,7 @@ function M.capacite(mode)
 end
 
 exports('CheckModePlaces', M.refusPlaces)
-exports('CountPlayersInMode', function(mode) return GfModes.countInMode(occupation, mode), M.capacite(mode) end)
+exports('CountPlayersInMode', function(mode) return GfModes.countInMode(occupation, mode, Joueurs.route), M.capacite(mode) end)
 
 -- Équivalent dynamique de ressource:AllowDamage(tireur, victime).
 -- Le proxy Cfx consomme le premier argument avant de transmettre les deux ID.

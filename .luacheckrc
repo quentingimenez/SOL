@@ -27,6 +27,7 @@ globals = {
   "AttackChrono",
   "Dom",
   "AttackRules",
+  "GfAttackBilan", "GfAttackVisites", "GfParticipants", "GfVisites",
   "GfStockage", "GfMapsValidation",
   "io.readdir", -- lecture native des dossiers de ressources Cfx
   "AuditPosition",
@@ -55,6 +56,8 @@ globals = {
   "GFInventaireColoris",
   -- Sessions du menu CUSTOM de voiture (gf_inventory/custom.lua).
   "GFInventaireCustom",
+  -- Fonctions internes du casier utilisées par les dons (gf_inventory/dons.lua).
+  "GFInventaireServeur",
   -- Garage de gf_inventory (garage.lua), lu par server.lua pour le casier.
   "GFGarage",
   "GFLobbyAppearance",
@@ -85,6 +88,7 @@ globals = {
   "GFStats",
   -- Règles des trèfles (gf_stats/economie.lua) : gains, multiplicateur, caisses.
   "GFEconomie",
+  "GFReglement",
   -- Règles du pass de combat (gf_pass/regles.lua) : saison, paliers, pistes.
   "GFPass",
   -- Règle de dégâts de la redzone, partagée serveur / client (gf_redzone/regles.lua).
@@ -126,7 +130,7 @@ globals = {
   "FileJournal",
   "TexteAdmin",
   "GfSanctions",
-  "GfDroitsAdmin",
+  "GfDroitsAdmin", "GfDemandesAdmin",
   "Service",
   "TerrassePrete",
   -- Victimes d'un weaponDamageEvent (gf_core/victimes.lua).

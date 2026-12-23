@@ -14,7 +14,7 @@ local T = require('assert')
 local F = require('fivem')
 
 local SOL = 'server-data/resources/[sol]/'
-local ALICE, SANS_IDENTIFIANT, ABSENT = 3, 4, 99
+local ALICE, SANS_IDENTIFIANT, ABSENT, UID = 3, 4, 99, 321
 
 -- Même forme que funcref_mt (scheduler.lua de citizen) : appelable, non indexable.
 local function referenceFiveM(fonction)
@@ -70,10 +70,14 @@ local joueurs = { [ALICE] = 'Alice', [SANS_IDENTIFIANT] = 'Bob' }
 
 local function nomDuJoueur(src) return joueurs[src] end
 
+local base = require('comptes')({ Pret = function() return true end }, function(src)
+    if src == ALICE then return 'fivem:87654', 'partie', 321 end
+end)
+
 local function bacStats()
     local sb = F.sandbox({
         resource = 'gf_stats',
-        exports = { oxmysql = oxmysql, gf_core = {
+        exports = { gf_db = base, oxmysql = oxmysql, gf_core = {
             Notify = function() end,
             GetStarterWeapons = function() return { 'special', 'appistol' } end,
             GetWeaponCatalog = function()
@@ -96,13 +100,15 @@ local function bacStats()
             RegisterCommand = function() end,
         },
     })
-    for _, fichier in ipairs({ 'server.lua', 'social.lua', 'economie.lua', 'trefles.lua', 'boutique.lua' }) do
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
+    for _, fichier in ipairs({ 'server.lua', 'social.lua', 'economie.lua', 'transactions.lua', 'trefles.lua', 'boutique.lua' }) do
         sb:load(SOL .. 'gf_stats/' .. fichier)
     end
     return sb
 end
 
 local gfStats = bacStats()
+T.equal(gfStats.provided.IdentifierOf(ALICE), 'fivem:87654', 'compte Cfx sélectionné côté serveur')
 local GetPlayerStats = gfStats.provided.GetPlayerStats
 local OffrirTrefles = gfStats.provided.OffrirTrefles
 
@@ -173,19 +179,19 @@ end
 
 for _, forme in ipairs(FORMES) do
     local titre = 'OffrirTrefles, ' .. forme.nom
-    T.deepEqual(offrir(forme, { ALICE }, 50), { 1 }, titre .. ' : un joueur crédité')
-    T.deepEqual(offrir(forme, { ALICE, ABSENT }, 50), { 1 }, titre .. ' : le joueur absent ne compte pas')
+    T.deepEqual(offrir(forme, { UID }, 50), { 1 }, titre .. ' : un joueur crédité')
+    T.deepEqual(offrir(forme, { UID, ABSENT }, 50), { 1 }, titre .. ' : le joueur absent ne compte pas')
     T.deepEqual(offrir(forme, {}, 50), { 0 }, titre .. ' : liste vide')
     T.deepEqual(offrir(forme, 'x', 50), { 0 }, titre .. ' : liste invalide')
-    T.deepEqual(offrir(forme, { ALICE }, 0), { 0 }, titre .. ' : montant refusé')
+    T.deepEqual(offrir(forme, { UID }, 0), { 0 }, titre .. ' : montant refusé')
     reponseTrefles = nil
-    T.deepEqual(offrir(forme, { ALICE }, 50), { 0 }, titre .. ' : base indisponible')
+    T.deepEqual(offrir(forme, { UID }, 50), { 0 }, titre .. ' : base indisponible')
     reponseTrefles = 1
 end
 
 for _, cas in ipairs(NON_APPELABLES) do
     local avant = #requetes
-    local ok, erreur = pcall(OffrirTrefles, { ALICE }, 50, cas.valeur)
+    local ok, erreur = pcall(OffrirTrefles, { UID }, 50, cas.valeur)
     T.check(ok, ('OffrirTrefles accepte l\'absence de rappel (%s) : %s'):format(cas.nom, tostring(erreur)))
     T.equal(#requetes, avant + 1, ('OffrirTrefles crédite quand même (%s)'):format(cas.nom))
     -- Liste vide : le rappel est appelé hors de tout pcall.
@@ -194,7 +200,7 @@ for _, cas in ipairs(NON_APPELABLES) do
 end
 
 -- --------------------------- DepenserTrefles et GagnerTrefles (pass de combat)
--- Une réponse perdue laisse la piste premium activée sans paiement (gf_pass).
+-- Le pass dispose de sa propre transaction, ces exports utilisent aussi l’UID.
 
 local function appeler(nom, forme, ...)
     local reponses, args = {}, table.pack(...)
@@ -205,34 +211,70 @@ end
 
 for _, forme in ipairs(FORMES) do
     local titre = 'DepenserTrefles, ' .. forme.nom
-    T.deepEqual(appeler('DepenserTrefles', forme, ALICE, 50, 'essai'), { { true, 0 } }, titre .. ' : débit confirmé')
+    T.deepEqual(appeler('DepenserTrefles', forme, ALICE, 50, 'essai'), { { false } }, titre .. ' : adresse de transport refusée')
+    T.deepEqual(appeler('GagnerTrefles', forme, ALICE, 50, 'essai'), { { false } }, titre .. ' : adresse de transport refusée')
+    T.deepEqual(appeler('DepenserTrefles', forme, UID, 50, 'essai'), { { true, 0 } }, titre .. ' : débit confirmé')
     reponseDebit = 0
-    T.deepEqual(appeler('DepenserTrefles', forme, ALICE, 50, 'essai'), { { false } }, titre .. ' : solde insuffisant annoncé')
+    T.deepEqual(appeler('DepenserTrefles', forme, UID, 50, 'essai'), { { false } }, titre .. ' : solde insuffisant annoncé')
     reponseDebit = nil
-    T.deepEqual(appeler('DepenserTrefles', forme, ALICE, 50, 'essai'), { { false } }, titre .. ' : panne annoncée')
+    T.deepEqual(appeler('DepenserTrefles', forme, UID, 50, 'essai'), { { false } }, titre .. ' : panne annoncée')
     reponseDebit = 1
     T.deepEqual(appeler('DepenserTrefles', forme, ABSENT, 50, 'essai'), { { false } }, titre .. ' : joueur absent annoncé')
 
     titre = 'GagnerTrefles, ' .. forme.nom
-    T.deepEqual(appeler('GagnerTrefles', forme, ALICE, 50, 'essai'), { { true } }, titre .. ' : crédit confirmé')
+    T.deepEqual(appeler('GagnerTrefles', forme, UID, 50, 'essai'), { { true } }, titre .. ' : crédit confirmé')
     reponseTrefles = nil
-    T.deepEqual(appeler('GagnerTrefles', forme, ALICE, 50, 'essai'), { { false } }, titre .. ' : panne annoncée')
+    T.deepEqual(appeler('GagnerTrefles', forme, UID, 50, 'essai'), { { false } }, titre .. ' : panne annoncée')
     reponseTrefles = 1
 
     titre = 'OffrirCoins, ' .. forme.nom
-    T.deepEqual(appeler('OffrirCoins', forme, { ALICE, ABSENT }, 50), { { 1 } }, titre .. ' : un joueur crédité')
+    T.deepEqual(appeler('OffrirCoins', forme, { UID, ABSENT }, 50), { { 1 } }, titre .. ' : un joueur crédité')
     T.deepEqual(appeler('OffrirCoins', forme, {}, 50), { { 0 } }, titre .. ' : liste vide')
 end
 
 for _, cas in ipairs(NON_APPELABLES) do
     for nom, args in pairs({
-        DepenserTrefles = { ALICE, 50, 'essai' }, GagnerTrefles = { ALICE, 50, 'essai' },
+        DepenserTrefles = { UID, 50, 'essai' }, GagnerTrefles = { UID, 50, 'essai' },
     }) do
         local ok, erreur = pcall(gfStats.provided[nom], args[1], args[2], args[3], cas.valeur)
         T.check(ok, ('%s marche sans rappel (%s) : %s'):format(nom, cas.nom, tostring(erreur)))
     end
     local ok, erreur = pcall(gfStats.provided.OffrirCoins, {}, 50, cas.valeur)
     T.check(ok, ('OffrirCoins marche sans rappel (%s) : %s'):format(cas.nom, tostring(erreur)))
+end
+
+-- Le rappel est unique même si le pilote se tait, se réveille en retard
+-- ou répond au moment où le propriétaire du casier change.
+do
+    local sb = bacStats()
+    local lireStats = sb.provided.GetPlayerStats
+    local session, single = base.Session, oxmysql.single
+    local rappels, attente, traces = {}, nil, {}
+    sb.env.print = function(ligne) traces[#traces + 1] = ligne end
+    local function recevoir(data) rappels[#rappels+1] = data or false end
+    oxmysql.single = function(_, _, _, suite) attente = suite end
+    lireStats(ALICE, recevoir)
+    sb:advance(5100)
+    T.equal(rappels[1], false, 'réponse de secours sur pilote muet')
+    attente(LIGNE)
+    T.equal(#rappels, 1, 'unique réponse malgré une lecture tardive')
+    T.equal(rappels[1], false, 'lecture tardive écartée')
+    lireStats(ALICE, recevoir)
+    base.Session = function() error('session interrompue') end
+    local retour = pcall(attente, LIGNE)
+    T.check(retour and rappels[2] == false, 'arrêt de gf_db pendant la lecture')
+    base.Session, oxmysql.single = session, single
+    sb.env.GFStats.equipment = function()
+        base.Session = function() return 'fivem:999', 'autre', 777 end
+    end
+    lireStats(ALICE, recevoir, true)
+    T.equal(rappels[3], false, 'propriétaire différent après la lecture du casier')
+    base.Session = session
+    oxmysql.single = function() error('identifiant du joueur fivem:123') end
+    lireStats(ALICE, recevoir)
+    T.check(not table.concat(traces):find('fivem:'), 'détail SQL privé')
+    T.equal(#rappels, 4, 'une réponse à chaque lecture')
+    oxmysql.single = single
 end
 
 -- ------------------------------------ menu Échap : gf_menu appelle gf_stats
@@ -242,6 +284,7 @@ local menu = F.sandbox({
     resource = 'gf_menu',
     source = ALICE,
     exports = {
+        gf_db = base,
         gf_stats = { GetPlayerStats = function(_, src, rappel) GetPlayerStats(src, referenceFiveM(rappel)) end },
         gf_core = { GetMode = function() return 'lobby' end, Peut = function() return false end },
     },
@@ -251,9 +294,12 @@ local menu = F.sandbox({
         GetPlayers = function() return { ALICE } end,
         GetConvar = function(_, defaut) return defaut end,
         GetConvarInt = function(_, defaut) return defaut end,
-        GetResourceState = function(nom) return nom == 'gf_stats' and 'started' or 'stopped' end,
+        GetResourceState = function(nom)
+            return (nom == 'gf_stats' or nom == 'gf_db') and 'started' or 'stopped'
+        end,
     },
 })
+menu:load(SOL .. 'gf_db/visites.lua')
 for _, fichier in ipairs({ 'config_serveur.lua', 'menu_state.lua', 'server.lua' }) do
     menu:load(SOL .. 'gf_menu/' .. fichier)
 end
@@ -262,6 +308,7 @@ menu.now = 10000
 menu:emit('gf_menu:requestState')
 T.equal(#menu.sent, 1, 'menu Échap : état envoyé tout de suite, sans attendre le délai de secours')
 local etat = menu.sent[1] and menu.sent[1].args[1] or { stats = {}, me = {} }
+T.equal(etat.me.id, 321, 'UID stable et non adresse réseau')
 T.equal(etat.statsAvailable, true, 'menu Échap : statistiques disponibles')
 T.equal(etat.stats.wins, 3, 'menu Échap : victoires')
 T.equal(etat.stats.kd, '2.00', 'menu Échap : ratio')

@@ -8,6 +8,7 @@
   var RARETES = { commun: 'Commun', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', mythique: 'Mythique' };
   var VISUELS = { armes: 'img/caisse-armes.png', voitures: 'img/caisse-voitures.png' };
   var tools, bilan, garde;
+  var dernierRecuAffiche = null;
   var body = null;
   var caisses = null;
   var photos = {};
@@ -99,7 +100,7 @@
       if (actions) {
         actions.replaceChildren();
         actions.appendChild(retour());
-        actions.appendChild(bouton(bilan.c, bilan.count));
+        if (bilan.c) actions.appendChild(bouton(bilan.c, bilan.count));
       }
     }
   }
@@ -192,6 +193,15 @@
     if (res.refund > 0) scene.appendChild(el('p', '', format(res.refund) + ' trèfles remboursés'));
     scene.appendChild(el('div', 'actions big'));
     body.appendChild(scene);
+    if (!bilan.confirme && Number.isSafeInteger(res.receipt) && res.receipt > 0) {
+      bilan.confirme = true;
+      dernierRecuAffiche = res.receipt;
+      Lobby.send('hubReceipt', { id: res.receipt });
+    }
+  }
+
+  function catalogue(id) {
+    return (caisses || []).find(function (c) { return c.id === id; });
   }
 
   window.Hub.register('crates', 'CAISSES', function (node, head) {
@@ -206,11 +216,35 @@
     if (!payload || !Array.isArray(payload.crates)) return;
     caisses = payload.crates;
     if (payload.photos) Object.keys(payload.photos).forEach(function (k) { photos[k] = payload.photos[k]; });
-    if (!enCours && !bilan) rendre();
+    if (bilan) bilan.c = catalogue(bilan.res.crate);
+    if (!enCours) rendre();
   });
 
   Lobby.on('hubCrateResult', function (payload) {
-    if (!enCours || !payload || payload.crate !== enCours.c.id) return;
+    if (!payload || !payload.crate) return;
+    if (payload.reprise || (!enCours && Number.isSafeInteger(payload.receipt))) {
+      if (!Array.isArray(payload.items) || !payload.items.length) return;
+      // Un acquittement perdu déclenche une reprise du serveur. Répondre
+      // sans remettre le gain à l'écran ni lancer un second achat.
+      if (dernierRecuAffiche !== null && payload.receipt === dernierRecuAffiche) {
+        Lobby.send('hubReceipt', { id: dernierRecuAffiche });
+        if (enCours && payload.reprise) {
+          window.clearTimeout(garde);
+          enCours = null;
+          rendre();
+          Lobby.toast('Confirmation du reçu précédent renvoyée. Relance la nouvelle ouverture.', 'info');
+        }
+        return;
+      }
+      if (bilan && bilan.res.receipt === payload.receipt && !enCours) return;
+      window.clearTimeout(garde);
+      enCours = null;
+      bilan = { c: catalogue(payload.crate), count: payload.items.length, res: payload };
+      if (!visible()) Lobby.toast('Le résultat de ta caisse est disponible dans CAISSES.', 'info');
+      rendre();
+      return;
+    }
+    if (!enCours || payload.crate !== enCours.c.id) return;
     window.clearTimeout(garde);
     if (!Array.isArray(payload.items) || !payload.items.length) {
       enCours = null;

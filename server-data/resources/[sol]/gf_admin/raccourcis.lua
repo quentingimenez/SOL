@@ -2,16 +2,16 @@ local service, vol, noms = false, false, false
 local surPlace = false
 local origine, pilote, opacite
 local vitesses, cran = { 4, 12, 25, 45, 70 }, 3
-local identites, prochain = {}, 0
-RegisterNetEvent('gf_admin:identites', function(ids)
-    if tonumber(source) ~= 65535 or not noms then return end
-    -- Les clés du message sont des chaînes. Les convertir à la réception,
-    -- puis lire l'identité par numéro serveur à chaque projection.
-    identites = {}
-    for cle, profil in pairs(ids) do
-        local id = tonumber(cle)
-        if id then identites[id] = profil end
+-- Un identifiant réseau peut être réutilisé. La réponse ne met à jour
+-- que les personnages présents sans interruption depuis la demande.
+local acteurs, prochain, numero, demande = {}, 0, 0, nil
+RegisterNetEvent('gf_admin:identites', function(ids, sequence)
+    if tonumber(source) ~= 65535 or not noms or not demande or sequence ~= demande.numero
+        or type(ids) ~= 'table' or GetGameTimer() >= demande.date + 2000 then return end
+    for cle, acteur in pairs(demande.personnages) do
+        acteur.profil, acteur.expire = ids[cle], demande.date + 4000
     end
+    demande = nil
 end)
 local touches = {}
 local actions = { vol = true, noms = true, sortie = true }
@@ -30,9 +30,10 @@ local parUid, libre
 local function etat()
     if not noms and dui then
         DestroyDui(dui)
-        dui, texture, cases, identites = nil, nil, nil, {}
+        dui, texture, cases = nil, nil, nil
         parUid, libre = nil, nil
     end
+    if not noms then acteurs, demande = {}, nil end
     SendNUIMessage({ type = 'raccourcis', touches = touches, vol = vol, noms = noms })
 end
 
@@ -72,7 +73,7 @@ local function basculer(action)
         end
     elseif action == 'noms' then
         noms = not noms
-        identites, prochain = {}, 0
+        prochain = 0
     elseif action == 'sortie' then
         TriggerEvent('gf_admin:sortieRapide')
     end
@@ -129,11 +130,20 @@ local function mouvement()
 end
 
 -- Une texture de 4 x 16 fiches. La projection reste dans la boucle du jeu.
-local function etiquette(joueur,u,updates,refresh)
-    local profil = identites[GetPlayerServerId(joueur)]
-    if not profil then return end
+local function etiquette(joueur,u,updates,refresh,now,releve)
     local ped = GetPlayerPed(joueur)
-    if not DoesEntityExist(ped) then return end
+    if not DoesEntityExist(ped) or not NetworkGetEntityIsNetworked(ped) then return end
+    local net = NetworkGetNetworkIdFromEntity(ped)
+    if not net or net == 0 then return end
+    local acteur = acteurs[ped]
+    if not acteur or acteur.net ~= net then
+        acteur = { net = net }
+        acteurs[ped] = acteur
+    end
+    acteur.present = true
+    if releve then releve[tostring(net)] = acteur end
+    local profil = acteur.profil
+    if not profil or now >= acteur.expire then return end
     local p = GetPedBoneCoords(ped,31086,0.0,0.0,0.0)
     local visible,x,y = GetScreenCoordFromWorldCoord(p.x,p.y,p.z+0.29)
     if not visible then return end
@@ -168,10 +178,7 @@ end
 local updates = {}
 local function afficherNoms()
     local now = GetGameTimer()
-    if now >= prochain then
-        prochain = now+2000
-        TriggerServerEvent('gf_admin:demandeIdentites')
-    end
+    local releve = now >= prochain and {} or nil
     if not dui then
         cases, rappel, parUid, libre = {}, 0, {}, 1
         dui = CreateDui('https://cfx-nui-gf_admin/html/etiquettes.html',1536,1536)
@@ -184,9 +191,17 @@ local function afficherNoms()
     local refresh = now>=rappel
     if refresh then rappel=now+1000 end
     local moi, u = PlayerId(), 1/math.max(1,GetAspectRatio(false))
-    etiquette(moi,u,updates,refresh)
+    etiquette(moi,u,updates,refresh,now,releve)
     for _, joueur in ipairs(GetActivePlayers()) do
-        if joueur ~= moi then etiquette(joueur,u,updates,refresh) end
+        if joueur ~= moi then etiquette(joueur,u,updates,refresh,now,releve) end
+    end
+    for ped,acteur in pairs(acteurs) do
+        if acteur.present then acteur.present = nil else acteurs[ped] = nil end
+    end
+    if releve then
+        prochain, numero = now + 2000, numero % 2147483647 + 1
+        demande = { numero = numero, date = now, personnages = releve }
+        TriggerServerEvent('gf_admin:demandeIdentites', numero)
     end
     for i,v in pairs(cases) do
         if v.visible then

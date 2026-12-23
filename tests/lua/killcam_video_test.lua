@@ -34,7 +34,7 @@ local function client()
     local commandes = {}
     local sb
     sb = F.sandbox({
-        resource = 'gf_killcam',
+        resource = 'gf_killcam', source = 65535,
         globals = {
             LocalPlayer = { state = etat },
             PlayerId = function() return 1 end,
@@ -154,23 +154,41 @@ scenario('horloge', function()
     sb.now = 100
     passage(sb)
     T.equal(#envois(sb, 'gf_killcam:heure'), 1, 'horloge : demande au démarrage de la capture')
+    local premiere = envois(sb, 'gf_killcam:heure')[1].args[1]
+    T.check(type(premiere) == 'number' and premiere > 0, 'référence de la première demande')
+    local initial = messages(sb, 'identite')[1]
+    T.check(initial and initial.id == nil and initial.nom == 'Tueur', 'pas de numéro de transport ni de valeur par défaut')
     sb.now = 140
-    sb:emit('gf_killcam:heure', EPOCH + 100)
+    sb.env.source = 4
+    sb.events['gf_killcam:heure'][1](EPOCH, 4, premiere)
+    T.equal(#messages(sb, 'horloge'), 0, 'réponse locale ignorée')
+    for _, invalide in ipairs({-2, 0, 1.25, 4294967296, 'fivem:200', '2', math.huge}) do
+        sb:emit('gf_killcam:heure', EPOCH, invalide, premiere)
+    end
+    T.equal(#messages(sb, 'identite'), 1, 'pas de compte privé ni d’identifiant invalide dans la vidéo')
+    sb:emit('gf_killcam:heure', EPOCH + 100, 70002, premiere)
+    local confirme = messages(sb, 'identite')[2]
+    T.check(confirme and confirme.id == 70002 and confirme.nom == 'Tueur', 'incrustation avec UID public du serveur')
     local horloges = messages(sb, 'horloge')
     T.equal(#horloges, 1, 'horloge : réponse transmise à la page')
     T.equal(horloges[1] and horloges[1].epochMs, EPOCH + 120, 'horloge : moitié de l aller-retour (40 ms) ajoutée')
-    sb:emit('gf_killcam:heure', EPOCH + 100)
+    sb:emit('gf_killcam:heure', EPOCH + 100, 99999, premiere)
+    T.equal(#messages(sb, 'identite'), 2, 'ancienne réponse sans effet sur l’identité')
     T.equal(#messages(sb, 'horloge'), 1, 'horloge : réponse sans demande en attente ignorée')
 
     sb.now = 100 + 60000
     passage(sb)
     T.equal(#envois(sb, 'gf_killcam:heure'), 2, 'horloge : nouvelle demande après ClockMs')
-    sb:emit('gf_killcam:heure', 0 / 0)
-    sb:emit('gf_killcam:heure', -5)
-    sb:emit('gf_killcam:heure', math.huge)
+    local seconde = envois(sb, 'gf_killcam:heure')[2].args[1]
+    T.check(type(seconde) == 'number' and seconde ~= premiere, 'références distinctes')
+    sb:emit('gf_killcam:heure', EPOCH + 120, 99999, premiere)
+    T.equal(#messages(sb, 'identite'), 2, 'réponse précédente pendant la nouvelle demande')
+    sb:emit('gf_killcam:heure', 0 / 0, 70002, seconde)
+    sb:emit('gf_killcam:heure', -5, 70002, seconde)
+    sb:emit('gf_killcam:heure', math.huge, 70002, seconde)
     T.equal(#messages(sb, 'horloge'), 1, 'horloge : valeurs non finies ou négatives ignorées')
     sb.now = 60140
-    sb:emit('gf_killcam:heure', EPOCH + 60000)
+    sb:emit('gf_killcam:heure', EPOCH + 60000, 70002, seconde)
     T.equal(#messages(sb, 'horloge'), 2, 'horloge : une valeur valide après des invalides est acceptée')
 end)
 

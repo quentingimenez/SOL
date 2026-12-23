@@ -32,7 +32,7 @@ RegisterNetEvent('gf_thumbs:data', function(reqId, kind, result)
 end)
 
 -- Photos refaites pendant la session : la copie locale est périmée.
-local refaites = {} -- [kind] = { [id] = true }
+local refaites = {}
 
 RegisterNetEvent('gf_thumbs:updated', function(kind, id)
     if cache[kind] then cache[kind][id] = nil end
@@ -51,21 +51,21 @@ local function urlLocale(kind, id, index)
     if livree == false then return nil end
     if livree == nil then
         local chemin = ('%s/%s/%s.png'):format(Config.Folder, kind, id)
-        if not LoadResourceFile(GetCurrentResourceName(), chemin) then return nil end
+        if not ThumbsIndex.pngValide(LoadResourceFile(GetCurrentResourceName(), chemin)) then return nil end
     end
     return LOCAL_URL:format(Config.Folder, kind, id)
 end
 
 -- Une lecture du state bag désérialise la liste entière. La lire au premier
 -- défaut du cache seulement et la libérer avant toute attente réseau.
-local function chercher(kind, ids, photos, out)
+local function chercher(kind, ids, photos, out, cacheSeul)
     local index, indexLu, demandes
     local recentes = refaites[kind]
     local missing = {}
     for _, id in ipairs(ids) do
         local v = photos[id]
         if v == nil and not (demandes and demandes[id]) then
-            if not (recentes and recentes[id]) and type(id) == 'string' and id:match('^[%w_]+$') then
+            if not cacheSeul and not (recentes and recentes[id]) and type(id) == 'string' and id:match('^[%w_]+$') then
                 if not indexLu then
                     index = GlobalState.gf_thumbs_fichiers
                     indexLu = true
@@ -93,15 +93,10 @@ local function get(kind, ids)
     local missing = chercher(kind, ids, photos, out)
     if #missing > 0 and requestBusy then
         repeat Wait(50) until not requestBusy
-        -- Le premier menu a pu recevoir les mêmes images (ou leur absence).
-        -- Une demande expirée ne laisse rien en cache et reste à envoyer.
-        local reste = {}
-        for _, id in ipairs(missing) do
-            local v = photos[id]
-            if v == nil then reste[#reste + 1] = id
-            elseif v then out[id] = v end
-        end
-        missing = reste
+        -- Une photo locale a pu changer aussi. Relire le cache de tout le
+        -- menu, sans consulter l’index ni les fichiers une seconde fois.
+        out = {}
+        missing = chercher(kind, ids, photos, out, true)
     end
     if #missing == 0 then return out, true end
     local complete = true
@@ -127,13 +122,24 @@ local function get(kind, ids)
         else
             local res = reply.result or {}
             for _, id in ipairs(batch) do
-                if not updated[id] then photos[id] = res[id] or false end
-                if res[id] then out[id] = res[id] end
+                if updated[id] then
+                    complete = false
+                else
+                    photos[id] = res[id] or false
+                    if res[id] then out[id] = res[id] end
+                end
             end
         end
         activeKind, updated = nil, nil
     end
     requestBusy = false
+    -- Une photo locale ou obtenue dans un lot précédent peut aussi avoir
+    -- changé pendant l'attente de la dernière réponse.
+    for _, id in ipairs(ids) do
+        if photos[id] == nil then
+            out[id], complete = nil, false
+        end
+    end
     -- Repère de lenteur (journal client) : photos demandées au serveur.
     local duree = GetGameTimer() - debut
     if duree > 500 then
@@ -161,13 +167,15 @@ if ref then
     TriggerServerEvent('gf_thumbs:broken', ref)
 end
 local captureWaiter = nil -- promesse de la photo en cours
+local captureId = 0
 
 -- Réponse de la page NUI après capture (enregistré une seule fois)
 RegisterNUICallback('captured', function(data, cb)
     cb({})
     local p = captureWaiter
+    if not p or type(data) ~= 'table' or data.requestId ~= captureId then return end
     captureWaiter = nil
-    if p then p:resolve(data) end
+    p:resolve(data)
 end)
 
 local function waitLoaded(check, ms)
@@ -183,7 +191,10 @@ local Subjects = {
             local hash = joaat(id)
             if not IsModelInCdimage(hash) then return nil end
             RequestModel(hash)
-            if not waitLoaded(function() return HasModelLoaded(hash) end) then return nil end
+            if not waitLoaded(function() return HasModelLoaded(hash) end) then
+                SetModelAsNoLongerNeeded(hash)
+                return nil
+            end
             local veh = CreateVehicle(hash, pos.x, pos.y, pos.z, 0.0, false, false)
             SetModelAsNoLongerNeeded(hash)
             if veh == 0 then return nil end
@@ -333,6 +344,8 @@ local function shoot(kind, id, version, automatic, plate)
     end)
     local function nui(message)
         local waiter = promise.new()
+        captureId = captureId + 1
+        message.requestId = captureId
         captureWaiter = waiter
         SendNUIMessage(message)
         SetTimeout(10000, function()
@@ -340,15 +353,17 @@ local function shoot(kind, id, version, automatic, plate)
         end)
         return Citizen.Await(waiter)
     end
+    local plateId
     if plate then
         SetEntityVisible(ent, false, false)
         Wait(100)
-        nui({ type = 'plate' })
+        local fond = nui({ type = 'plate' })
+        if fond and fond.plate then plateId = fond.requestId end
         SetEntityVisible(ent, true, false)
         Wait(300)
     end
     local data = nui({ type = 'capture', kind = kind, id = id, width = def.width, height = def.height,
-        key = Config.KeyColor, region = region, plate = plate == true })
+        key = Config.KeyColor, region = region, plate = plateId ~= nil, plateId = plateId })
     active = false
 
     DestroyCam(cam, false)

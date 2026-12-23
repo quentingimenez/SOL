@@ -43,9 +43,9 @@
     moi.textContent = 'Moi';
     select.appendChild(moi);
     joueurs.forEach(function (joueur) {
-      if (!joueur || typeof joueur.id !== 'number') return;
+      if (!joueur || typeof joueur.uid !== 'number') return;
       var option = document.createElement('option');
-      option.value = String(joueur.id);
+      option.value = String(joueur.uid);
       option.textContent = (joueur.name || 'Joueur') + ' (#' + (joueur.uid || '—') + ')';
       select.appendChild(option);
     });

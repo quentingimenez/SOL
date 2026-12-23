@@ -25,10 +25,10 @@ procédures de production.
 | Console du serveur | `console.bat` ou `docker attach sol-fxserver` | `stdin_open`/`tty` du service | `Ctrl+P` puis `Ctrl+Q` pour se détacher sans arrêter |
 | MariaDB | `docker compose ... exec mariadb mariadb -u sol -p sol` | `.env` (`MARIADB_*`) | aucun port exposé sur l'hôte ; tables du jeu créées par les migrations de `gf_db` |
 | Fichiers montés | `server-data/` | `docker-compose.dev.yml` | les modifications Lua/NUI sont prises en compte sans reconstruire l'image |
-| Personnages | table `gf_characters` de MariaDB | `gf_lobby/config_serveur.lua` (`Config.CharacterStore`) | `resetchar` dans la console F8 pour repartir de zéro ; l'ancien `gf_lobby/data/characters.json` (ignoré par Git) ne sert qu'à l'import |
+| Personnages | table `gf_characters` de MariaDB | `gf_lobby/config_serveur.lua` (`Config.CharacterStore`) | Un admin saisit `resetchar [uid]` dans F8 pour recommencer. L’ancien `gf_lobby/data/characters.json` (ignoré par Git) sert uniquement à l’import. |
 | Maps | `server-data/resources/[sol]/gf_maps/data/maps.json` | `gf_maps/server.lua` | suivi par Git ; sauvegarde-le après une création volontaire |
 | Console de jeu | **F8** (client) | client FiveM | `connect`, `quit`, `reconnect` ; commandes sans barre oblique (`lobbyui`, `attack`, `redzone`, `lobby`) ; la touche **T** n'ouvre plus rien (chat retiré) |
-| Éditeur de maps | `editor` (admin, console F8) | `gf_maps` | voir [jouer.md](jouer.md#créer-des-maps-en-jeu-editor) |
+| Éditeur de maps | `editor` (fondateur, console F8) | `gf_maps` | voir [jouer.md](jouer.md#créer-des-maps-en-jeu-editor) |
 | Tests locaux | `bash scripts/verifier-docker.sh` | `scripts/`, `tests/`, `docker/verifier/` | même commande qu'en CI, dans l'image ; Docker Desktop doit tourner, sauf dans l'[espace Coder](qualite.md#espace-coder) |
 
 Les scripts `start.bat`, `stop.bat`, `status.bat` et `console.bat` enveloppent
@@ -154,18 +154,15 @@ curl -fsS http://127.0.0.1:30120/dynamic.json
 
 ## 3. Devenir administrateur pour tester
 
-Les commandes de test (`startround`, `editor`, `setteam`, `resetchar`…), à taper
-dans la console F8 sans barre oblique, sont réservées au groupe `admin`, déclaré
-dans `server-data/server.cfg`.
+Saisis les commandes dans la console F8 sans barre oblique. En jeu, le rôle
+fondateur permet de lancer `startround`, `editor` et `setteam`. Le rôle admin
+suffit pour `resetchar [uid]`. Consulte [la liste des commandes](jouer.md#commandes-en-jeu).
 
 1. Connecte-toi une fois au serveur.
-2. Cherche dans les journaux la ligne d'identification du joueur :
-   ```text
-   [gf_core] TonPseudo connecté. Identifiants : license:xxxx, fivem:1234567, ...
-   ```
-3. Renseigne `.env` avec un ou plusieurs identifiants séparés par des virgules :
+2. Ouvre F8, puis saisis `whoami`. Lis la valeur personnelle `fivem:…`.
+3. Renseigne `.env` avec les identifiants des fondateurs séparés par des virgules.
    ```dotenv
-   ADMIN_IDENTIFIERS=license:xxxx,fivem:1234567
+   ADMIN_IDENTIFIERS=fivem:1234567
    ```
 4. Recrée le conteneur pour régénérer `server-data/secrets.cfg` :
    ```bash
@@ -199,9 +196,9 @@ la documentation et les exemples.
 
 1. Première connexion : l'écran de création doit apparaître (nom, genre,
    parents, tenue, tatouages) puis le lobby avec le personnage visible.
-2. Vérifie la caméra fixe, l'escouade (1/4), la barre de modes et le bouton
+2. Vérifie la caméra fixe, l'escouade (1/10), la barre de modes et le bouton
    **JOUER**. Les modes **Gun Game** et **TDM** doivent afficher « bientôt ».
-3. Pour recommencer la création : un admin lance `resetchar [id]` dans la
+3. Pour recommencer la création : un admin lance `resetchar [uid]` dans la
    console F8.
 4. Si l'interface a disparu : `lobbyui` dans la console F8.
 5. Détails du protocole et des règles : [`lobby.md`](lobby.md).
@@ -210,16 +207,16 @@ la documentation et les exemples.
 
 1. `redzone` dans la console F8, ou sélectionne **Redzone** dans le lobby puis
    **JOUER**.
-2. Approche-toi du **marqueur bleu** et appuie sur **E** : la Sultan doit
-   apparaître et le personnage monter dedans. Le prompt E doit disparaître.
+2. Approche-toi du **marqueur bleu** et appuie sur **E**. Le personnage doit
+   monter dans le véhicule équipé ou, à défaut, le véhicule de base. Le prompt E doit disparaître.
 3. Roule jusqu'au cercle rouge de la minimap, puis **F** pour sortir (la
    voiture disparaît).
 4. Tire uniquement **dans** la zone ; hors zone, le tir est bloqué et le joueur
    subit des dégâts.
 5. Meurs : réapparition à pied après 3 s. Vérifie KILLS / MORTS / K/D et le
    classement avec **TAB**.
-6. En admin, dans la console F8 : `endgame` termine la partie (podium puis map
-   suivante), `nextmap` relance sur la map suivante.
+6. Avec le rôle fondateur, tape `endgame` dans F8 pour terminer la partie
+   et afficher le podium. `nextmap` passe à la carte suivante.
 
 Valeurs par défaut : `GameDuration=600` (10 min), `RespawnDelay=3`, véhicule
 de base `gbbisonhf`, le Bison HF en noir intégral (`Config.DefaultModel` dans `gf_vehicles/config.lua`
@@ -229,8 +226,8 @@ retirée.
 
 ### Attaque de zone (seul ou à plusieurs)
 
-1. En admin, `startround` dans la console F8 force une manche avec les joueurs
-   déjà dans le mode.
+1. Avec le rôle fondateur, choisis Attaque au lobby puis tape `startround` dans
+   F8. Accepte la proposition et vote. Cet essai ne modifie pas la progression.
    En solo, la manche se termine au chrono : pour la laisser défiler, sors de
    la zone (le chrono se met en pause tant qu'un attaquant vivant est dedans ;
    la pause n'a pas de limite, sauf si `Config.MaxPauseEnabled` est activé).
@@ -238,15 +235,15 @@ retirée.
    **180 s** de combat. Les camps s'inversent entre les manches ; la première
    équipe à **2 manches** gagne.
 3. Commandes utiles dans la console F8 : `endmatch` (arrêt, scores à zéro),
-   `nextzone` (zone suivante hors match), `setteam [id] [A|B]`,
-   `setmode [id] [lobby|attack|redzone]`.
+   `nextzone` (zone suivante hors match), `setteam [uid] [A|B]`,
+   `setmode [uid] [lobby|attack|redzone]`.
 4. Un match normal démarre à **20 joueurs** et en prend **30** au plus
    (`gf_lobby/config_serveur.lua`, `gf_attack/config_serveur.lua`). `startround` dans la console
    F8 est le contournement prévu pour tester seul.
 
 ### Cartes et éditeur
 
-1. `editor` (admin, console F8) : choisis **Redzone** ou **Attaque de zone**, puis
+1. Avec le rôle fondateur, saisis `editor` dans F8 et choisis **Redzone** ou **Attaque de zone**, puis
    « Nouvelle… » ou « Modifier ».
 2. Place les éléments (cercle, apparitions, points véhicule pour la Redzone ;
    délimitation, départs attaquants/défenseurs pour l'Attaque), nomme et
@@ -382,7 +379,7 @@ images `<none>` et des couches de cache : des dizaines de Go en quelques jours.
 | `service fxserver has neither an image nor a build context` | il manque la surcouche dev (ou prod) : garde les deux fichiers Compose |
 | `fxserver` reste `unhealthy` | normal en mode moniteur avant la configuration txAdmin ; sinon regarde `logs fxserver` |
 | Port 30120 déjà utilisé | un autre serveur FiveM tourne sur la machine |
-| Le mode ne démarre pas | 20 joueurs dans la recherche, ou `startround` dans la console F8 en admin |
+| Le mode ne démarre pas | L’Attaque réunit 20 à 30 joueurs et la Domination 12 à 20 joueurs. Les escouades doivent pouvoir entrer entières. Pour un test sans progression, un fondateur peut saisir `startround` dans F8. |
 | L'interface du lobby ne s'affiche pas | `lobbyui` dans la console F8 ; vérifie que `gf_lobby` est démarrée (elle attend `oxmysql` et `gf_db`) |
 | « personnage provisoire » à l'arrivée au lobby | la base ne répond pas : cherche `[gf_db] ERREUR` et `base indisponible` dans le journal du serveur ; le vrai personnage revient seul |
 | Le personnage est invisible | attends la fin du fondu ; vérifie l'ordre `gf_core` puis `gf_lobby` |

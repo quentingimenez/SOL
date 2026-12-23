@@ -18,8 +18,13 @@ local declares = {
     { model = 'autre', label = 'Autre', caisse = true },
 }
 
+local compte, visite = 'fivem:2001', 1
 local env = setmetatable({
+    AddEventHandler = function() end,
     exports = setmetatable({
+        gf_db = dofile('tests/lua/lib/comptes.lua')({}, function(src)
+            if src == 1 then return compte, tostring(visite), 90001 end
+        end),
         gf_vehicles = {
             GetVehicles = function() return declares end,
             -- Nettoyage de gf_vehicles : ne garde que les champs connus.
@@ -40,7 +45,7 @@ local env = setmetatable({
     end,
     GetResourceState = function() return 'started' end,
     GetPlayerName = function(src) return src == 1 and 'Joueur' or nil end,
-    GetPlayerIdentifiers = function(src) return src == 1 and { 'license:abc' } or {} end,
+    GetPlayerIdentifiers = function(src) return src == 1 and { 'license:abc', compte } or {} end,
     json = {
         encode = function(v) return v end,
         decode = function(v) return v end,
@@ -80,6 +85,8 @@ local env = setmetatable({
     },
 }, { __index = _G })
 
+dofile(root .. '/tests/lua/lib/garage_sql.lua')(env.MySQL)
+assert(loadfile(root .. '/server-data/resources/[sol]/gf_db/visites.lua', 't', env))()
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_inventory/garage.lua', 't', env))()
 local donner = assert(exportes.GiveVehicleToLocker, 'export GiveVehicleToLocker absent')
 local garage = assert(exportes.GetOwnedVehicles, 'export GetOwnedVehicles absent')
@@ -94,11 +101,13 @@ verifier(#liste == 1 and liste[1].model == 'base' and liste[1].origine == true,
 verifier(liste[1].equipped == true, 'voiture d\'origine équipée par défaut')
 
 local ok, statut = donner(1, 'gt', 'crate')
+verifier(not ok and statut == 'offline', 'la route seule ne désigne plus un compte')
+ok, statut = donner(90001, 'gt', 'crate')
 verifier(ok == true and statut == 'granted', 'véhicule gagné : granted')
-verifier(lignes['license:abc|gt'] == 'crate', 'enregistré avec son origine')
-ok, statut = donner(1, 'gt', 'crate')
+verifier(lignes['fivem:2001|gt'] == 'crate', 'enregistré avec son origine')
+ok, statut = donner(90001, 'gt', 'crate')
 verifier(ok == true and statut == 'already', 'déjà possédé : already')
-ok, statut = donner(1, 'inconnu', 'crate')
+ok, statut = donner(90001, 'inconnu', 'crate')
 verifier(ok == false and statut == 'unknown', 'véhicule non déclaré refusé')
 ok, statut = donner(2, 'gt', 'crate')
 verifier(ok == false and statut == 'offline', 'joueur absent refusé')
@@ -115,7 +124,7 @@ verifier(ok == false and statut == 'not_owned' and etats[1] == nil, 'voiture non
 ok, statut = G.equiper(1, 'inconnu')
 verifier(ok == false and statut == 'unknown', 'voiture non déclarée refusée')
 ok = G.equiper(1, 'gt')
-verifier(ok == true and etats[1] == 'gt' and equipees['license:abc'] == 'gt', 'voiture équipée : état et base')
+verifier(ok == true and etats[1] == 'gt' and equipees['fivem:2001'] == 'gt', 'voiture équipée : état et base')
 liste = garage(1)
 verifier(liste[2].equipped == true and not liste[1].equipped, 'garage : la voiture équipée est marquée')
 ok = G.equiper(1, 'base')
@@ -123,10 +132,10 @@ verifier(ok == true and etats[1] == 'base', 'retour à la voiture d\'origine')
 
 -- Connexion : l'état reprend la voiture enregistrée, si elle est encore possédée.
 etats[1] = nil
-equipees['license:abc'] = 'gt'
+equipees['fivem:2001'] = 'gt'
 G.charger(1)
 verifier(etats[1] == 'gt', 'voiture équipée rechargée à la connexion')
-equipees['license:abc'] = 'autre'
+equipees['fivem:2001'] = 'autre'
 G.charger(1)
 verifier(etats[1] == nil, 'voiture plus possédée : retour au véhicule de base')
 
@@ -135,7 +144,7 @@ ok, statut = G.enregistrerCustom(1, 'autre', { primary = { r = 1, g = 2, b = 3 }
 verifier(ok == false and statut == 'not_owned', 'custom d’une voiture non possédée refusée')
 ok = G.enregistrerCustom(1, 'gt', { primary = { r = 9, g = 9, b = 9 }, pirate = true })
 verifier(ok == true, 'custom enregistrée')
-local enregistree = customs['license:abc|gt']
+local enregistree = customs['fivem:2001|gt']
 verifier(enregistree and enregistree.primary.r == 9 and enregistree.pirate == nil,
     'custom nettoyée par gf_vehicles avant la base')
 verifier(G.custom(1, 'gt').primary.r == 9, 'custom relue')
@@ -150,14 +159,89 @@ verifier(etats[1] == 'gt' and customsEtat[1].primary.r == 9, 'connexion : voitur
 
 -- Récompense du pass de combat : l'origine 'pass' est enregistrée telle quelle (B2).
 -- Testé en fin de fichier : 'autre' doit rester non possédée plus haut.
-ok, statut = donner(1, 'autre', 'pass')
+ok, statut = donner(90001, 'autre', 'pass')
 verifier(ok == true and statut == 'granted', 'véhicule remis par le pass : granted')
-verifier(lignes['license:abc|autre'] == 'pass', 'origine pass conservée (pas remplacée par admin)')
+verifier(lignes['fivem:2001|autre'] == 'pass', 'origine pass conservée (pas remplacée par admin)')
 
 -- Origine 'boutique' (pack acheté en coins) : enregistrée telle quelle, pas remplacée par 'admin'.
 declares[#declares + 1] = { model = 'bq', label = 'Pack BQ' }
-ok, statut = donner(1, 'bq', 'boutique')
+ok, statut = donner(90001, 'bq', 'boutique')
 verifier(ok == true and statut == 'granted', 'véhicule acheté en boutique : granted')
-verifier(lignes['license:abc|bq'] == 'boutique', 'origine boutique conservée (pas remplacée par admin)')
+verifier(lignes['fivem:2001|bq'] == 'boutique', 'origine boutique conservée (pas remplacée par admin)')
+
+-- Deux lectures suspendues. L'ancienne ne doit ni écraser un choix plus
+-- récent ni publier un modèle et une custom sous une autre session.
+local lire = env.MySQL.query.await
+local function suspendre()
+    local retarder = true
+    env.MySQL.query.await = function(sql, valeurs)
+        local rows = lire(sql, valeurs)
+        if retarder and sql:find('gf_player_vehicle_customs') then
+            retarder = false
+            coroutine.yield()
+        end
+        return rows
+    end
+    local co = coroutine.create(function() G.charger(1) end)
+    assert(coroutine.resume(co))
+    assert(coroutine.status(co) == 'suspended')
+    return function()
+        assert(coroutine.resume(co))
+        env.MySQL.query.await = lire
+    end
+end
+local conclure = suspendre()
+assert(G.equiper(1, 'base'))
+conclure()
+verifier(etats[1] == 'base' and customsEtat[1].primary.r == 5, 'le dernier choix est prioritaire')
+equipees[compte] = 'gt'
+conclure = suspendre()
+env.GfVisites.oublier(1)
+etats[1], customsEtat[1], visite = nil, nil, 2
+conclure()
+verifier(not etats[1] and not customsEtat[1], 'même compte revenu')
+conclure = suspendre()
+env.GfVisites.oublier(1)
+etats[1], customsEtat[1], compte, visite = nil, nil, 'fivem:3002', 3
+conclure()
+verifier(not etats[1] and not customsEtat[1], 'aucune publication dans la nouvelle session')
+
+-- Le catalogue et le nettoyage des propriétés peuvent rendre la main.
+-- Ni le titulaire initial ni le suivant ne doivent recevoir l'action périmée.
+do
+    local vehicules = env.exports.gf_vehicles
+    local catalogue, nettoyer = vehicules.GetVehicles, vehicules.SanitizeCustom
+    local function remplacer()
+        visite = visite + 1
+        compte = 'fivem:' .. (3000 + visite)
+        return declares
+    end
+    garage(1)
+    vehicules.GetVehicles = remplacer
+    verifier(not donner(90001, 'gt', 'admin') and not lignes[compte .. '|gt'], 'don interrompu pendant le catalogue')
+    verifier(not G.equiper(1, 'base') and not equipees[compte], 'équipement interrompu pendant le catalogue')
+    verifier(not G.enregistrerCustom(1, 'base', { primary = 1 }) and not customs[compte .. '|base'],
+        'custom interrompue pendant le catalogue')
+    vehicules.GetVehicles = catalogue
+    local avant = compte
+    vehicules.SanitizeCustom = function(...)
+        remplacer()
+        return nettoyer(...)
+    end
+    verifier(not G.enregistrerCustom(1, 'base', { primary = 2 }) and not customs[avant .. '|base'],
+        'custom interrompue pendant le nettoyage')
+    vehicules.SanitizeCustom = nettoyer
+    local present = true
+    vehicules.GetVehicles = function() present = false return declares end
+    verifier(not donner(90001, 'gt', 'admin', function() return present end) and not lignes[compte .. '|gt'],
+        'administrateur parti pendant le catalogue du garage')
+    vehicules.GetVehicles = catalogue
+    env.exports.gf_db.Route = function() return 1 end
+    verifier(not donner(12345, 'gt', 'admin') and not lignes[compte .. '|gt'], 'UID non concordant')
+    env.exports.gf_db.Route = function() error('en maintenance') end
+    verifier(not donner(90001, 'gt', 'admin'), 'aucune exception quand la route est indisponible')
+    env.exports.gf_db.Session = function() error('en maintenance') end
+    verifier(#garage(1) == 0 and not G.equiper(1, 'base'), 'garage indisponible sans identité')
+end
 
 print('Garage : voiture d’origine, possession, équipement et custom vérifiés')

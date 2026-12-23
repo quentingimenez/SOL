@@ -28,8 +28,8 @@ Quatre niveaux, chacun ayant les droits des niveaux inférieurs :
 |---|---|---|
 | helper | table `gf_admin_roles` | voir les bans, la liste des joueurs, le journal |
 | modérateur | idem | expulser, bannir (durée libre, définitif possible), débannir un ban posé par un modérateur, observer, écran en direct, `goto`, `bring`, geler, message privé |
-| admin | idem | gérer les parties (`startround`, `endmatch`, `nextzone`, `endgame`, `nextmap`), lever tout ban, `resetchar`. Aucun don |
-| fondateur | **ACE uniquement** (`Config.AdminAce`, défini sur la machine hôte) | tout : dons (arme, voiture, trèfles), donner et retirer un rôle, effacer le journal, et les actions non attribuées (annonce, soin, `setmode`, `setteam`, éditeur de cartes, photos, personnalisation de véhicule) |
+| admin | idem | lever tout ban, `resetchar`. Aucun don |
+| fondateur | **ACE uniquement** (`Config.AdminAce`, défini sur la machine hôte) | gérer les parties (`startround`, `endmatch`, `nextzone`, `endgame`, `nextmap`), faire des dons (arme, voiture, trèfles, coins), donner et retirer un rôle, effacer le journal, et les actions non attribuées (annonce, soin, `setmode`, `setteam`, éditeur de cartes, photos, personnalisation de véhicule) |
 
 - Le fondateur n'est **jamais stocké** en base et ne reçoit jamais de rôle.
 - La console du serveur (`src 0`) est traitée comme le fondateur.
@@ -55,11 +55,13 @@ Une action qui vise un joueur (`Droits.CIBLES`) n'est permise que sur un rôle
   début, fin ou définitif (`expire_ts` nul), levée par qui et quand. Les
   identifiants sont des colonnes indexées : `license`, `license2`, `fivem`,
   `discord`, `steam`. **L'adresse IP n'est jamais retenue.**
-- Le contrôle a lieu dans `playerConnecting` avec `deferrals` : la connexion
-  attend au plus `Config.BanDelaiConnexionMs` (4 s), puis entre.
-- Base indisponible ou délai dépassé : le joueur entre, la vérification reste en
-  attente et est relancée toutes les `Config.BanReverificationMs` (20 s). Un
-  joueur encore connecté et banni est alors expulsé.
+- Le filtre de bannissement attend jusqu’à `Config.BanDelaiConnexionMs`
+  (4 s) dans `playerConnecting`. Un échec de lecture ou un dépassement
+  du délai reporte ce filtre. La [validation du compte Cfx](0033-compte-cfx.md)
+  reste obligatoire, y compris pour le fondateur.
+- Une fois la visite confirmée, le serveur réessaie toutes les
+  `Config.BanReverificationMs` (20 s). Un joueur banni encore présent
+  est alors expulsé, sauf exemption du fondateur.
 - Ban d'un joueur connecté : expulsion immédiate. Ban d'un joueur absent :
   par son nom exact dans `gf_stats_players` ; refusé si le nom est ambigu.
 - Lever un ban : un modérateur ne lève que les bans posés par un modérateur ;
@@ -126,10 +128,11 @@ Une action qui vise un joueur (`Droits.CIBLES`) n'est permise que sur un rôle
   se viser lui-même. `kick`, `ban`, `spectate`, `screen`, `bring` gardent le rang
   strictement inférieur et refusent le soi-même. `mp` et `goto` n'ont pas de
   condition de rang, mais refusent le soi-même.
-- **Connexion** : le contrôle de ban attend un tick (`Wait(0)`) après `defer()`.
-  Un identifiant temporaire garde son attente jusqu'au `playerJoining`, qui la
-  transfère au nouvel identifiant ; `playerDropped` la purge. Une attente sans
-  nom est purgée après `Config.BanAttenteTempMaxMs` (15 minutes).
+- Le filtre attend un tick après `defer()`. L’attente suit le compte
+  vérifié à `playerJoining` puis le jeton de la visite. Lors d’un départ,
+  le registre vérifie que le signal concerne bien cette visite. Après
+  `Config.BanAttenteTempMaxMs` (15 minutes), il abandonne les demandes
+  sans jonction ou dont le joueur n’est plus présent.
 - **Panneau** : fiche joueur, onglets SANCTIONS et JOURNAL, huit événements
   `gf_admin:panel*` (voir [les événements serveur](../evenements-serveur.md)).
   Chaque événement contrôle type, plage, taille et débit, puis demande son droit

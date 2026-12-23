@@ -8,12 +8,12 @@ sur le poste de développement avec Docker.
 | Pratique | État et commande |
 |---|---|
 | Unitaires | En place dans la suite, modules Lua, JavaScript et Python. Pour les lots privés, `python3 -m unittest discover -s tests -p 'test_*escrow.py'` dans Coder |
-| Fonctionnels | En place dans la suite, handlers Lua avec le harnais FiveM et visionneuse avec `node --test tests/js/screen_direct.test.js` et lecture par `node --test tests/js/killcam_app.test.js` |
+| Fonctionnels | `lua5.4 tests/lua/core_identites_test.lua` change le titulaire d’une adresse ou le jeton d’un même compte pendant une partie, un tir et la lecture du casier. La suite couvre aussi les gestionnaires Lua avec le harnais FiveM, la visionneuse avec `node --test tests/js/screen_direct.test.js` et la lecture avec `node --test tests/js/killcam_app.test.js` |
 | Propriétés | En place dans la suite, suites à graine fixe dans `tests/lua/apparition_test.lua` et budgets pour les limites de 10 à 5 000 fragments/s dans `lua5.4 tests/lua/killcam_debit_test.lua` |
 | Fuzz | En place dans la suite, `lua5.4 tests/lua/screen_flux_test.lua` génère des octets arbitraires et altère les entrées avec une graine fixe. `lua5.4 tests/lua/killcam_parts_test.lua` vérifie la restitution de morceaux binaires et les doublons |
 | Mutation | Manuelle, retirer une directive `server_only`, faire passer une configuration en script partagé ou inverser le contrôle de session ou des armes dans une copie et relancer la suite. Pour les transferts, inverser dans une copie le contrôle de ticket, de délai ou de session puis lancer `lua5.4 tests/lua/killcam_video_test.lua` et `node --test tests/js/killcam_app.test.js`. Dans le direct, enlever le contrôle de session de Quitter ou celui de révision de la clé, puis lancer `lua5.4 tests/lua/screen_server_test.lua` |
 | Couverture | En place pour le périmètre de distribution, parcours des ressources SOL par `DistributionClient` dans la suite. Pour les pages du direct, `node --test --experimental-test-coverage tests/js/screen_direct.test.js` mesure les lignes, fonctions et branches. Même mesure avec `node --test --experimental-test-coverage tests/js/killcam*.test.js` pour la killcam |
-| Contrat | En place dans la suite, `tests/test_contrats.py` et `tests/test_evenements.py` |
+| Contrat | `lua5.4 tests/lua/participants_test.lua` contrôle les comptes, UID et changements de visite. `python -m unittest tests.test_contrats tests.test_evenements` vérifie les exports, les alias Lua locaux, les scripts importés par les manifestes SOL et les événements. La suite contrôle aussi le registre généré. |
 | Lint | En place dans la suite, Luacheck, Ruff et ShellCheck |
 | Analyse statique | En place dans la suite, syntaxe Lua et JavaScript, Actionlint et Hadolint |
 | Acceptation | Sur serveur de développement vide, [scénarios console d'Attaque](#scénarios-console-dattaque), puis [parcours des modes](performances.md#essai-en-jeu), [direct à deux joueurs](#direct-admin-à-deux-joueurs) et [killcam à deux joueurs](#killcam-à-deux-joueurs) |
@@ -66,6 +66,12 @@ Le [guide de restauration](runbooks/restauration.md) décrit un essai
 séparé sur des volumes jetables avec import SQL et contrôle de santé.
 L'essai de chiffrement réel demande une paire de clés de test dédiée.
 
+## Guides du jeu
+
+`PYTHONPATH=tests python3 -B -m unittest test_depot.Documentation` vérifie les
+seuils des files, la taille des escouades, les droits de gestion des parties et
+les exemples de commandes avec UID dans les guides.
+
 ## Tests de performance inclus dans la suite
 
 La [fiche de mesures par ressource](performances.md) distingue les opérations
@@ -103,6 +109,52 @@ Vérifier ensuite le refus de `startround` avec le scénario qui correspond à
 Chaque scénario vérifie le texte complet et l'absence de `SCRIPT ERROR`.
 Le délai de 30 secondes expire si le scénario ne correspond pas au réglage.
 
+## Comptes et sessions
+
+Dans Coder, la suite exécute aussi les essais suivants.
+
+- `lua5.4 tests/lua/db_comptes_test.lua` vérifie les conflits, l'UID public,
+  le changement de titulaire pendant le rattachement, l’annulation de la
+  transaction, les délais de réservation et le départ tardif. Il charge
+  aussi le registre de visites avec les véritables exports de comptes.
+- `lua5.4 tests/lua/bans_connexion_test.lua` reporte le contrôle d’une
+  sanction, réaffecte les adresses provisoires et définitives, puis
+  vérifie la décision en cas de reconnexion ou de réouverture du registre.
+- `lua5.4 tests/lua/character_store_test.lua` simule une déconnexion pendant
+  une création, une modification et un effacement. `lobby_characters_test.lua`
+  fait revenir une écriture du lobby précédent après un refus, pendant une
+  nouvelle retouche et après une réinitialisation.
+- `lua5.4 tests/lua/stats_confirmation_test.lua` rejoue une réponse de
+  transaction perdue sans doubler les compteurs. `menu_session_test.lua`
+  et `social_sessions_test.lua` contrôlent les réponses périmées, la limite
+  d'amis et la révision utilisée pour retirer un ami.
+- `lua5.4 tests/lua/economie_visites_test.lua` diffère le départ et le résultat
+  d’un don, d’une caisse et d’un achat. Il vérifie la durée, le solde relu,
+  les reçus et la cadence. `stats_trefles_exports_test.lua` remplace le
+  titulaire pendant une notification ou le rappel d’une dépense.
+  `roles_cache_test.lua` suspend les lectures de droits, individuelles et
+  groupées, pendant un départ.
+- `lua5.4 tests/lua/garage_test.lua` suspend la lecture des personnalisations
+  pendant un changement de session ou de voiture. `garage_clic_test.lua`
+  vérifie un clic à 200 ms et pendant une lecture en cours. `garage_visites_test.lua`
+  et `custom_monde_test.lua` interrompent le verrouillage, l’écriture et la
+  relecture pour confronter la base, le modèle et la peinture publiés.
+- `lua5.4 tests/lua/reglements_test.lua` interrompt les étapes des transactions,
+  simule les reconnexions et les confirmations perdues. `boutique_server_test.lua`
+  et `pass_server_test.lua` contrôlent les soldes et les remises.
+- `lua5.4 tests/lua/admin_transactions_test.lua` couvre les reprises et la
+  purge, y compris si une nouvelle action arrive pendant le rattrapage.
+  `python3 -m unittest discover -s tests -p test_historique_admin.py`
+  exécute les requêtes d'historique dans SQLite sur des comptes liés et distincts.
+- `lua5.4 tests/lua/screen_server_test.lua` et `screen_client_test.lua`
+  utilisent des UID distincts des adresses de livraison. `admin_commands_test.lua`
+  reproduit une arrivée pendant la lecture du rôle dans `/whoami`.
+- `lua5.4 tests/lua/db_visites_test.lua` suspend le retrait d’une visite
+  pendant une seconde arrivée ou un départ. `admin_visites_test.lua`,
+  `admin_sanctions_test.lua`, `screen_server_test.lua` et
+  `killcam_server_test.lua` distinguent un départ de l’ancien titulaire,
+  la vraie déconnexion, le retour au lobby et la réouverture du registre.
+
 ## Distribution des fichiers du serveur
 
 Les migrations restent sur le disque du serveur. Le registre de gf_db les
@@ -126,7 +178,7 @@ Relever le délai entre la mort et la première image.
    mouvement fluide, puis la pause, le ralenti, le pas image par image
    et le retour au jeu par Échap. Refaire en attaque en échangeant les rôles.
 2. De retour en Redzone, le fondateur ouvre le direct dans F8 avec
-   `screen <id du tireur> haute`, puis refait l'essai avec `ultra`.
+   `screen <uid du tireur> haute`, puis refait l'essai avec `ultra`.
    Fermer le direct avec `screen` pendant l'envoi du clip. Vérifier que les
    deux joueurs restent connectés et qu'aucun `packet overflow` n'apparaît.
 3. Ouvrir les archives avec `killcams` dans F8 ou, depuis l'accueil, dans
@@ -195,7 +247,135 @@ cadence du direct.
    une sortie de véhicule. Aucun de ces cas normaux ne doit déclencher
    `montee-impossible`. Vérifier les soins et l'armure du mode sans alerte.
 
-## Sauvegarde des cartes et du véhicule de base
+## Escouades et cycle des parties
+
+La suite lance `lua5.4 tests/lua/escouades_test.lua`. Elle énumère 11 110
+files de une à quatre escouades et les 120 permutations des groupes de 8, 7,
+6, 5 et 4 joueurs. Un calcul exhaustif indépendant vérifie la priorité et
+l'écart minimal dans la limite de chaque mode. Les scénarios
+`attack_cycle_test.lua`, `domination_server_test.lua`, `lobby_queue_test.lua`
+et `redzone_scoreboard_test.lua` couvrent aussi les interruptions, les
+anciens rappels et le retour de la même visite après redémarrage de la base.
+Les suites `participants_test.lua`, `attack_radio_test.lua` et
+`journal_participations_test.lua` distinguent un départ ancien, une
+déconnexion effective et un changement de titulaire pendant le rappel.
+Elles vérifient aussi la présence pendant une panne, le canal de la nouvelle
+équipe et les arrivées en attente de confirmation du compte.
+Le journal rejoue une rotation après relance et les deux ordres de fermeture
+du registre. Les essais de Domination, de `db_visites_test.lua` et de
+`core_identites_test.lua` font disparaître le nom avant les identifiants
+et vérifient la libération de la place sans reprise sur la visite suivante.
+Le lobby croise les UID publics de deux joueurs avec leurs adresses réseau.
+`lobby_queue_test.lua` vérifie les invitations, les votes, la réponse différée
+d’un profil et la durée de présence. `lobby_characters_test.lua` remplace
+l’auteur ou la cible de `/resetchar` avant la suppression. Les suites
+`lobby_diffusion_test.lua` et `lobby_cache_profils_test.lua` vérifient les
+envois groupés et le profil actif lors d’un départ tardif.
+
+En Attaque, `attack_reservations_test.lua` examine les places de deux
+joueurs dont les UID et les adresses sont inversés. Il change le titulaire
+pendant la lecture de la carte, le contrôle du mode et la réponse de la
+file. `attack_visites_test.lua` retarde le transfert de 0 à 5 100 ms et
+vérifie l’instance qui consigne la première mort. Il suspend la lecture
+des armes, du casier ou des accessoires, puis change de vie, de participation
+ou de visite avant la remise. Un retour technique du registre doit permettre
+une nouvelle lecture pour la place déjà occupée. Une ancienne sélection
+ne doit pas supplanter le choix de la manche suivante.
+
+En Redzone, `redzone_visites_test.lua` croise les UID et les adresses
+pendant une entrée, une rotation et un retour en jeu. Le test retarde
+chaque lecture du casier, déplace le joueur dans la zone, change sa
+visite, sa vie ou sa partie et enchaîne deux sélections. Une annonce
+de mort différée peut être confirmée ou rejetée pendant l’entrée.
+Après une rotation, le test retarde l’actualisation de la santé et tente
+un tir dans chaque sens avant le retour du casier. Le podium ne doit garder
+aucun score de la carte précédente, même après une coupure du registre.
+Il couvre aussi deux points identiques ou proches, une position initiale
+illisible et un départ rapide du nouveau point avec ou sans surveillance.
+Un rappel du lobby ne remplace jamais une apparition en jeu et le retour
+au lobby autorise sa propre réapparition. `core_ready_test.lua` vérifie
+qu’une santé nulle, non finie ou inaccessible n’autorise pas de rejeu.
+`redzone_reprise_casier_test.lua` charge les trois ressources du cœur,
+de l’inventaire et du mode. Il retarde la requête SQL de 0 à 14 001 ms
+à l’entrée, au changement de carte et lors du retour après une mort.
+`redzone_scoreboard_test.lua` contrôle les ouvertures hors du mode
+pendant une réouverture et les commandes interrompues par une rotation.
+Les trois modes et `participants_test.lua` couvrent aussi le retour
+d’un UID à une nouvelle adresse avant le signal du départ précédent.
+
+Le test `domination_visites_test.lua` croise les adresses et les UID. Il
+refuse les escouades incomplètes, les doublons et les remplacements sans
+confirmation. Il suspend la lecture du casier et des accessoires pendant
+l’entrée et la réapparition. La partie doit jeter le résultat ancien.
+Une réouverture technique permet à une place déjà occupée de redemander
+l’équipement. Un transfert encore en attente exige une nouvelle réservation.
+Le test `armes_visites_test.lua` utilise le noyau, Domination et le vrai
+casier avec une base simulée. Il retarde la lecture, l’écriture et le choix
+mis en file, puis vérifie séparément la sauvegarde et la remise immédiate.
+Il couvre aussi une seconde sélection plus rapide, une nouvelle vie et le
+refus du mode pendant la lecture des accessoires.
+
+Le test de Domination suspend la vérification des comptes au point décisif,
+recrée la ressource pendant la panne et contrôle tous les emplacements en
+six contre douze. Le test `admin_commands_test.lua` annule un transfert
+entre son annonce et sa confirmation et fait partir le chef juste après.
+`node --test tests/js/lobby_file.test.js tests/js/menu_nav.test.js`
+vérifie les compteurs, les seuils et le texte du menu. Les tests de la file
+et du relais `lobby_nui_callbacks_test.lua` couvrent aussi deux invitations
+du même groupe, un clic sur une carte remplacée et un refus en retard.
+
+### Essai multijoueur de développement
+
+1. Deux joueurs dans la même escouade lancent une recherche Domination.
+   Un administrateur force le départ. Laisser expirer une confirmation.
+   Vérifier que les deux restent ensemble, puis accepter sans voter.
+2. Avec un adversaire dans un autre groupe, tester les tirs et le retour
+   après une mort. À la fin, les scores doivent être visibles et les quatre
+   compteurs personnels, l'XP et les trèfles identiques à leur valeur initiale.
+   Répéter en quittant la partie pendant le chargement du casier. Au lobby,
+   contrôler la protection du personnage et l’absence d’armes ou de tableau
+   de l’ancienne partie, y compris après reconnexion.
+3. En Attaque, contrôler que la radio atteint son seul camp, y compris avec
+   un deuxième match en parallèle. Vérifier les UID des clips dans la liste
+   admin et les places des véhicules à l'inversion des camps.
+   Pendant le choix des armes, revenir au lobby puis rejoindre un autre
+   essai. Vérifier l’absence du premier menu, des objets et des annonces
+   de la partie quittée. Une élimination avant le début d’un essai doit
+   garder la même instance et la marque de test dans le journal.
+4. En Redzone, quitter puis revenir pendant les trois secondes après un décès.
+   Refaire avec une vidéo en cours et avec `nextmap`. Une nouvelle apparition
+   ne doit jamais être suivie du rappel de la précédente.
+
+## Journal des matchs et reprise
+
+`lua5.4 tests/lua/journal_reprise_test.lua` couvre les tailles 0, 1, 200,
+201 et 401, la copie tronquée, la perte de confirmation, la requête suspendue,
+les limites de l'arrêt et l'ordre après reprise. `journal_test.lua` exerce
+la saturation. `journal_modes_test.lua` et `journal_participations_test.lua`
+produisent deux mondes de Domination et un transfert en Attaque.
+`python3 -B -m unittest discover -s tests -p test_recalculer_match.py`
+compare les exports Lua et le classement effectivement émis, vérifie le
+retour en Redzone, puis distingue un écart de score d'un fichier illisible.
+En Attaque et Domination, le test permute les homonymes à égalité et vérifie
+les effectifs de chaque équipe. Il refuse les compteurs manquants ou booléens.
+
+Pour la mesure de file, remplir un tampon avec 200, 2 000 puis 20 000 lignes,
+collecter les objets inutiles, chronométrer avec `os.clock()` uniquement
+`Journal.extraireLot(tampon, 200)` et prendre la médiane de sept essais.
+En Lua 5.4 sous Coder, les temps observés le 22 décembre 2026 sont passés
+respectivement de 0,355 à 0,052 ms, de 5,126 à 0,187 ms et de 69,075 à
+0,492 ms. Ces mesures excluent SQL et le réseau.
+
+Pour l'essai sur une pile de développement dédiée, émettre des phases
+numérotées avec un nom de série unique, arrêter le journal, constater le
+nombre de lignes en base et dans la dernière copie, puis le relancer deux
+fois. Vérifier la série en ordre de clé primaire, le nombre de valeurs
+distinctes et leur somme. Avec 20 000 lignes sur disque et aucune en base,
+l'essai FXServer et MariaDB du 22 décembre a récupéré les 20 000 dans
+l'ordre en 9,13 s, arrêt compris, sans doublon à la seconde lecture.
+Les temps observés servent de repère local.
+
+## Éditeur, photos et personnalisation
 
 La suite de Coder inclut les contrôles ci-dessous. On peut les isoler avec
 `lua5.4 tests/lua/<nom>_test.lua` ou lancer le test d'interface avec
@@ -205,8 +385,13 @@ La suite de Coder inclut les contrôles ci-dessous. On peut les isoler avec
 |---|---|
 | `stockage_editeur` | Création, modification, suppression, état actif, changement du véhicule de base. Erreurs de lecture, encodage, écriture, troncature et renommage, relecture après redémarrage, modification extérieure. |
 | `maps_validation`, `maps_editeur` en JavaScript | Noms ASCII et multioctets, contours convexes et concaves parcourus dans les deux sens, refus des croisements et des aires nulles, compatibilité du catalogue livré et attente de confirmation. |
+| `custom_monde`, `custom_client`, `accessories_inventory` | Recyclage d'une adresse, collisions de mondes, 150 suites de transitions, changement de compte, réouverture et révocation pendant les photos, le chargement de la scène, le modèle ou l'édition. |
+| `thumbs_stockage`, `thumbs_batches`, `thumbs_no_overwrite` | Fichiers livrés, troncatures, CRC, captures répétées, changement de visite pendant la lecture des droits et réponse tardive lors du remplacement d'une photo. |
+| `audit_server`, `obstacle_client` | Mesures sur 300 joueurs, réattribution d’adresse, vérification du personnage observé et rapprochement avec une mort confirmée. |
 
 Sur une pile jetable, charger une copie des données de test, enregistrer une
 carte avec un nom terminé par un émoji, puis refuser l'écriture et vérifier
 les cartes actives et les notifications. Recharger le module pour contrôler
-la persistance. Recommencer en changeant le véhicule de base.
+le disque. Refaire le même essai sur le choix du modèle de base. Remplacer
+un PNG de taille nulle et vérifier que la seconde capture automatique laisse
+la première intacte. Utiliser uniquement des fichiers de test pour ces essais.

@@ -16,9 +16,8 @@ local META_KEYS = {
 }
 local META_COUNT = 10
 
-local Watching = {} -- [admin] = vue, durée et budget du relais
-local Viewer = {}   -- [cible] = admin
-local Demandes = {} -- dernière commande par joueur, même pendant la vérification des droits
+local V = GfVisites
+local vues, captures = {}, {} -- une vue et une capture au plus par compte
 
 local function reply(src, msg)
     if src == 0 then
@@ -33,15 +32,6 @@ local function estAdmin(src, cible)
     if src == 0 then return true end
     local ok, admin = pcall(function() return core:Peut(src, 'screen', cible) end)
     return ok and admin == true
-end
-
--- Cible connectée : GetPlayerName est vérifié avant toute action.
-local function cibleValide(args)
-    local cible = tonumber(args[1])
-    if not flux.identifiant(cible) then return nil, nil end
-    local nom = GetPlayerName(cible)
-    if not nom then return nil, nil end
-    return cible, nom
 end
 
 local function nombreFini(valeur)
@@ -85,38 +75,69 @@ local function metaValide(meta)
     }
 end
 
--- Arrêt complet d'une vue. silencieux = vrai lors d'un changement de cible ou
--- d'un départ d'administrateur : aucun reply, mais les events partent quand même.
-local function stop(admin, message, silencieux)
-    local etat = Watching[admin]
-    if not etat then return end
-    local cible = etat.target
-    TriggerClientEvent('gf_screen:captureStop', cible, etat.session)
-    TriggerClientEvent('gf_screen:viewStop', admin, etat.session)
-    Watching[admin] = nil
-    if Viewer[cible] == admin then Viewer[cible] = nil end
-
-    if not silencieux and GetPlayerName(admin) ~= nil then
-        reply(admin, message or 'Écran arrêté.')
+-- Le registre peut être brièvement indisponible sans s'arrêter. Couper
+-- immédiatement le relais et garder uniquement les ordres d'arrêt à livrer.
+local fins = {}
+local function fermer(v, evenement, session)
+    if v.presente() then
+        TriggerClientEvent(evenement, v.route, session)
+        return true
     end
+    if V.contact(v.route) == v then
+        fins[v] = fins[v] or {}
+        fins[v][evenement] = session
+    end
+    return false
+end
+
+local function terminer()
+    for v, ordres in pairs(fins) do
+        if V.contact(v.route) ~= v or not GetPlayerName(v.route) then
+            fins[v] = nil
+        elseif v.presente() then
+            for evenement, session in pairs(ordres) do TriggerClientEvent(evenement, v.route, session) end
+            fins[v] = nil
+        end
+    end
+end
+
+-- Invalider les deux index avant de prévenir les seules visites encore présentes.
+local function stop(vue, message, silencieux)
+    if not vue or vues[vue.admin.compte] ~= vue then return end
+    local admin, joueur = vue.admin, vue.joueur
+    vues[admin.compte] = nil
+    if captures[joueur.compte] == vue then captures[joueur.compte] = nil end
+    fermer(joueur, 'gf_screen:captureStop', vue.session)
+    if fermer(admin, 'gf_screen:viewStop', vue.session) then
+        if not silencieux and GetPlayerName(admin.route) then reply(admin.route, message or 'Écran arrêté.') end
+    end
+end
+
+local function active(vue)
+    return vue and vue.admin.presente() and vue.joueur.presente()
+end
+
+local function vueDe(src)
+    local admin = V.contact(tonumber(src))
+    local vue = admin and vues[admin.compte]
+    if vue and vue.admin == admin then return vue end
 end
 
 -- Un clic tardif ne peut arrêter ni une autre vue ni celle d'un autre admin.
 RegisterNetEvent('gf_screen:quitter', function(session)
-    local src = source
-    local etat = Watching[src]
-    if etat and etat.session == session then stop(src) end
+    local vue = vueDe(source)
+    if vue and vue.session == session and vue.admin.presente() then stop(vue) end
 end)
 
 -- Après une perte, le lecteur peut demander une nouvelle référence VP8.
 -- Ne jamais retransmettre de données de l'admin ni relancer la capture.
 RegisterNetEvent('gf_screen:cle', function(session, revision)
-    local vue = Watching[source]
-    if not vue or vue.session ~= session or vue.revision ~= revision then return end
+    local vue = vueDe(source)
+    if not vue or vue.session ~= session or vue.revision ~= revision or not active(vue) then return end
     local now = GetGameTimer()
     if now - vue.startedAt >= Config.MaxSeconds * 1000 or now < (vue.prochaineCle or 0) then return end
     vue.prochaineCle = now + 1000
-    TriggerClientEvent('gf_screen:cle', vue.target, { session = vue.session, revision = vue.revision })
+    TriggerClientEvent('gf_screen:cle', vue.joueur.route, { session = vue.session, revision = vue.revision })
 end)
 
 -- Une révision identifie l'encodeur actif. La session et son échéance ne
@@ -126,110 +147,95 @@ local function configurer(etat, preset)
     etat.revision = etat.revision + 1
     local bps = flux.debit(tonumber(GetConvar('rateLimiter_latentEventFlood_rate', '150')))
     etat.reserve = flux.reserve(GetGameTimer(), Config.Presets[preset].fps, bps)
-    TriggerClientEvent('gf_screen:captureStart', etat.target, {
+    TriggerClientEvent('gf_screen:captureStart', etat.joueur.route, {
         session = etat.session, revision = etat.revision, preset = preset, bps = bps,
     })
 end
 
-local function demarrerVue(src, cible, nom, preset)
+local function demarrerVue(admin, joueur, nom, preset)
     numeroVue = numeroVue % 2147483647 + 1
-    local etat = { target = cible, startedAt = GetGameTimer(), session = numeroVue, revision = 0 }
-    Watching[src] = etat
-    Viewer[cible] = src
+    local etat = { admin = admin, joueur = joueur, startedAt = GetGameTimer(), session = numeroVue, revision = 0 }
+    vues[admin.compte], captures[joueur.compte] = etat, etat
     configurer(etat, preset)
+    local src = admin.route
     TriggerClientEvent('gf_screen:viewStart', src, {
-        target = cible, name = nom, preset = preset, session = etat.session,
+        target = joueur.uid, name = nom, preset = preset, session = etat.session,
     })
     reply(src, ('Écran de %s (%s). Tape screen pour arrêter.'):format(nom, preset))
     if GetResourceState('gf_admin') == 'started' then
-        pcall(function() exports.gf_admin:LogAction(src, 'screen', cible, 'qualite=' .. preset) end)
+        pcall(function() exports.gf_admin:LogAction(src, 'screen', joueur.route, 'qualite=' .. preset) end)
     end
 end
 
--- screen <id> [basse|moyenne|haute|ultra] : ouvre une vue ; screen seul : arrête la vue.
+-- La première vérification des droits peut déjà attendre la base.
 RegisterCommand('screen', function(src, args)
-    -- Chaque lecture du rôle peut attendre la base. Un clic sur Quitter
-    -- ou un changement de vue intervenu entre-temps doit rester prioritaire.
-    local initiale, demande = Watching[src], {}
-    Demandes[src] = demande
+    if src == 0 then reply(src, 'Commande à utiliser en jeu.') return end
+    if GetResourceState('gf_db') ~= 'started' then return end
+    local admin, joueur = V.lire(src), V.chercher(tonumber(args[1]))
+    if not admin then return end
+    local nom = joueur and GetPlayerName(joueur.route)
+    local initiale, demande, registre = vues[admin.compte], {}, vues
+    admin.demande = demande
     local function depassee()
-        return Demandes[src] ~= demande or Watching[src] ~= initiale
+        return registre ~= vues or admin.demande ~= demande or vues[admin.compte] ~= initiale
+            or not admin.presente() or (joueur and not joueur.presente())
     end
-    if not estAdmin(src) then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
+    local autorise = estAdmin(src)
     if depassee() then return end
-    if src == 0 then
-        reply(src, 'Commande à utiliser en jeu.')
-        return
-    end
-
+    if not autorise then return core:Notify(src, 'Réservé aux administrateurs.') end
     if args[1] == nil then
-        if Watching[src] then
-            stop(src)
+        if initiale and initiale.admin == admin then
+            stop(initiale)
         else
-            reply(src, 'Usage : screen <id> (ex. screen 12) ; screen seul pour arrêter.')
+            reply(src, 'Usage : screen <uid> (ex. screen 12) ; screen seul pour arrêter.')
         end
         return
     end
-
-    -- Validation du préréglage avant toute modification d'état.
     local preset = args[2] or Config.DefaultPreset
     if not Config.Presets[preset] then
         reply(src, 'Qualité inconnue : basse, moyenne, haute ou ultra.')
         return
     end
-
-    local cible, nom = cibleValide(args)
-    if not cible then
+    if not nom then
         reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
         return
     end
-    if cible == src then
+    if joueur == admin then
         reply(src, 'Tu ne peux pas regarder ton propre écran.')
         return
     end
-    -- Peut vérifie le rang, y compris l'exception entre deux fondateurs.
-    if not estAdmin(src, cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
+
+    autorise = estAdmin(src, joueur.route)
     if depassee() then return end
+    if not autorise then reply(src, 'Tu ne peux pas agir sur ce joueur.') return end
 
-    -- Deux administrateurs ne peuvent pas regarder la même cible : refus
-    -- explicite, sans toucher à la vue déjà en cours.
-    if Viewer[cible] ~= nil and Viewer[cible] ~= src then
-        reply(src, ('%s est déjà regardé par un administrateur.'):format(nom))
-        return
-    end
-
-    if Watching[src] then
-        local etat = Watching[src]
-        if etat.target == cible then
-            if args[2] ~= nil then
-                -- Même cible, nouvelle qualité : on ne fait que réorienter la capture.
-                configurer(etat, preset)
-            else
-                stop(src) -- même cible sans qualité : arrêt simple
-            end
+    local autre = captures[joueur.compte]
+    if autre and autre ~= initiale then
+        if active(autre) then
+            reply(src, ('%s est déjà regardé par un administrateur.'):format(nom))
             return
         end
-        stop(src, nil, true) -- autre cible : arrêt muet puis nouvelle vue
+        stop(autre, nil, true)
     end
-
-    demarrerVue(src, cible, nom, preset)
+    if initiale then
+        if initiale.admin == admin and initiale.joueur == joueur then
+            if args[2] ~= nil then configurer(initiale, preset) else stop(initiale) end
+            return
+        end
+        stop(initiale, nil, true)
+    end
+    demarrerVue(admin, joueur, nom, preset)
 end, false)
 
 -- Les lots sont latents dans les deux sens. Un accusé léger permet à la
 -- cible de borner les fragments encore en vol, même avec une liaison lente.
 RegisterNetEvent('gf_screen:frame', function(payload)
-    local src = source
-    local admin = Viewer[src]
-    local vue = Watching[admin]
-    if not vue or vue.target ~= src or type(payload) ~= 'table' then return end
+    local src = tonumber(source)
+    local joueur = V.contact(src)
+    local vue = joueur and captures[joueur.compte]
+    if not vue or vue.joueur ~= joueur or type(payload) ~= 'table' then return end
     if payload.session ~= vue.session or payload.revision ~= vue.revision
-        or not flux.sequence(payload.seq) then return end
+        or not flux.sequence(payload.seq) or not active(vue) then return end
     local now = GetGameTimer()
     if now - vue.startedAt >= Config.MaxSeconds * 1000 then return end
     local frames, octets = flux.valider(payload.frames)
@@ -244,56 +250,50 @@ RegisterNetEvent('gf_screen:frame', function(payload)
         session = vue.session, revision = vue.revision, seq = payload.seq,
     })
     if not relayer then return end
-    TriggerLatentClientEvent('gf_screen:frame', admin, Config.ForwardBps, {
+    TriggerLatentClientEvent('gf_screen:frame', vue.admin.route, Config.ForwardBps, {
         session = vue.session, revision = vue.revision, seq = payload.seq,
         frames = frames, meta = metaValide(payload.meta), preset = vue.preset,
     })
 end)
 
--- Expiration des vues : admin parti, cible partie, durée maximale atteinte.
+-- Les droits peuvent changer pendant une vue ou pendant leur relecture.
+local function suivre(vue)
+    local admin, cible = vue.admin.route, vue.joueur.route
+    if not GetPlayerName(admin) or not vue.admin.presente() then
+        stop(vue, nil, true)
+    elseif not GetPlayerName(cible) or not vue.joueur.presente() then
+        stop(vue, 'Le joueur a quitté le serveur : écran arrêté.')
+    elseif GetGameTimer() - vue.startedAt >= Config.MaxSeconds * 1000 then
+        stop(vue, 'Durée maximale atteinte : écran arrêté.')
+    elseif not estAdmin(admin, cible) or not active(vue) then
+        stop(vue, 'Autorisation retirée : écran arrêté.')
+    end
+end
+
 CreateThread(function()
     while true do
-        for admin, etat in pairs(Watching) do
-            if GetPlayerName(admin) == nil then
-                stop(admin, nil, true) -- nettoyage muet
-            elseif GetPlayerName(etat.target) == nil then
-                stop(admin, 'Le joueur a quitté le serveur : écran arrêté.')
-            elseif GetGameTimer() - etat.startedAt >= Config.MaxSeconds * 1000 then
-                stop(admin, 'Durée maximale atteinte : écran arrêté.')
-            -- La lecture du rôle dans Peut peut attendre la base.
-            -- Au retour, vérifier que l'admin regarde encore la même vue.
-            elseif not estAdmin(admin, etat.target) and Watching[admin] == etat then
-                stop(admin, 'Autorisation retirée : écran arrêté.')
-            end
+        terminer()
+        local enCours = {}
+        for _, vue in pairs(vues) do enCours[#enCours + 1] = vue end
+        for _, vue in ipairs(enCours) do
+            if vues[vue.admin.compte] == vue then suivre(vue) end
         end
         Wait(1000)
     end
 end)
 
--- Déconnexion : libère les deux côtés (admin et cible) et les compteurs.
-AddEventHandler('playerDropped', function()
-    local src = source
+V.auRetrait(function(v)
+    fins[v] = nil
+    local vue, capture = vues[v.compte], captures[v.compte]
+    if vue and vue.admin == v then stop(vue, nil, true) end
+    if capture and capture.joueur == v then stop(capture, 'Le joueur a quitté le serveur : écran arrêté.') end
+end)
 
-    Demandes[src] = nil
-    -- Admin parti : captureStop vers sa cible, aucun message, aucun viewStop
-    -- inutile vers un joueur déjà déconnecté.
-    if Watching[src] then
-        local cible = Watching[src].target
-        TriggerClientEvent('gf_screen:captureStop', cible, Watching[src].session)
-        Watching[src] = nil
-        if Viewer[cible] == src then Viewer[cible] = nil end
-    end
+AddEventHandler('playerDropped', function() V.depart(tonumber(source)) end)
 
-    -- Cible partie : l'admin est prévenu et sa vue est arrêtée.
-    local admin = Viewer[src]
-    if admin then
-        if Watching[admin] and Watching[admin].target == src then
-            TriggerClientEvent('gf_screen:viewStop', admin, Watching[admin].session)
-            Watching[admin] = nil
-            if GetPlayerName(admin) ~= nil then
-                reply(admin, 'Le joueur a quitté le serveur : écran arrêté.')
-            end
-        end
-        Viewer[src] = nil
-    end
+AddEventHandler('onResourceStop', function(nom)
+    if nom ~= 'gf_db' then return end
+    -- Sans registre, ne transmettre aucune référence de vue ou de joueur.
+    TriggerClientEvent('gf_screen:fermerVues', -1)
+    vues, captures, fins = {}, {}, {}
 end)

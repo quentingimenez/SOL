@@ -600,7 +600,7 @@ class GardeReseau(unittest.TestCase):
         manifeste = self.sans_commentaires(self.CORE / "fxmanifest.lua")
         scripts = re.findall(r"server_script\s+'([^']+)'", manifeste)
         self.assertIn("server_net_guard.lua", scripts)
-        for avant in ("shot_validation.lua", "state_guard.lua", "net_guard.lua"):
+        for avant in ("joueurs.lua", "shot_validation.lua", "state_guard.lua", "net_guard.lua"):
             with self.subTest(avant=avant):
                 self.assertIn(avant, scripts)
                 self.assertLess(scripts.index(avant), scripts.index("server_net_guard.lua"))
@@ -610,7 +610,12 @@ class GardeReseau(unittest.TestCase):
         texte = lire(self.CORE / "server_net_guard.lua")
         self.assertIn("GardeReseau.refusePersonnage(", texte)
         self.assertIn("if not Config.NetGuard[evenement] then return end", texte)
-        self.assertIn("AddEventHandler('playerDropped', function()", texte)
+        joueurs = self.sans_commentaires(self.CORE / "joueurs.lua")
+        self.assertIn("AddEventHandler('playerDropped', function()", joueurs)
+        self.assertIn("action(v.uid, v.route, depart)", joueurs)
+        self.assertIn("Joueurs.auRetrait(function(uid)", texte)
+        self.assertIn("GardeEtat.oublier(limites, uid)", texte)
+        self.assertIn("debits[uid] = nil", texte)
         for nom in self.EVENEMENTS:
             with self.subTest(evenement=nom):
                 if nom == "entityCreating":
@@ -821,11 +826,26 @@ class EnvironnementsCompose(unittest.TestCase):
             ("characters", "sol-prod-characters"),
             ("thumbs", "sol-prod-thumbs"),
             ("vehicles", "sol-prod-vehicles"),
+            ("journal", "sol-prod-journal"),
         ):
             with self.subTest(volume=volume):
                 self.assertEqual(prod.get(volume), nom, "volume de production mal nommé")
                 self.assertNotIn(nom, dev, "volume de production présent dans le dev")
                 self.assertNotIn(nom, socle, "volume de production présent dans le socle")
+
+    def test_la_reprise_du_journal_est_isolee_et_privee(self) -> None:
+        staging = RACINE / "docker-compose.staging.yml"
+        chemin = "journal:/opt/fivem/server-data/resources/[sol]/gf_journal/reprise"
+        for compose in (staging, self.PROD):
+            self.assertIn(chemin, self.bloc(compose, "fxserver"))
+        self.assertEqual(volumes_declares(lire(staging)).get("journal"), "sol-staging-journal")
+        for filtre in (".gitignore", ".dockerignore"):
+            self.assertIn("server-data/resources/*/gf_journal/reprise/*.json", lire(RACINE / filtre))
+        dossier = RESSOURCES / "[sol]" / "gf_journal"
+        self.assertTrue((dossier / "reprise" / ".gitkeep").is_file())
+        self.assertIn("server_only 'yes'", lire(dossier / "fxmanifest.lua"))
+        table = RESSOURCES / "[sol]" / "gf_db" / "migrations" / "0020_gf_journal_lots.sql"
+        self.assertIn("PRIMARY KEY", lire(table))
 
     def test_prod_persiste_les_donnees_creees_en_jeu(self) -> None:
         # Photos des menus (/thumbs) et véhicule de base + customs (gf_vehicles) :
@@ -872,11 +892,18 @@ class StatistiquesPersistantes(unittest.TestCase):
         self.assertRegex(texte, r"dependency\s+'oxmysql'")
 
     def test_les_modes_emettent_les_evenements_de_stats(self) -> None:
-        for mode in ("gf_attack", "gf_redzone"):
-            texte = lire(RESSOURCES / "[sol]" / mode / "server.lua")
+        for mode in ("gf_attack", "gf_redzone", "gf_domination"):
+            ressource = RESSOURCES / "[sol]" / mode
+            serveur = lire(ressource / "server.lua")
             with self.subTest(mode=mode):
-                self.assertIn("gf:modeKill", texte)
-                self.assertIn("gf:matchEnded", texte)
+                self.assertIn("TriggerEvent('gf:modeKill'", serveur)
+                bilan = serveur
+                if mode == "gf_attack":
+                    self.assertIn("server_script 'bilan.lua'", lire(ressource / "fxmanifest.lua"))
+                    self.assertIn("GfAttackBilan.fin(", serveur)
+                    bilan = lire(ressource / "bilan.lua")
+                for evenement in ("matchStarted", "matchAborted", "matchEnded", "matchResults"):
+                    self.assertIn(f"TriggerEvent('gf:{evenement}'", bilan)
 
     def test_prod_monte_le_volume_characters(self) -> None:
         texte = lire(RACINE / "docker-compose.prod.yml")
@@ -922,7 +949,8 @@ class DistributionClient(unittest.TestCase):
         # Toute extension de la surface cliente doit être revue explicitement,
         # y compris un ancien server_script devenu shared_script.
         autorises = {
-            "gf_admin": "commands client terrasse raccourcis",
+            # demandes.lua ne contient que les numéros locaux du panneau et sa temporisation.
+            "gf_admin": "commands demandes client terrasse raccourcis",
             "gf_attack": "config radio_client client",
             "gf_domination": "config client survey",
             "gf_core": "config daylight obstacle_client crash_marker ecrasement vehicule_mode chute client",
@@ -1020,6 +1048,16 @@ class DistributionClient(unittest.TestCase):
             if nom not in privees:
                 with self.subTest(ressource=nom):
                     self.assertFalse(privees.intersection(extraire_dependances(texte)))
+
+    def test_fiches_des_participants_reservees_au_serveur(self) -> None:
+        from scripts.contrats import extraire_dependances
+
+        for mode in ("gf_attack", "gf_domination", "gf_redzone"):
+            with self.subTest(mode=mode):
+                texte = lire(BASE_SOL / mode / "fxmanifest.lua")
+                self.assertEqual(texte.count("@gf_db/participants.lua"), 1)
+                self.assertRegex(texte, r"(?m)^server_scripts?\s+(?:\{\s*)?'@gf_db/participants\.lua'")
+                self.assertNotIn("gf_db", extraire_dependances(texte))
 
     def test_ressources_privees(self) -> None:
         for nom in ("gf_audit", "gf_db", "gf_discord", "gf_inventory",
@@ -1224,6 +1262,47 @@ class Documentation(unittest.TestCase):
         "docs/mise-en-ligne.md",
         "docs/arborescence.md",
     )
+
+    def test_effectifs_des_guides_conformes_au_lobby(self) -> None:
+        config = lire(BASE_SOL / "gf_lobby/config_serveur.lua")
+        limites = dict(re.findall(r"\b(maxSize|attackMin|attackMax|dominationMin|dominationMax)\s*=\s*(\d+)", config))
+        self.assertEqual(len(limites), 5)
+        for document in ("README.md", "docs/depannage.md", "docs/debug-test.md"):
+            texte = lire(RACINE / document)
+            for mode, cle in (("Attaque", "attack"), ("Domination", "domination")):
+                with self.subTest(document=document, mode=mode):
+                    minimum, maximum = limites[cle + "Min"], limites[cle + "Max"]
+                    self.assertRegex(texte, rf"\b{mode}\b[^\n]*?\b{minimum}\s+à\s+{maximum}\s+joueurs\b")
+        self.assertRegex(lire(RACINE / "README.md"), rf"escouade[^\n]*\b{limites['maxSize']} joueurs\b")
+
+    def test_compteur_d_escouade_du_lobby(self) -> None:
+        config = lire(BASE_SOL / "gf_lobby/config_serveur.lua")
+        maximum = re.search(r"\bmaxSize\s*=\s*(\d+)", config)[1]
+        for document in ("docs/debug-test.md", "docs/lobby.md"):
+            with self.subTest(document=document):
+                exemples = re.findall(r"(?i)\bescouade[^\n]*?\b1\s*/\s*(\d+)\b", lire(RACINE / document))
+                self.assertEqual(set(exemples), {maximum})
+
+    def test_droits_des_commandes_de_partie(self) -> None:
+        droits = lire(BASE_SOL / "gf_core/droits.lua")
+        minimum = re.search(r"\bpartie\s*=\s*'(\w+)'", droits)[1]
+        guide = lire(RACINE / "docs/jouer.md")
+        for commande in ("startround", "endmatch", "nextzone", "endgame", "nextmap"):
+            with self.subTest(commande=commande):
+                self.assertIn(f"| `{commande}` | {minimum} |", guide)
+        for document in ("docs/depannage.md", "docs/debug-test.md"):
+            with self.subTest(document=document):
+                texte = lire(RACINE / document)
+                self.assertRegex(texte, rf"(?m)^\| Le mode ne démarre pas \|.*\b{minimum}\b.*`startround`")
+                self.assertNotIn("`resetchar` dans la console F8", texte)
+
+    def test_exemples_de_commandes_avec_uid(self) -> None:
+        for document in ("docs/depannage.md", "docs/debug-test.md", "docs/jouer.md",
+                         "docs/adr/0015-boutique-v1-sans-paiement-reel.md"):
+            with self.subTest(document=document):
+                exemples = re.findall(r"`/?(?:coins|trefles|resetchar|setmode|setteam|spectate) [<\[](\w+)",
+                                      lire(RACINE / document))
+                self.assertEqual(set(exemples), {"uid"})
 
     def test_documents_presents_et_remplis(self) -> None:
         for document in self.DOCUMENTS:

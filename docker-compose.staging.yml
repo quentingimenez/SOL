@@ -73,6 +73,7 @@ services:
       - characters:/opt/fivem/server-data/resources/[sol]/gf_lobby/data
       - thumbs:/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs
       - vehicles:/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom
+      - journal:/opt/fivem/server-data/resources/[sol]/gf_journal/reprise
     depends_on:
       mariadb:
         condition: service_healthy
@@ -145,6 +146,8 @@ volumes:
     name: sol-staging-thumbs
   vehicles:
     name: sol-staging-vehicles
+  journal:
+    name: sol-staging-journal
 
 secrets:
   # Mêmes noms et mêmes chemins que la production : la préproduction vérifie

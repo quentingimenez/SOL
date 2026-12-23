@@ -6,8 +6,8 @@
 --    gf_stats:leaderboard               classement + rang du joueur
 --    gf_stats:friends                   liste d'amis (en ligne ou non)
 --    gf_stats:search      (texte)       joueurs connectés dont le pseudo contient le texte
---    gf_stats:addFriend   (id serveur)  ajoute un joueur connecté
---    gf_stats:removeFriend (index)      retire l'ami à cette place de la dernière liste
+--    gf_stats:addFriend   (UID public)  ajoute un joueur connecté
+--    gf_stats:removeFriend (index, révision) retire l'ami de la liste affichée
 --  et reçoit gf_stats:hub (type, données). Aucun identifiant (licence) ne
 --  quitte le serveur : un ami se désigne par sa place dans la liste envoyée.
 --
@@ -27,7 +27,7 @@ function GFSocial.normaliser(texte)
 end
 
 --- Joueurs connectés dont le pseudo contient la recherche (sans le demandeur).
---- joueurs = { { id = <serveur>, nom = ..., identifiant = ... }, ... }
+--- joueurs = { { id = <UID>, nom = ..., identifiant = ... }, ... }
 --- amis = { [identifiant] = true } ; recherche vide = tous les joueurs.
 function GFSocial.rechercher(joueurs, moi, recherche, amis)
     local texte = GFSocial.normaliser(recherche)
@@ -117,26 +117,48 @@ local function equipment(rows)
 end
 GFStats.equipment = equipment
 
-local derniereListe = {} -- [src] = identifiants des amis, dans l'ordre envoyé
-local derniereDemande = {} -- [src][type] = GetGameTimer(), anti-spam par type de demande
-
-local function trop(src, type)
-    local maintenant = GetGameTimer()
-    local par = derniereDemande[src] or {}
-    derniereDemande[src] = par
-    if par[type] and maintenant - par[type] < 250 then return true end
-    par[type] = maintenant
-    return false
+-- Le cache et les index sont propres à une visite. Seuls les UID publics
+-- vont à l'interface, le compte Cfx reste côté serveur.
+-- Le lobby peut rester ouvert pendant un redémarrage de gf_stats. Réserver
+-- une plage d'entiers sur le serveur avant de remettre la première liste.
+-- Ce compteur ne contient aucune donnée joueur et ne part pas au client.
+local PLAGE = 1048576
+local revision, limite
+local function prochaineRevision()
+    if revision == limite then
+        local debut = GlobalState.gf_stats_prochaine_liste or 0
+        if debut > 9007199254740991 - PLAGE then return end -- entiers exacts en JavaScript
+        revision, limite = debut, debut + PLAGE
+        GlobalState:set('gf_stats_prochaine_liste', limite, false)
+    end
+    revision = revision + 1
+    return revision
 end
 
-local function envoyer(src, type, donnees)
-    TriggerClientEvent('gf_stats:hub', src, type, donnees)
+local function demande(src, nature)
+    local visite = GfVisites.lire(src)
+    if not visite then return end
+    local ok, pret = pcall(function() return exports.gf_db:Pret() end)
+    if not ok or not pret or not visite.presente() then return end
+    visite.dates = visite.dates or {}
+    local maintenant = GetGameTimer()
+    if visite.dates[nature] and maintenant - visite.dates[nature] < 250 then return end
+    visite.dates[nature] = maintenant
+    return visite
+end
+
+local function actuelle(v)
+    return v.presente()
+end
+
+local function envoyer(v, nature, donnees)
+    if actuelle(v) then TriggerClientEvent('gf_stats:hub', v.route, nature, donnees) end
 end
 
 local function requete(methode, sql, params, suite)
-    local ok, err = pcall(function() exports.oxmysql[methode](exports.oxmysql, sql, params, suite) end)
+    local ok = pcall(function() exports.oxmysql[methode](exports.oxmysql, sql, params, suite) end)
     if not ok then
-        print(('[gf_stats] requête sociale impossible : %s'):format(tostring(err)))
+        print('[gf_stats] requête sociale impossible')
         suite(nil)
     end
 end
@@ -144,63 +166,74 @@ end
 local function joueursEnLigne(visiter)
     for _, id in ipairs(GetPlayers()) do
         local src = tonumber(id)
-        local identifiant = src and GFStats.identifierOf(src)
-        if identifiant then visiter(src, identifiant) end
+        local identifiant, _, uid = GFStats.identifierOf(src)
+        if identifiant and uid then visiter(src, identifiant, uid) end
     end
 end
 
-local function listeAmis(src, suite)
-    local moi = GFStats.identifierOf(src)
-    if not moi then return suite({}) end
-    requete('query', 'SELECT friend_identifier, friend_name FROM gf_friends WHERE identifier = ?', { moi },
-        function(lignes) suite(type(lignes) == 'table' and lignes or {}) end)
+local function listeAmis(v, nature, suite)
+    local ticket = {}
+    v[nature] = ticket
+    requete('query', 'SELECT friend_identifier, friend_name FROM gf_friends WHERE identifier = ?', { v.compte },
+        function(lignes)
+            if not actuelle(v) or v[nature] ~= ticket then return end
+            if type(lignes) ~= 'table' then return envoyer(v, 'error', 'Liste des amis indisponible.') end
+            suite(lignes)
+        end)
 end
 
-local function envoyerAmis(src)
-    listeAmis(src, function(lignes)
+local function envoyerAmis(v)
+    if not actuelle(v) then return end
+    listeAmis(v, 'lecture', function(lignes)
         local enLigne = {}
         if #lignes > 0 then
             local amis = {}
             for _, ligne in ipairs(lignes) do amis[ligne.friend_identifier] = true end
-            joueursEnLigne(function(joueur, id)
-                if amis[id] then enLigne[id] = { id = joueur, nom = GFStats.nameOf(joueur) } end
+            joueursEnLigne(function(joueur, id, uid)
+                if amis[id] then enLigne[id] = { id = uid, nom = GFStats.nameOf(joueur) } end
             end)
         end
         local client, identifiants = GFSocial.amis(lignes, enLigne)
-        derniereListe[src] = identifiants
-        envoyer(src, 'friends', client)
+        local version = prochaineRevision()
+        if not version then
+            v.revision, v.liste = nil, nil
+            return envoyer(v, 'error', 'Liste des amis indisponible.')
+        end
+        for _, ami in ipairs(client) do ami.revision = version end
+        v.revision, v.liste = version, identifiants
+        envoyer(v, 'friends', client)
     end)
 end
 
 RegisterNetEvent('gf_stats:leaderboard', function()
-    local src = source
-    if trop(src, 'leaderboard') then return end
+    local v = demande(source, 'leaderboard')
+    if not v then return end
     requete('query', [[
         SELECT p.identifier, p.display_name, p.attack_wins, p.wins, p.kills, p.deaths, p.matches,
                l.slot1, l.slot2, DATE_FORMAT(p.first_seen, '%d/%m/%Y') AS member_since
         FROM gf_stats_players p LEFT JOIN gf_player_loadout l ON l.identifier = p.identifier
         WHERE p.matches > 0 ORDER BY p.attack_wins DESC, p.wins DESC, p.kills DESC, p.identifier ASC LIMIT ?
     ]], { GFSocial.TAILLE_CLASSEMENT }, function(lignes)
+        if not actuelle(v) then return end
         local top = GFSocial.classement(type(lignes) == 'table' and lignes or {})
         equipment(top)
-        local moi = GFStats.identifierOf(src)
+        local moi = v.compte
         local parId = {}
         for index, row in ipairs(top) do
             local id = lignes[index].identifier
             if id then parId[id] = row end
         end
         if #top > 0 then
-            joueursEnLigne(function(joueur, id)
+            joueursEnLigne(function(_, id, uid)
                 local row = parId[id]
-                if row then row.onlineId = joueur end
+                if row then row.onlineId = uid end
             end)
         end
-        if not moi then return envoyer(src, 'leaderboard', { top = top }) end
         -- Le ORDER BY départage aussi les ex æquo par identifiant, comme le
         -- COUNT ci-dessous. Le rang est donc déjà connu dans le top.
         local maLigne = parId[moi]
         if maLigne then
-            return envoyer(src, 'leaderboard', {
+            return envoyer(v, 'leaderboard', {
                 top = top, me = { rank = maLigne.rank, attackWins = maLigne.attackWins },
             })
         end
@@ -216,61 +249,76 @@ RegisterNetEvent('gf_stats:leaderboard', function()
         ]], { moi }, function(ligne)
             local me = type(ligne) == 'table' and { rank = tonumber(ligne.rang) or 0,
                 attackWins = tonumber(ligne.attack_wins) or 0 } or nil
-            envoyer(src, 'leaderboard', { top = top, me = me })
+            envoyer(v, 'leaderboard', { top = top, me = me })
         end)
     end)
 end)
 
 RegisterNetEvent('gf_stats:friends', function()
-    local src = source
-    if trop(src, 'friends') then return end
-    envoyerAmis(src)
+    local v = demande(source, 'friends')
+    if v then envoyerAmis(v) end
 end)
 
 RegisterNetEvent('gf_stats:search', function(texte)
-    local src = source
-    if trop(src, 'search') then return end
-    listeAmis(src, function(lignes)
+    local v = demande(source, 'search')
+    if not v then return end
+    listeAmis(v, 'recherche', function(lignes)
         local amis = {}
         for _, ligne in ipairs(lignes) do amis[ligne.friend_identifier] = true end
         local joueurs = {}
-        joueursEnLigne(function(joueur, id)
-            joueurs[#joueurs + 1] = { id = joueur, nom = GFStats.nameOf(joueur), identifiant = id }
+        joueursEnLigne(function(joueur, id, uid)
+            joueurs[#joueurs + 1] = { id = uid, nom = GFStats.nameOf(joueur), identifiant = id }
         end)
-        envoyer(src, 'search', GFSocial.rechercher(joueurs, src, texte, amis))
+        envoyer(v, 'search', GFSocial.rechercher(joueurs, v.uid, texte, amis))
     end)
 end)
 
-RegisterNetEvent('gf_stats:addFriend', function(cible)
-    local src = source
-    if trop(src, 'addFriend') then return end
-    cible = tonumber(cible)
-    if not cible or cible == src or not GetPlayerName(cible) then return end
-    local moi, ami = GFStats.identifierOf(src), GFStats.identifierOf(cible)
-    if not moi or not ami or moi == ami then return end
-    listeAmis(src, function(lignes)
-        if #lignes >= GFSocial.MAX_AMIS then
-            return envoyer(src, 'error', ('Tu as déjà %d amis.'):format(GFSocial.MAX_AMIS))
+local function ajouter(v, cible, ami, jeton, nom)
+    local message = 'Ajout impossible. Réessaie dans un instant.'
+    local valide = GFStats.transaction(function(sql)
+        -- Les ajouts concurrents du même compte sont sérialisés même pendant
+        -- une reconnexion. Une lecture indisponible ne vaut jamais zéro ami.
+        local titulaire = sql('SELECT identifier FROM gf_comptes WHERE identifier = ? FOR UPDATE', { v.compte })
+        if not titulaire or not titulaire[1] then return false end
+        local lignes = sql('SELECT COUNT(*) AS total FROM gf_friends WHERE identifier = ?', { v.compte })
+        local total = lignes and lignes[1] and tonumber(lignes[1].total)
+        if not total then return false end
+        if total >= GFSocial.MAX_AMIS then
+            message = ('Tu as déjà %d amis.'):format(GFSocial.MAX_AMIS)
+            return false
         end
-        requete('execute', [[
-            INSERT INTO gf_friends (identifier, friend_identifier, friend_name) VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE friend_name = VALUES(friend_name)
-        ]], { moi, ami, GFStats.nameOf(cible) }, function() envoyerAmis(src) end)
+        if not actuelle(v) or not exports.gf_db:MemeSession(cible, ami, jeton) then return false end
+        local resultat = sql([[INSERT INTO gf_friends (identifier, friend_identifier, friend_name) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE friend_name = VALUES(friend_name)]], { v.compte, ami, nom })
+        return resultat ~= nil and resultat.affectedRows ~= nil and actuelle(v)
+            and exports.gf_db:MemeSession(cible, ami, jeton) == true
     end)
+    return valide == true, message
+end
+
+RegisterNetEvent('gf_stats:addFriend', function(uid)
+    local v = demande(source, 'addFriend')
+    if not v or type(uid) ~= 'number' then return end
+    local trouve, cible = pcall(function() return exports.gf_db:Route(uid) end)
+    if not trouve or not cible or cible == v.route then return end
+    local ami, jeton, titulaire = GFStats.identifierOf(cible)
+    if not ami or ami == v.compte or titulaire ~= uid or not actuelle(v) then return end
+    local ok, valide, message = pcall(ajouter, v, cible, ami, jeton, GFStats.nameOf(cible))
+    if not ok or not valide then return envoyer(v, 'error', message or 'Ajout impossible.') end
+    envoyerAmis(v)
 end)
 
-RegisterNetEvent('gf_stats:removeFriend', function(index)
-    local src = source
-    if trop(src, 'removeFriend') then return end
-    local identifiants = derniereListe[src]
-    local ami = type(index) == 'number' and identifiants and identifiants[math.floor(index)]
-    local moi = GFStats.identifierOf(src)
-    if not ami or not moi then return end
-    requete('execute', 'DELETE FROM gf_friends WHERE identifier = ? AND friend_identifier = ?', { moi, ami },
-        function() envoyerAmis(src) end)
-end)
-
-AddEventHandler('playerDropped', function()
-    derniereListe[source] = nil
-    derniereDemande[source] = nil
+RegisterNetEvent('gf_stats:removeFriend', function(index, version)
+    local v = demande(source, 'removeFriend')
+    if not v or not v.liste or version ~= v.revision or type(index) ~= 'number' or index % 1 ~= 0 then return end
+    local ami = v.liste[index]
+    if not ami then return end
+    v.liste, v.lecture = nil, nil
+    requete('execute', 'DELETE FROM gf_friends WHERE identifier = ? AND friend_identifier = ?', { v.compte, ami },
+        function(resultat)
+            if type(resultat) ~= 'table' or resultat.affectedRows ~= 1 then
+                envoyer(v, 'error', 'Suppression non confirmée. Vérifie la liste actualisée.')
+            end
+            envoyerAmis(v)
+        end)
 end)

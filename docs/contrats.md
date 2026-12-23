@@ -7,6 +7,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports fournis
   - GetPublicProfile
   - LogAction
+  - PreparerAction
 - Exports consommés
   - gf_core:Bannir
   - gf_core:BannirHorsLigne
@@ -23,7 +24,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:Roles
   - gf_core:SetMode
   - gf_core:Spawn
+  - gf_db:MemeSession
   - gf_db:Pret
+  - gf_db:Route
+  - gf_db:Session
   - gf_inventory:GiveVehicleToLocker
   - gf_inventory:GiveWeaponToLocker
   - gf_lobby:EnRecherche
@@ -41,8 +45,11 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui:notify
 - Événements écoutés
   - gf:modeLeft
+  - gf:spawned
   - gf_core:modeChanged
   - gf_core:spawned
+  - gf_db:sessionRouverte
+  - gf_lobby:profilDisponible
   - gf_testbridge:fermer
 - State bags écrits
   - Aucun.
@@ -94,6 +101,9 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:SetProtected
   - gf_core:SetTeam
   - gf_core:Spawn
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
   - gf_lobby:ForceLaunchQueue
   - gf_lobby:GetCfxProfile
   - gf_maps:GetActiveMaps
@@ -104,6 +114,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:matchResults
   - gf:matchStarted
   - gf:modeKill
+  - gf:participationRetiree
   - gf:phase
   - gf:roundEnded
   - gf:spectating
@@ -120,8 +131,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:modeJoined
   - gf:modeLeft
   - gf:playerKilled
+  - gf:spawned
   - gf_core:modeChanged
   - gf_core:spawned
+  - gf_db:sessionRouverte
   - gf_maps:updated
 - State bags écrits
   - gf_alive
@@ -136,6 +149,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui
 - Dépendances optionnelles
   - gf_admin
+  - gf_db
   - gf_lobby
 - Dette
   - cycle:gf_lobby
@@ -145,7 +159,11 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports fournis
   - Aucun.
 - Exports consommés
+  - gf_core:GetMode
   - gf_core:GetPlayersInMode
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
 - Événements émis
   - gf:anomalie
 - Événements écoutés
@@ -159,6 +177,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:spawned
   - gf:spectating
   - gf:teleported
+  - gf_db:sessionRouverte
 - State bags écrits
   - Aucun.
 - State bags lus
@@ -166,7 +185,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Dépendances dures
   - gf_core
 - Dépendances optionnelles
-  - Aucun.
+  - gf_db
 - Dette
   - Aucun.
 
@@ -177,6 +196,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - BannirHorsLigne
   - BuildWeaponList
   - CheckModePlaces
+  - CloseLife
   - CountPlayersInMode
   - Debannir
   - DefinirRole
@@ -195,6 +215,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - GetWeaponThumbList
   - GiveModeVehicle
   - GiveWeapons
+  - IsDeathPending
   - IsProtected
   - ListerBans
   - Notify
@@ -212,7 +233,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - UpdateWeapons
 - Exports consommés
   - gf_admin:LogAction
+  - gf_db:MemeSession
   - gf_db:Pret
+  - gf_db:Route
+  - gf_db:Session
   - gf_vehicles:ApplyCustom
 - Événements émis
   - gf:anomalie
@@ -231,7 +255,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui:scoreboard
   - gf_ui:weapons
 - Événements écoutés
-  - Aucun.
+  - gf_db:sessionRouverte
 - State bags écrits
   - gf_mode
   - gf_protected
@@ -257,7 +281,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 ## gf_db
 
 - Exports fournis
+  - MemeSession
   - Pret
+  - Route
+  - Session
   - Version
 - Exports consommés
   - Aucun.
@@ -312,14 +339,22 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:SetTeam
   - gf_core:Spawn
   - gf_core:UpdateWeapons
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
 - Événements émis
+  - gf:matchAborted
   - gf:matchEnded
+  - gf:matchResults
+  - gf:matchStarted
   - gf:modeKill
+  - gf:participationRetiree
 - Événements écoutés
   - gf:modeJoined
   - gf:modeLeft
   - gf:playerKilled
   - gf_core:modeChanged
+  - gf_db:sessionRouverte
   - gf_inventory:selectionChanged
 - State bags écrits
   - Aucun.
@@ -329,13 +364,15 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core
   - gf_nuketown
 - Dépendances optionnelles
-  - Aucun.
+  - gf_db
 - Dette
   - Aucun.
 
 ## gf_inventory
 
 - Exports fournis
+  - ActualiserCasier
+  - ColorisArme
   - GetEquipped
   - GetObtained
   - GetOwnedVehicles
@@ -343,7 +380,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - GiveVehicleToLocker
   - GiveWeaponToLocker
 - Exports consommés
-  - gf_admin:LogAction
+  - gf_admin:PreparerAction
   - gf_core:GetMode
   - gf_core:GetOwnedWeapons
   - gf_core:GetWeaponCatalog
@@ -351,17 +388,24 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:OwnsWeapon
   - gf_core:Peut
   - gf_core:ResolveSelection
+  - gf_db:MemeSession
   - gf_db:Pret
+  - gf_db:Route
+  - gf_db:Session
   - gf_lobby:RestoreLobbyWorld
   - gf_redzone:CanChangeWeapons
   - gf_vehicles:GetVehicles
   - gf_vehicles:SanitizeCustom
   - gf_weapons:GetWeaponMeta
 - Événements émis
+  - gf_vehicles:annulerCustom
   - gf_vehicles:openMenu
 - Événements écoutés
   - gf:modeJoined
   - gf:modeLeft
+  - gf:playerKilled
+  - gf:spawned
+  - gf_db:sessionRouverte
 - State bags écrits
   - gf_vehicle
   - gf_vehicle_custom
@@ -388,7 +432,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports consommés
   - gf_core:GetMode
   - gf_core:GetTeam
+  - gf_db:MemeSession
   - gf_db:Pret
+  - gf_db:Route
+  - gf_db:Session
 - Événements émis
   - Aucun.
 - Événements écoutés
@@ -401,9 +448,12 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:modeJoined
   - gf:modeKill
   - gf:modeLeft
+  - gf:participationRetiree
   - gf:phase
   - gf:playerKilled
   - gf:roundEnded
+  - gf_attack:radioTeam
+  - gf_db:sessionRouverte
 - State bags écrits
   - Aucun.
 - State bags lus
@@ -412,9 +462,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_db
   - oxmysql
 - Dépendances optionnelles
-  - Aucun.
+  - gf_core
+  - gf_db
 - Dette
-  - dependance-cachee:gf_core
+  - Aucun.
 
 ## gf_killcam
 
@@ -422,6 +473,9 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - RemainingMs
 - Exports consommés
   - gf_core:Peut
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
   - gf_ui:GetHudState
   - gf_ui:GetPrefs
   - gf_ui:PopLayer
@@ -431,6 +485,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Événements écoutés
   - gf:playerKilled
   - gf_core:spawned
+  - gf_db:sessionRouverte
   - gf_ui:beforeLoadout
   - gf_ui:hudMessage
   - gf_ui:prefsChanged
@@ -442,7 +497,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core
   - gf_ui
 - Dépendances optionnelles
-  - Aucun.
+  - gf_db
 - Dette
   - Aucun.
 
@@ -476,7 +531,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - GetLobbyAppearance
   - RestoreLobbyWorld
 - Exports consommés
-  - gf_admin:LogAction
+  - gf_admin:PreparerAction
   - gf_attack:CanJoin
   - gf_attack:GetMapChoices
   - gf_attack:PrepareMatch
@@ -487,7 +542,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:GetMode
   - gf_core:Peut
   - gf_core:SetMode
+  - gf_db:MemeSession
   - gf_db:Pret
+  - gf_db:Route
+  - gf_db:Session
   - gf_discord:ProfilMembre
   - gf_domination:PrepareMatch
   - gf_stats:GetPlayerStats
@@ -509,6 +567,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_stats:addFriend
   - gf_stats:boutique
   - gf_stats:buyPack
+  - gf_stats:confirmerRecu
   - gf_stats:crates
   - gf_stats:economy
   - gf_stats:friends
@@ -523,10 +582,13 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:modeLeft
   - gf_core:modeChanged
   - gf_core:spawned
+  - gf_db:checkLegacyImport
+  - gf_db:sessionRouverte
   - gf_inventory:locker
   - gf_menu:carteNative
   - gf_pass:hub
   - gf_stats:hub
+  - gf_thumbs:updated
   - gf_ui:layersChanged
 - State bags écrits
   - Aucun.
@@ -585,6 +647,9 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_admin:GetPublicProfile
   - gf_core:GetMode
   - gf_core:Peut
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
   - gf_lobby:GetCfxProfile
   - gf_redzone:CasierAutorise
   - gf_screen:FermerVue
@@ -601,6 +666,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Événements écoutés
   - gf_core:modeChanged
   - gf_core:spawned
+  - gf_db:sessionRouverte
   - gf_inventory:accessoriesSaved
   - gf_inventory:adminData
   - gf_inventory:locker
@@ -616,6 +682,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui
 - Dépendances optionnelles
   - gf_admin
+  - gf_db
   - gf_lobby
   - gf_redzone
   - gf_screen
@@ -650,29 +717,40 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports fournis
   - Aucun.
 - Exports consommés
+  - gf_admin:PreparerAction
+  - gf_core:GetStarterWeapons
+  - gf_core:Notify
+  - gf_db:MemeSession
   - gf_db:Pret
-  - gf_inventory:GiveVehicleToLocker
-  - gf_inventory:GiveWeaponToLocker
-  - gf_stats:DepenserTrefles
-  - gf_stats:GagnerTrefles
-  - gf_stats:IdentifierOf
+  - gf_db:Route
+  - gf_db:Session
+  - gf_inventory:ActualiserCasier
+  - gf_inventory:ColorisArme
+  - gf_stats:EnregistrerRecu
+  - gf_vehicles:GetVehicles
 - Événements émis
-  - Aucun.
+  - gf_stats:reglementIncertain
+  - gf_stats:soldeModifie
 - Événements écoutés
   - gf:matchEnded
   - gf:modeKill
+  - gf_db:sessionRouverte
 - State bags écrits
   - Aucun.
 - State bags lus
-  - Aucun.
+  - gf_vehicle_base
 - Dépendances dures
+  - gf_core
   - gf_db
   - gf_stats
   - oxmysql
 - Dépendances optionnelles
-  - Aucun.
+  - gf_admin
+  - gf_db
+  - gf_inventory
+  - gf_vehicles
 - Dette
-  - dependance-cachee:gf_inventory
+  - Aucun.
 
 ## gf_redzone
 
@@ -683,12 +761,14 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports consommés
   - gf_admin:LogAction
   - gf_core:BuildWeaponList
+  - gf_core:CloseLife
   - gf_core:DeleteModeVehicle
   - gf_core:GetEquippedWeapons
   - gf_core:GetMode
   - gf_core:GetModeVehicle
   - gf_core:GetSelectionSettings
   - gf_core:GiveModeVehicle
+  - gf_core:IsDeathPending
   - gf_core:Notify
   - gf_core:Peut
   - gf_core:RegisterMode
@@ -697,14 +777,19 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:SetProtected
   - gf_core:Spawn
   - gf_core:UpdateWeapons
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
   - gf_killcam:RemainingMs
   - gf_maps:GetActiveMaps
 - Événements émis
   - gf:healGranted
+  - gf:matchAborted
   - gf:matchEnded
   - gf:matchResults
   - gf:matchStarted
   - gf:modeKill
+  - gf:participationRetiree
   - gf:phase
   - gf_ui:announce
   - gf_ui:hud
@@ -714,8 +799,10 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf:modeJoined
   - gf:modeLeft
   - gf:playerKilled
+  - gf:spawned
   - gf_core:modeChanged
   - gf_core:spawned
+  - gf_db:sessionRouverte
   - gf_inventory:selectionChanged
   - gf_ui:scoreboardOpen
 - State bags écrits
@@ -728,6 +815,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui
 - Dépendances optionnelles
   - gf_admin
+  - gf_db
   - gf_killcam
 - Dette
   - Aucun.
@@ -741,6 +829,9 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core:GetWeaponThumbList
   - gf_core:Notify
   - gf_core:Peut
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
   - gf_ui:PopLayer
   - gf_ui:PushLayer
 - Événements émis
@@ -757,6 +848,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_ui
 - Dépendances optionnelles
   - gf_admin
+  - gf_db
 - Dette
   - Aucun.
 
@@ -764,42 +856,49 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 
 - Exports fournis
   - DepenserTrefles
+  - EnregistrerRecu
   - GagnerTrefles
   - GetPlayerStats
   - IdentifierOf
   - OffrirCoins
   - OffrirTrefles
 - Exports consommés
-  - gf_admin:LogAction
+  - gf_admin:PreparerAction
   - gf_core:GetStarterWeapons
   - gf_core:GetWeaponCatalog
   - gf_core:Notify
   - gf_core:Peut
+  - gf_db:MemeSession
   - gf_db:Pret
+  - gf_db:Route
+  - gf_db:Session
+  - gf_inventory:ActualiserCasier
+  - gf_inventory:ColorisArme
   - gf_inventory:GetObtained
   - gf_inventory:GetOwnedVehicles
-  - gf_inventory:GiveVehicleToLocker
-  - gf_inventory:GiveWeaponToLocker
   - gf_vehicles:GetVehicles
 - Événements émis
   - Aucun.
 - Événements écoutés
   - gf:matchEnded
   - gf:modeKill
+  - gf_db:sessionRouverte
 - State bags écrits
-  - Aucun.
+  - gf_stats_prochaine_liste
 - State bags lus
-  - Aucun.
+  - gf_stats_prochaine_liste
+  - gf_vehicle_base
 - Dépendances dures
   - gf_db
   - oxmysql
 - Dépendances optionnelles
   - gf_admin
   - gf_core
+  - gf_db
+  - gf_inventory
   - gf_vehicles
 - Dette
   - cycle:gf_admin
-  - dependance-cachee:gf_inventory
 
 ## gf_thumbs
 
@@ -809,11 +908,15 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_admin:LogAction
   - gf_core:Notify
   - gf_core:Peut
+  - gf_db:MemeSession
+  - gf_db:Route
+  - gf_db:Session
   - gf_vehicles:ApplyCustom
 - Événements émis
   - Aucun.
 - Événements écoutés
   - gf_core:modeChanged
+  - gf_db:sessionRouverte
 - State bags écrits
   - gf_thumbs_fichiers
 - State bags lus
@@ -823,6 +926,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_core
 - Dépendances optionnelles
   - gf_admin
+  - gf_db
   - gf_vehicles
 - Dette
   - cycle:gf_admin
@@ -872,6 +976,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_inventory:customClosed
   - gf_inventory:saveVehicleCustom
 - Événements écoutés
+  - gf_core:modeChanged
   - gf_testbridge:fermer
 - State bags écrits
   - gf_vehicle_base
@@ -924,16 +1029,17 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 | gf:hit | gf_core | gf_audit, gf_journal |
 | gf:itemUsed | gf_attack | gf_audit |
 | gf:loadoutChosen | gf_ui | gf_attack |
-| gf:matchAborted | gf_attack | gf_journal |
+| gf:matchAborted | gf_attack, gf_domination, gf_redzone | gf_journal |
 | gf:matchEnded | gf_attack, gf_domination, gf_redzone | gf_journal, gf_pass, gf_stats |
-| gf:matchResults | gf_attack, gf_redzone | gf_journal |
-| gf:matchStarted | gf_attack, gf_redzone | gf_journal |
+| gf:matchResults | gf_attack, gf_domination, gf_redzone | gf_journal |
+| gf:matchStarted | gf_attack, gf_domination, gf_redzone | gf_journal |
 | gf:modeJoined | gf_core | gf_attack, gf_audit, gf_domination, gf_inventory, gf_journal, gf_lobby, gf_redzone |
 | gf:modeKill | gf_attack, gf_domination, gf_redzone | gf_journal, gf_pass, gf_stats |
 | gf:modeLeft | gf_core | gf_admin, gf_attack, gf_audit, gf_domination, gf_inventory, gf_journal, gf_lobby, gf_redzone |
+| gf:participationRetiree | gf_attack, gf_domination, gf_redzone | gf_journal |
 | gf:phase | gf_attack, gf_redzone | gf_journal |
-| gf:playerKilled | gf_core | gf_attack, gf_audit, gf_domination, gf_journal, gf_killcam, gf_redzone |
+| gf:playerKilled | gf_core | gf_attack, gf_audit, gf_domination, gf_inventory, gf_journal, gf_killcam, gf_redzone |
 | gf:roundEnded | gf_attack | gf_journal |
-| gf:spawned | gf_core | gf_audit |
+| gf:spawned | gf_core | gf_admin, gf_attack, gf_audit, gf_inventory, gf_redzone |
 | gf:spectating | gf_admin, gf_attack | gf_audit |
 | gf:teleported | gf_admin | gf_audit |

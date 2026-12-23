@@ -116,7 +116,8 @@ pour la limite de périmètre.
 **Écart.** La file existe (`gf_lobby`, `Config.Matchmaking`, événements de
 file), mais l'interface se réduit au bouton « JOUER » de la barre des modes,
 qui devient « EN FILE » / « QUITTER LA FILE » avec le mode en sous-libellé et
-l'aide « File : 15/20 joueurs » (`gf_lobby/html/js/modes.js`, `updatePlay`).
+le nombre d’inscrits sur la carte du mode. Le nombre de joueurs par partie
+s’affiche séparément (`gf_lobby/html/js/modes.js`).
 Il manque : une carte de recherche dédiée, les filtres `PERFO` / `RAM` /
 `CLASSÉS`, le chrono d'attente et la barre de remplissage. À décider avec
 l'utilisateur avant de coder : ces filtres n'ont pas d'équivalent serveur.
@@ -148,7 +149,9 @@ l'utilisateur avant de coder : ces filtres n'ont pas d'équivalent serveur.
 - `1 / 48 EN LIGNE` est un compteur serveur, pas une estimation.
 - Aucune décoration entre les panneaux : la scène occupe tout l'espace libre.
 
-**Écart.** L'écran existe (`gf_lobby/html/index.html` : `#topbar`, `#main-nav`,
+**Écart.** La maquette montre quatre places. Le compteur effectif de
+l’escouade est `1/10` en solo. Quatre lignes sont visibles et la liste défile.
+L'écran existe (`gf_lobby/html/index.html` : `#topbar`, `#main-nav`,
 `#profile-panel`, `#squad-panel`, `#map-vote`, `#modes-bar`,
 `#toasts`). Réaligné dans la quatrième PR de migration (branche
 `feat/gf_lobby-charte`) : fond `#040705`, accent unique `#3dff57`, rayons 0,

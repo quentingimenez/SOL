@@ -47,6 +47,7 @@ services:
       - characters:/opt/fivem/server-data/resources/[sol]/gf_lobby/data
       - thumbs:/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs
       - vehicles:/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom
+      - journal:/opt/fivem/server-data/resources/[sol]/gf_journal/reprise
       # Voitures du pack hors Git (ADR 0009), copiées une fois sur l'hôte :
       # docs/runbooks/deploiement-unraid.md, « Voitures du pack ».
       - ${CARSPACK_DIR:-./carspack}:/opt/fivem/server-data/resources/carspack:ro
@@ -90,6 +91,8 @@ volumes:
     name: sol-prod-thumbs
   vehicles:
     name: sol-prod-vehicles
+  journal:
+    name: sol-prod-journal
   discordbot:
     name: sol-prod-discordbot
 

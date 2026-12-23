@@ -51,22 +51,22 @@ et **ping**. Les actions disponibles sur un joueur sont :
   (100/100). » et le joueur visé ne bouge pas. Pour le faire entrer, libérer
   d'abord une place (`setmode <autre joueur> lobby`) ;
 - **réinitialiser le personnage** (`resetchar`) ;
-- **expulser** le joueur (`kick <id> [raison...]`) : la raison est nettoyée, avec
+- **expulser** le joueur (`kick <uid> [raison...]`) : la raison est nettoyée, avec
   « aucune raison » par défaut ; impossible de s'expulser soi-même ;
-- **téléporter l'admin près du joueur** (`goto <id>`) ou **amener le joueur près
-  de l'admin** (`bring <id>`) : +1,5 m sur l'axe x. Ces deux commandes sont
+- **téléporter l'admin près du joueur** (`goto <uid>`) ou **amener le joueur près
+  de l'admin** (`bring <uid>`) : +1,5 m sur l'axe x. Ces deux commandes sont
   **en jeu seulement**. Hors convocation depuis l’accueil par un staff en service, elles exigent le **même monde** (routing bucket)
   que la cible — sinon le serveur répond « … est dans un autre mode : utilise
   d'abord setmode. » — et refusent de cibler l'admin lui-même. Dans le cas de
   `bring`, la cible est notifiée ;
-- **soigner** le joueur (`heal <id>`) : santé maximale si la cible n'est pas
+- **soigner** le joueur (`heal <uid>`) : santé maximale si la cible n'est pas
   morte (le serveur émet `gf:healGranted` avant `gf_admin:heal`) ;
-- **geler / dégeler** le joueur (`freeze <id>`) : la commande bascule l'état et
+- **geler / dégeler** le joueur (`freeze <uid>`) : la commande bascule l'état et
   la cible est notifiée ; le gel est oublié à la déconnexion.
 
 ### PARTIES
 
-Commandes de partie :
+Ces commandes de partie exigent le rôle fondateur en jeu.
 
 - `startround` : lancer une manche ;
 - `endmatch` : arrêter le match ;
@@ -102,7 +102,7 @@ des commandes et leurs effets sont décrits dans
 
 ### Vue du joueur
 
-La commande `spectate <id>` permet à un administrateur de regarder un joueur,
+La commande `spectate <uid>` permet à un administrateur de regarder un joueur,
 et `spectate` seule arrête la vue en cours. Elle est réservée aux
 administrateurs et utilisable **en jeu seulement**. Depuis le panneau, l'action
 `spectate` ferme le panneau (`GFAdminCommands.opensUi('spectate')`) pour rendre
@@ -115,6 +115,13 @@ quitte le serveur, avec le message « Le joueur a quitté le serveur : vue
 arrêtée. ». Rejouer la même commande ou taper `spectate` seule arrête la vue.
 Changer de cible arrête silencieusement la vue précédente puis démarre la
 nouvelle.
+
+La caméra suit le personnage réseau que le serveur a confirmé pour cette
+visite. Une fermeture en retard ne peut pas interrompre la caméra suivante.
+Une reconnexion exige une nouvelle commande. Une demande de service annulée
+pendant la lecture des droits reste annulée. Si une panne du registre
+retarde la fermeture de la caméra, le monde choisi par le nouveau mode
+et la position du personnage qui vient de réapparaître restent prioritaires.
 
 Au démarrage, une ligne d'action `spectate` avec la cible est journalisée ; elle
 ne contient aucun identifiant (license, IP). Aucune ligne n'est ajoutée à
@@ -136,7 +143,7 @@ ses commandes pendant toute la capture.
 appui ouvre le menu de pause en partie. La fermeture est immédiate, même
 si le serveur n'a pas encore confirmé l'arrêt du flux.
 
-La commande `screen <id> [basse|moyenne|haute|ultra]` permet à un administrateur
+La commande `screen <uid> [basse|moyenne|haute|ultra]` permet à un administrateur
 de voir l'écran du joueur désigné, avec le préréglage de qualité choisi. Taper
 `screen` seule arrête l'écran en cours. Elle est réservée aux administrateurs
 et utilisable **en jeu seulement**, comme `spectate`. Un préréglage inconnu est
@@ -153,10 +160,12 @@ l'encodeur pour une connexion qui dispose du débit nécessaire.
 | `ultra` | 1 280 px | 30 i/s | 2 Mbit/s |
 
 Relancer `screen` sur la même cible avec un autre préréglage change la qualité
-de la capture **sans interrompre la vue en cours**. Taper `screen <même id>`
+de la capture **sans interrompre la vue en cours**. Taper `screen <même uid>`
 sans préréglage arrête la vue. Changer de cible arrête silencieusement la vue
 précédente avant de démarrer la nouvelle. La vue s'arrête automatiquement après
-`Config.MaxSeconds` (600 secondes).
+`Config.MaxSeconds` (600 secondes). Si le registre des visites devient
+indisponible, le relais cesse et les arrêts en attente sont adressés aux
+seules visites d’origine dès que leur présence est confirmée.
 
 Le direct encode la texture du jeu en VP8. Le serveur fixe un débit de
 montée qui laisse de la place à l'envoi simultané d'une killcam. Si les
@@ -192,19 +201,18 @@ avec les droits des niveaux inférieurs :
 - **helper** : voir la liste des joueurs, les bans et le journal ;
 - **modérateur** : expulser, bannir, lever un ban posé par un modérateur, observer,
   voir l'écran, `goto`, `bring`, geler, message privé ;
-- **admin** : gérer les parties (`startround`, `endmatch`, `nextzone`, `endgame`,
-  `nextmap`), lever tout ban, `resetchar`. Aucun don ;
-- **fondateur** : tout. Seul il fait les dons (arme, voiture, trèfles), donne et
-  retire les rôles, efface le journal, et a les actions non attribuées (annonce,
-  soin, `setmode`, `setteam`, éditeur de cartes, photos, personnalisation de
-  véhicule).
+- Un **admin** peut aussi lever tout ban et réinitialiser un personnage (`resetchar`).
+- Le **fondateur** gère en plus les parties (`startround`, `endmatch`, `nextzone`,
+  `endgame`, `nextmap`), les dons d’armes, de véhicules et de monnaies, les rôles,
+  la purge du journal, les annonces, les soins, `setmode`, `setteam`, les cartes,
+  les photos, les vidéos de killcam et la personnalisation du véhicule de base.
 
 Le fondateur est défini sur la machine hôte (`ADMIN_IDENTIFIERS`, ACE
 `sol.admin`), par l'un de ses identifiants (licence, Discord, Steam...). Il ne
 reçoit jamais de rôle. Connecté, il ne peut être banni ni par nom ni par id. Un
 ban posé sur lui hors ligne ne l'empêche pas d'entrer : la console écrit alors
 « ban n°X ignoré : fondateur », sans identifiant. Les rôles helper, modérateur et admin sont donnés par le
-fondateur (fiche joueur, ou `role <id> <rôle>`) et stockés dans `gf_admin_roles`.
+fondateur (fiche joueur, ou `role <uid> <rôle>`) et stockés dans `gf_admin_roles`.
 Ils ne donnent aucune ACE. Un retrait fait par le panneau ou la commande prend
 effet tout de suite ; le rôle est lu en cache pendant 5 secondes au plus, et un
 retrait fait directement en base prend effet à l'expiration de ce cache.
@@ -236,11 +244,14 @@ est expulsé tout de suite. Un joueur absent se banit par son nom exact.
   le serveur vérifie et relaie les lots `gf_screen:frame` du joueur à l'admin
   autorisé. Le protocole est documenté dans
   [les événements serveur](evenements-serveur.md).
-- `gf_admin:requestData` ne prend **aucun argument** : le serveur utilise
-  uniquement `source`, vérifie que le joueur est connecté et répond en lecture
-  seule.
-- Rate-limit : **1 / 500 ms** par joueur sur `gf_admin:requestData`.
-- La réponse `gf_admin:data` contient la liste des joueurs (id, nom, mode,
+- `gf_admin:requestData` reçoit le numéro de la demande d’ouverture ou
+  d’actualisation. Le serveur identifie la visite, vérifie les droits et
+  recopie ce numéro dans la réponse. Le client ignore toute réponse au
+  panneau précédent, y compris les photos reçues après la fermeture.
+- À service inchangé, le serveur traite **une demande par visite toutes les
+  500 ms**. Si les paquets arrivent plus rapprochés, il garde la dernière
+  demande pour la fin du délai et vérifie à nouveau la visite et les droits.
+- La réponse `gf_admin:data` contient la liste des joueurs (UID public, nom, mode,
   équipe, ping) et le catalogue d'armes. **Aucune donnée d'identification** —
   licence, IP, Steam, Discord — n'est affichée ni transmise.
 - Sans rôle staff, F10 reste silencieux et le serveur ne transmet aucune donnée.
@@ -262,6 +273,11 @@ commande exécutée. `target_name` (`VARCHAR(64)`, nullable) et
 quand il y en a un ; pour une map ou un véhicule, le kind, l'id ou le modèle
 sont précisés dans `details` (`VARCHAR(255)`, nullable), qui contient les
 informations complémentaires de l'action.
+
+La migration 0019 ajoute une clé de reprise unique à chaque nouvelle ligne.
+Une réponse SQL perdue permet de rejouer l'envoi sans dupliquer l'action.
+La purge attend la fin des écritures et ajoute sa propre trace dans la même
+transaction. Les actions arrivées entre-temps attendent en mémoire.
 
 Les actions journalisées sont aussi `ban`, `unban`, `role`, `mp` (avec son texte),
 `trefles` (commande comprise), `coins`, `photo` (prise manuelle) et `journal_efface`. Une
@@ -317,16 +333,17 @@ l'écran exact du joueur.
   Le rôle actuel s'affiche à côté du joueur dans la liste.
 - **Onglet SANCTIONS** (helper et plus) : liste paginée des bans (joueur, raison,
   auteur, début, fin ou définitif, levé par qui). LEVER n'apparaît que si le rôle
-  le permet. BANNIR UN JOUEUR ABSENT se fait par nom exact (espaces permis).
+  le permet. BANNIR UN JOUEUR ABSENT accepte le nom exact
+  (espaces permis) ou `#` suivi de l'UID public de la fiche.
 - **Onglet JOURNAL** (helper et plus) : liste paginée, sans identifiant.
   EFFACER LE JOURNAL (fondateur) demande deux clics, et laisse une trace.
 - Chaque événement de la NUI est revérifié par le serveur (type, plage, taille,
   débit d'une seconde) avant toute action, et n'émet aucun identifiant
   (license, discord, steam) vers l'interface. Voir [les événements serveur](evenements-serveur.md).
 - Un ban hors ligne par nom expulse le joueur s'il est connecté sous ce nom ; le
-  ban garde alors tous ses identifiants (license, discord, steam...). Le compte
-  est retrouvé par `gf_stats_players`, dont l'identifiant est une licence quand
-  elle existe, sinon un identifiant fivem, steam ou discord.
+  ban garde alors tous ses identifiants (license, discord, steam...). La recherche consulte
+  `gf_stats_players`. La fiche rassemble l'historique du compte Cfx.re et
+  celui de l'ancienne licence liée dans `gf_comptes`.
 - La date du journal est lue en secondes Unix (`UNIX_TIMESTAMP`) et affichée
   `JJ/MM/AAAA HH:MM`. La liste des joueurs lit les rôles en une seule requête.
 - Les flèches gauche et droite parcourent les seuls onglets visibles.

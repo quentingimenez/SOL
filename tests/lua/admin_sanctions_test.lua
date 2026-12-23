@@ -58,7 +58,7 @@ local function reinitialiser()
         },
         noms = { [1] = 'Fondateur', [2] = 'Helper', [3] = 'Modo', [4] = 'Admin', [5] = 'Joueur', [6] = 'Fondateur2' },
         aces = { [1] = true, [6] = true },
-        roles = { ['license:L2'] = 'helper', ['license:L3'] = 'moderateur', ['license:L4'] = 'admin' },
+        roles = { ['fivem:100002'] = 'helper', ['fivem:100003'] = 'moderateur', ['fivem:100004'] = 'admin' },
         bans = {}, bansParId = { [10] = { auteur_role = 'admin', levee_ts = nil }, [11] = { auteur_role = 'moderateur', levee_ts = nil } },
         statsParNom = {},
         ecritures = {},           -- { sql, params } pour toute écriture
@@ -77,7 +77,10 @@ local MySQL = {
     query = { await = function(sql, params)
         monde.sqlLus = monde.sqlLus or {}
         monde.sqlLus[#monde.sqlLus + 1] = sql
-        if sql:find('gf_admin_log', 1, true) then return monde.journal end
+        if sql:find('gf_admin_log', 1, true) then
+            if monde.reconnexion then monde.jeton = { [3] = 'nouvelle visite' } end
+            return monde.journal
+        end
         if sql:find('gf_stats_players', 1, true) then
             local lignes = {}
             for _, licence in ipairs(monde.statsParNom[params[1]] or {}) do lignes[#lignes + 1] = { identifier = licence } end
@@ -94,6 +97,7 @@ local MySQL = {
         return { role = role }
     end },
     scalar = { await = function(sql)
+        if sql:find('SELECT UUID()',1,true) then return ('00000000-0000-0000-0000-%012d'):format(#monde.ecritures + 1) end
         if sql:find('gf_admin_log', 1, true) then return monde.journalNb end
         return #monde.bans
     end },
@@ -115,29 +119,25 @@ local MySQL = {
         return 1
     end },
 }
--- MySQL.insert est à la fois appelable (écriture asynchrone du journal, avec
--- callback, échec simulable) et porteur de .await (ban, trace d'effacement).
-MySQL.insert = setmetatable({
-    await = function(sql, params)
-        ecrire(sql, params)
-        monde.prochainId = monde.prochainId + 1
-        return monde.prochainId
-    end,
-}, {
-    __call = function(_, sql, params, cb)
-        if monde.auditErreur then
-            if cb then cb(nil) end
-            return
+-- Le moteur renvoie les résultats de requêtes bruts dans une transaction.
+function MySQL.startTransaction(traiter)
+    return traiter(function(sql, params)
+        if sql:find('DELETE FROM gf_admin_log',1,true) then
+            return { affectedRows = MySQL.update.await(sql, params) }
         end
+        if monde.auditErreur then return nil end
         ecrire(sql, params)
-        if cb then cb(1) end
-    end,
-})
+        return { affectedRows = 1, insertId = #monde.ecritures }
+    end)
+end
 
 local function environnement(registre, extra)
     local env = setmetatable({}, { __index = _G })
     env.print = function() end
     env.Wait = function() end
+    env.TriggerEvent = function(nom, id)
+        if nom == 'gf_admin:roleRetire' then monde.retrait = id end
+    end
     env.CreateThread = function() end
     env.GetPlayerIdentifiers = function(src) return monde.identifiants[src] or {} end
     env.GetPlayers = function() return monde.connectes or {} end
@@ -161,12 +161,20 @@ local function environnement(registre, extra)
     env.TriggerClientEvent = function(nom, cible, donnees)
         envoisClient[#envoisClient + 1] = { nom = nom, cible = cible, donnees = donnees }
     end
-    env.SetTimeout = function() end
+    env.SetTimeout = function(ms, fn) if ms == 0 then monde.suivant = fn end end
     env.MySQL = MySQL
     env.exports = setmetatable({}, {
         __call = function(_, nom, fn) registre.provided[nom] = fn end,
         __index = function(_, nom)
-            if nom == 'gf_db' then return { Pret = function() return monde.dbPrete end } end
+            if nom == 'gf_db' then
+                return dofile('tests/lua/lib/visites.lua')({
+                    base = { Pret = function() return monde.dbPrete end },
+                    nom = function(src) return monde.noms[src] end,
+                    jeton = function(src) return monde.jeton and monde.jeton[src] end,
+                    route = function(uid) if uid == 98765 then return 7 end return uid end,
+                    uid = function(src) return src == 7 and 98765 or src end,
+                })
+            end
             if nom == 'gf_core' then
                 -- Exports de gf_core appelés en « deux points » : self est ignoré.
                 local noyau = {}
@@ -188,14 +196,15 @@ local commandes = {}
 reinitialiser()
 local envCore = environnement(registreCore)
 local envAdmin = environnement(registreAdmin, { RegisterCommand = function(nom, fn) commandes[nom] = fn end })
-for _, fichier in ipairs({ 'gf_core/config.lua', 'gf_core/config_serveur.lua', 'gf_core/droits.lua', 'gf_core/bans_pur.lua', 'gf_core/roles.lua', 'gf_core/bans.lua' }) do
+for _, fichier in ipairs({ 'gf_core/config.lua', 'gf_core/config_serveur.lua', 'gf_core/droits.lua', 'gf_core/bans_pur.lua', 'gf_db/visites.lua', 'gf_core/roles.lua', 'gf_core/bans.lua' }) do
     assert(loadfile(RACINE .. fichier, 't', envCore))()
 end
-for _, fichier in ipairs({ 'gf_admin/config.lua', 'gf_admin/texte.lua', 'gf_admin/file_journal.lua', 'gf_admin/audit.lua', 'gf_admin/sanctions.lua', 'gf_admin/panneau.lua' }) do
+for _, fichier in ipairs({ 'gf_admin/config.lua', 'gf_admin/texte.lua', 'gf_admin/file_journal.lua', 'gf_admin/audit.lua', 'gf_db/visites.lua', 'gf_admin/droits.lua', 'gf_admin/sanctions.lua', 'gf_admin/panneau.lua' }) do
     assert(loadfile(RACINE .. fichier, 't', envAdmin))()
 end
 
 -- Les commandes et exports des environnements sont repris sur le monde courant.
+envAdmin.CreateThread = function(fn) fn() end
 local function commande(nom, src, ...)
     return commandes[nom](src, { ... })
 end
@@ -263,6 +272,7 @@ verifier('fondateur : nomme un modérateur, effet immédiat, puis retrait imméd
     egal(1, ecritureAvec('INSERT INTO gf_admin_log'), 'changement de rôle journalisé')
     egal('moderateur', registreCore.provided.Role(2), 'rôle relu tout de suite')
     commande('role', 1, 2, 'aucun')
+    egal(2, monde.retrait, 'la commande met également fin au service')
     egal(2, ecritureAvec('gf_admin_roles'), 'retrait écrit')
     egal('joueur', registreCore.provided.Role(2), 'retrait pris en compte tout de suite')
 end)
@@ -383,7 +393,7 @@ verifier('détails du journal : 255 caractères au plus, UTF-8 valide', function
     reset()
     registreAdmin.provided.LogAction(1, 'role', 2, 'ab' .. string.rep('é', 300))
     local e = monde.ecritures[#monde.ecritures]
-    egal(255, utf8.len(e.params[#e.params]), 'détails tronqués à 255 caractères')
+    egal(255, utf8.len(e.params[#e.params - 1]), 'détails tronqués à 255 caractères')
 end)
 
 verifier('départ du joueur : son délai de message privé est purgé', function()
@@ -399,6 +409,26 @@ verifier('départ du joueur : son délai de message privé est purgé', function
     registreAdmin.handlers.playerDropped()
     commande('mp', 3, 2, 'après le départ')
     egal(2, ecritureAvec('INSERT INTO gf_admin_log'), 'second message accepté après le départ')
+end)
+
+verifier('un départ tardif ne réinitialise pas le délai du refus suivant', function()
+    reset()
+    local lignes = {}
+    local console = envAdmin.print
+    envAdmin.print = function(...) lignes[#lignes + 1] = table.concat({ ... }, ' ') end
+    commande('journal', 5, 'effacer')
+    monde.jeton = { [5] = 'autre' }
+    commande('journal', 5, 'effacer')
+    envAdmin.source = 5
+    registreAdmin.handlers.playerDropped()
+    if monde.suivant then monde.suivant() end
+    monde.temps = monde.temps + 100
+    commande('journal', 5, 'effacer')
+    envAdmin.print = console
+    egal(2, #lignes, 'une ligne par visite, malgré le départ tardif')
+    monde.jeton = { [5] = 'suivante' }
+    registreAdmin.handlers.playerDropped()
+    if monde.suivant then monde.suivant() end
 end)
 
 verifier('départ du joueur : son journal de refus est purgé', function()
@@ -450,7 +480,7 @@ verifier('panneau : modérateur bannit un helper ; refus pour un admin', functio
     egal(1, ecritureAvec('INSERT INTO gf_bans'), 'pas de second ban')
 end)
 
-verifier('panneau : identifiants de session jusqu’à 65535 acceptés, 65536 refusé', function()
+verifier('panneau : UID au-delà de 65535 et rejet d’une adresse moteur brute', function()
     reset(); viderEnvois(); monde.temps = monde.temps + 10000
     monde.noms[1025] = 'Grand'
     monde.identifiants[1025] = { 'license:L1025' }
@@ -463,7 +493,22 @@ verifier('panneau : identifiants de session jusqu’à 65535 acceptés, 65536 re
     egal(true, derniereReponse().ok, 'message à l’identifiant 65535 accepté')
     monde.temps = monde.temps + 10000
     evenement('gf_admin:panelMp', 3, 65536, 'bonjour')
-    egal(false, derniereReponse().ok, 'message à l’identifiant 65536 refusé')
+    egal(false, derniereReponse().ok, 'message à un UID absent refusé')
+    monde.noms[7] = 'UID élevé'
+    monde.temps = monde.temps + 10000
+    evenement('gf_admin:panelMp', 3, 98765, 'bonjour')
+    egal(true, derniereReponse().ok, 'UID public supérieur à 65535')
+    egal(7, monde.notices[#monde.notices].src, 'livraison au destinataire par le moteur')
+    monde.temps = monde.temps + 10000
+    evenement('gf_admin:panelMp', 3, 7, 'bonjour')
+    egal(false, derniereReponse().ok, 'adresse brute inconnue')
+end)
+
+verifier('la consultation du journal ne livre rien au successeur du modérateur', function()
+    reset(); viderEnvois(); monde.temps = monde.temps + 10000
+    monde.reconnexion = true
+    evenement('gf_admin:panelJournal', 3, 1)
+    egal(0, #envoisClient, 'aucune donnée au successeur')
 end)
 
 verifier('panneau : arguments invalides refusés sans aucune écriture', function()

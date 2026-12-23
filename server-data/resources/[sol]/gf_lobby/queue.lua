@@ -107,10 +107,9 @@ function Q.count(q, parties, isEligible)
     return total
 end
 
--- Choisit dans la liste triée un ensemble d'escouades entières : on ajoute une
--- escouade si elle tient sous `max`, sinon on la saute et on continue. Renvoie
--- nil si le total reste sous `min`. Une escouade n'est jamais coupée et la
--- liste d'entrée n'est pas modifiée.
+-- Prend la première combinaison admissible dans l'ordre de la file.
+-- En cas de blocage seulement, possible[i][n] dit si les groupes à partir
+-- de i peuvent compléter une sélection de n personnes sans la scinder.
 function Q.pick(readyList, min, max)
     if type(readyList) ~= 'table' then return nil end
 
@@ -124,7 +123,23 @@ function Q.pick(readyList, min, max)
         end
     end
 
-    if total < min then return nil end
+    if total >= min then return chosen end
+    local possible = { [#readyList + 1] = {} }
+    for n = min, max do possible[#readyList + 1][n] = true end
+    for i = #readyList, 1, -1 do
+        local suite, taille = possible[i + 1], #readyList[i].members
+        local ligne = {}
+        for n = 0, max do ligne[n] = suite[n] or suite[n + taille] end
+        possible[i] = ligne
+    end
+    if not possible[1][0] then return nil end
+    chosen, total = {}, 0
+    for i, squad in ipairs(readyList) do
+        local n = total + #squad.members
+        if possible[i + 1][n] then
+            chosen[#chosen + 1], total = squad, n
+        end
+    end
     return chosen
 end
 

@@ -89,22 +89,19 @@ function GfModes.canJoin(registry, name, invoquer)
     return result
 end
 
--- Places d'un mode (maxPlayers, facultatif). `occupation` = [src] = mode, la
+-- Places d'un mode (maxPlayers, facultatif). `occupation` = [uid] = mode, la
 -- table tenue par gf_core. Renvoie nil si tous ces joueurs peuvent entrer
 -- ensemble, sinon le message de refus. Un joueur déjà dans le mode ne demande
 -- pas de place : il n'est jamais refusé.
-function GfModes.refusPlaces(registry, name, occupation, joueurs)
+function GfModes.refusPlaces(registry, name, occupation, joueurs, presente)
     local def = GfModes.get(registry, name)
     if not def or not def.maxPlayers then return nil end
 
-    local presents = 0
-    for _, mode in pairs(occupation) do
-        if mode == name then presents = presents + 1 end
-    end
+    local presents = GfModes.countInMode(occupation, name, presente)
     local entrants, vus = 0, {}
-    for _, src in ipairs(joueurs) do
-        if occupation[src] ~= name and not vus[src] then
-            vus[src] = true
+    for _, uid in ipairs(joueurs) do
+        if occupation[uid] ~= name and not vus[uid] then
+            vus[uid] = true
             entrants = entrants + 1
         end
     end
@@ -141,13 +138,13 @@ function GfModes.all(registry)
     return list
 end
 
--- Nombre de joueurs dans un mode, sans liste : `playerModes` est [src] = mode.
+-- Nombre de joueurs dans un mode, sans liste : `playerModes` est [uid] = mode.
 -- Le lobby le demande à chaque diffusion (gf_lobby, audit PS-01).
-function GfModes.countInMode(playerModes, mode)
+function GfModes.countInMode(playerModes, mode, presente)
     local n = 0
     if type(playerModes) ~= 'table' then return n end
-    for _, m in pairs(playerModes) do
-        if m == mode then n = n + 1 end
+    for uid, m in pairs(playerModes) do
+        if m == mode and (not presente or presente(uid)) then n = n + 1 end
     end
     return n
 end

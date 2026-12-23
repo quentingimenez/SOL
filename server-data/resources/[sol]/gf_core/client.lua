@@ -63,6 +63,17 @@ local NATIFS_CHUTE = {
 }
 GFChute.appliquer(Config, NATIFS_CHUTE)
 
+-- Sur succès, l'appelant libère le modèle une fois le personnage ou la
+-- voiture créé. Sur expiration il ne reste personne pour le faire.
+local function loadModel(hash)
+    RequestModel(hash)
+    local timeout = GetGameTimer() + 10000
+    while not HasModelLoaded(hash) and GetGameTimer() < timeout do Wait(0) end
+    if HasModelLoaded(hash) then return true end
+    SetModelAsNoLongerNeeded(hash)
+    return false
+end
+
 local function giveVehicle(model, x, y, z, heading)
     -- Voiture équipée au casier (gf_inventory, état gf_vehicle), sinon véhicule
     -- de base (gf_vehicles), sauf modèle non déclaré ou qui a déjà fait planter
@@ -77,10 +88,7 @@ local function giveVehicle(model, x, y, z, heading)
         return
     end
     crashMarker:begin(model, vehicleVersion(model))
-    RequestModel(hash)
-    local timeout = GetGameTimer() + 10000
-    while not HasModelLoaded(hash) and GetGameTimer() < timeout do Wait(0) end
-    if not HasModelLoaded(hash) then crashMarker:finish() return end
+    if not loadModel(hash) then crashMarker:finish() return end
 
     local ped = PlayerPedId()
     local veh = CreateVehicle(hash, x, y, z, heading, true, false)
@@ -128,14 +136,6 @@ exports('GiveModeVehicle', function(model, x, y, z, heading)
     modeVehicle = nil
     return giveVehicle(model, x + 0.0, y + 0.0, z + 0.0, (heading or 0.0) + 0.0)
 end)
-
--- ---------------------------------------------------------------- Utilitaires
-local function loadModel(hash)
-    RequestModel(hash)
-    local timeout = GetGameTimer() + 10000
-    while not HasModelLoaded(hash) and GetGameTimer() < timeout do Wait(0) end
-    return HasModelLoaded(hash)
-end
 
 -- Place le joueur au sol, même si la hauteur (z) de la config est approximative
 local function placeOnGround(ped, x, y, z)

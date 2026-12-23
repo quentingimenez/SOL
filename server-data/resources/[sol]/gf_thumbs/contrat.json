@@ -7,11 +7,15 @@
     "gf_admin:LogAction",
     "gf_core:Notify",
     "gf_core:Peut",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_vehicles:ApplyCustom"
   ],
   "emet": [],
   "ecoute": [
-    "gf_core:modeChanged"
+    "gf_core:modeChanged",
+    "gf_db:sessionRouverte"
   ],
   "state_bags": {
     "ecrit": [
@@ -28,6 +32,7 @@
     ],
     "optionnelles": [
       "gf_admin",
+      "gf_db",
       "gf_vehicles"
     ]
   },

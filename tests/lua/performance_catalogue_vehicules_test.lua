@@ -163,7 +163,7 @@ do
     sb.provided.ApplyCustom(3, {})
     sb.provided.ApplyCustom(2, 1)
     T.equal(applications, 2, 'entités et réglages invalides ignorés')
-    sb:emit('gf_vehicles:openMenu', { joueur = true, base = 'pack' })
+    sb:emit('gf_vehicles:openMenu', { joueur = true, base = 'pack', edition = 45 })
     T.deepEqual(demandes[1], { 'pack' }, 'une seule photo pour la voiture du casier')
     local options = sb.nuiMessages[1].options
     T.deepEqual(options.vehicles, { { model = 'pack', label = 'Externe', thumb = 'image' } }, 'seule voiture du joueur')
@@ -172,6 +172,7 @@ do
     T.deepEqual(sb:nuiCall('selectVehicle', { model = liste[1].model }), {}, 'autre modèle interdit')
     sb:nuiCall('close', {})
     T.equal(sb.sent[1].nom, 'gf_inventory:customClosed', 'retour au lobby signalé')
+    T.equal(sb.sent[1].args[1], 45, 'seule la session active se termine')
     sb:emit('gf_vehicles:openMenu', { base = liste[1].model })
     T.equal(#demandes[2], #liste, 'toutes les photos pour le menu complet')
     T.equal(#sb.nuiMessages[3].options.vehicles, #liste, 'liste complète restaurée')

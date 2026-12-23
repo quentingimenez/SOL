@@ -8,6 +8,7 @@ server-data/secrets.cfg
 server-data/cache/
 server-data/txData/
 server-data/resources/*/gf_lobby/data/characters.json
+server-data/resources/*/gf_journal/reprise/*.json
 server-data/resources/*/**/*.sol.tmp
 # Musique du lobby : morceau local, jamais versionné (droits d'auteur).
 server-data/resources/*/gf_lobby/html/audio/*.mp3

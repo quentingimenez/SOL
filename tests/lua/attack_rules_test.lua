@@ -948,7 +948,8 @@ verifier('arrivée : priorité au camp du coéquipier, même si ce camp est plus
     egal(4, AttackRules.compter(etat, 'B'), 'B reste le camp le plus rempli')
     local equipe = trouverEffet(effets, 'equipe')
     vrai(equipe ~= nil, 'effet equipe présent')
-    egal(4, equipe.src, 'src de l’effet equipe')
+    egal(4, equipe.uid, 'UID de l’effet equipe')
+    egal(nil, equipe.src, 'aucune adresse de transport dans les règles')
     egal('B', equipe.equipe, 'équipe de l’effet equipe')
 end)
 

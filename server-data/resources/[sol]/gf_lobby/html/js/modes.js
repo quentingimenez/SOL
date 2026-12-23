@@ -230,7 +230,8 @@
     var waiting = (id === 'attack' || id === 'domination') ? el('span', 'mode-card-waiting', '') : null;
     if (waiting) meta.appendChild(waiting);
 
-    body.appendChild(el('span', 'mode-kind', id === 'redzone' ? 'CHACUN POUR SOI' : 'EN ÉQUIPE'));
+    var kind = el('span', 'mode-kind', id === 'redzone' ? 'CHACUN POUR SOI' : 'EN ÉQUIPE');
+    body.appendChild(kind);
     body.appendChild(name);
     body.appendChild(desc);
     body.appendChild(meta);
@@ -246,6 +247,7 @@
       meta: meta,
       players: players,
       waiting: waiting,
+      kind: kind,
       badge: null,
       iconName: null,
       mode: null,
@@ -273,9 +275,16 @@
     setText(record.name, mode.label || mode.id || '');
     setText(record.desc, mode.description || '');
     setText(record.players, window.GFPlaces.libelle(mode));
+    var detail = '';
     if (record.waiting) {
       var queue = currentQueue();
-      setText(record.waiting, queue ? (Number(queue[mode.id + 'Size'] ?? queue.size) || 0) + (mode.id === 'domination' ? '/' + Math.max(12, queue.dominationSize || 0) + ' en file' : ' en file') : '');
+      var count = queue && (queue[mode.id + 'Size'] ?? (queue.mode === mode.id ? queue.size : 0));
+      var waiting = queue ? (Number(count) || 0) + ' en file' : '';
+      var bounds = mode.queueMin > 0 && mode.queueMax >= mode.queueMin;
+      setText(record.waiting, waiting);
+      setText(record.kind, bounds ? mode.queueMin + '–' + mode.queueMax + ' JOUEURS' : 'EN ÉQUIPE');
+      if (bounds) detail += ', de ' + mode.queueMin + ' à ' + mode.queueMax + ' joueurs par partie';
+      if (waiting) detail += ', ' + waiting;
     }
 
     var iconName = mode.id === 'redzone' ? 'skull' : mode.icon || 'target';
@@ -290,7 +299,7 @@
     setBadge(record, pleine ? 'PLEINE' : !unavailable ? '' : mode.placeholder ? 'BIENTÔT' : 'INDISPONIBLE');
     attribute(record.node,
       'aria-label',
-      'Choisir le mode ' + (mode.label || mode.id || '') + (unavailable ? ' (indisponible)' : pleine ? ' (pleine)' : '')
+      'Choisir le mode ' + (mode.label || mode.id || '') + detail + (unavailable ? ' (indisponible)' : pleine ? ' (pleine)' : '')
     );
   }
 

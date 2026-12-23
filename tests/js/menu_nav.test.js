@@ -100,3 +100,26 @@ test('indexParCle answers -1 for an unknown key or a bad input', () => {
   assert.equal(nav.indexParCle(null, 'resume'), -1);
   assert.equal(nav.indexParCle('resume', 'resume'), -1);
 });
+
+test('La pastille du menu reprend le libellé reçu avant et après ouverture', () => {
+  const box = {};
+  const listeners = {};
+  const app = require('node:fs').readFileSync(path.join(path.dirname(NAV_JS), 'app.js'), 'utf8');
+  require('node:vm').runInNewContext(app, {
+    document: {
+      querySelectorAll: () => [],
+      getElementById: (id) => id === 'mode-pill' ? box : null,
+    },
+    window: { GFMenuNav: nav, addEventListener: (name, fn) => { listeners[name] = fn; } },
+  });
+  const state = (modeLabel) => listeners.message({
+    data: { type: 'state', data: { me: { mode: 'domination', modeLabel } } },
+  });
+  state('DOMINATION');
+  listeners.message({ data: { type: 'open' } });
+  assert.equal(box.textContent, 'DOMINATION');
+  state('DOMINATION EN COURS');
+  assert.equal(box.textContent, 'DOMINATION EN COURS');
+  state(undefined);
+  assert.equal(box.textContent, 'DOMINATION');
+});

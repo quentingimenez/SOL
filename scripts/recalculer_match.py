@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Recalcule le classement d'un match à partir du journal JSON lines de gf_journal.
 
 Usage :
@@ -10,62 +9,25 @@ match terminé du journal est pris (dernière ligne `resultats` ou `fin_match` ;
 les lignes à `match_id` null sont ignorées). Le script affiche le classement
 recalculé, le classement de référence (ligne `resultats`) et les écarts.
 
-Règles de comptage (vérifiées dans le code serveur, à reproduire exactement) :
+Le calcul utilise les comptes Cfx enregistrés par le serveur. Les anciens
+journaux portant une licence restent lisibles. Un identifiant de transport ne
+permet jamais d'identifier un participant. Les tableaux ne montrent que les
+noms, les équipes, les éliminations et les morts.
 
-* `gf:modeKill` est l'événement unique émis par mort comptée, et c'est lui qui
-  pilote `gf_stats` : son handler (`gf_stats/server.lua`, `AddEventHandler
-  'gf:modeKill'`) incrémente `deaths` pour `data.victim` et `kills` pour
-  `data.killer` uniquement si `data.killer` est vrai.
-* Dans `gf_attack`, `AttackRules.mort` (`gf_attack/rules.lua`) incrémente
-  `deaths` puis émet l'effet `statistiquesKill`, interprété par `executer`
-  (`gf_attack/server.lua`) en `TriggerEvent('gf:modeKill', ...)` avec le tueur
-  crédité ou `false`. Le tueur n'est crédité que s'il est dans une équipe
-  différente de celle de la victime (coéquipier = `false`).
-* Dans `gf_redzone`, le handler `gf:playerKilled` (`gf_redzone/server.lua`)
-  incrémente `v.deaths` sans condition de phase, puis crédite `kills` seulement
-  si `S.phase == 'live'` et si le tueur est dans la zone ; il émet ensuite
-  `gf:modeKill` avec le tueur crédité ou `false`.
-* Les morts comptent donc même hors phase `live` (les deux modes incrémentent
-  `deaths` sans condition de phase), et un `killer = false` ne crédite aucun
-  kill. En conséquence, le recalcul compte **deaths = une ligne `kill`**, et
-  **kills = une ligne `kill` dont `tueur` est un joueur (objet), pas `false`**.
-  Les lignes `mort` (`gf:playerKilled`) servent à enrichir/nommer la victime et
-  à vérifier la cohérence, mais une mort sans ligne `kill` n'a pas été comptée
-  par le mode (par exemple victime hors équipe en Attaque) : elle ne doit pas
-  incrémenter `deaths`. Elle n'ajoute personne au roster.
-* Roster : la source initiale est la liste `joueurs` de la ligne `debut_match`
-  (cf. `gf:matchStarted` dans `gf_attack/server.lua`, `gf_redzone/server.lua`
-  et le handler `gf_journal/server.lua`) : chaque entrée porte un `joueur`
-  (avec `id` license) et une `equipe` (A/B en Attaque, absente en Redzone).
-  Un joueur présent au coup d'envoi apparaît donc dans la table finale même à
-  0 kill / 0 mort et sans autre ligne rattachée au match. Le roster est ensuite
-  complété par les lignes `arrivee` et `kill` ; l'équipe conservée est la
-  dernière connue (A ou B), les valeurs autres que A/B ne l'écrasent pas. Si
-  `debut_match` n'a pas de `joueurs` (journal ancien), on retrouve le
-  comportement historique sans erreur.
-* Les joueurs sont clés par `joueur.id` de `debut_match` / `donnees.joueur.id`
-  / `donnees.victime.id` / `donnees.tueur.id` (identifiant license). Si un
-  identifiant manque, la ligne de comptage est ignorée : aucun identifiant
-  n'est fabriqué.
-* En Attaque, la table finale inclut les joueurs de `etat.equipes` et ceux de
-  `etat.partis` (partis pendant le match) — voir `sendMatchResults`
-  (`gf_attack/server.lua`) et `terminerManche` (`gf_attack/rules.lua`) : un
-  joueur parti reste dans la table avec ses compteurs. En Redzone, `endGame`
-  (`gf_redzone/server.lua`) ne classe que les joueurs encore dans `S.players` :
-  un joueur avec une ligne `depart` avant la fin est exclu. Noms et équipes
-  viennent de `debut_match`, des lignes `arrivee` et `kill` ; la ligne
-  `resultats` ne sert qu'à la comparaison finale.
-* Tri / comparaison : Attaque = kills décroissants, puis deaths croissants,
-  puis nom croissant, comparés strictement dans l'ordre (même comparateur que
-  `sendMatchResults`). Redzone = kills décroissants puis deaths croissants
-  (même comparateur que `ranking()`), avec un repli déterministe par nom
-  croissant pour le tri interne. `ranking()` utilise `table.sort` instable :
-  deux joueurs à kills ET deaths égaux forment un groupe dont l'ordre interne
-  est libre, et la comparaison redzone l'ignore (multi-ensemble nom/kills/deaths
-  par groupe) ; seul l'ordre des groupes (couples kills/deaths) reste strict.
+Le journal contient une ligne « kill » par mort retenue par le mode. Le
+tueur peut être absent. Une ligne « mort » documente la cause sans modifier
+les compteurs. Le profil persistant ignore les essais forcés, mais leur
+classement peut être contrôlé comme celui des parties ordinaires.
 
-Aucun réseau, aucune base de données. Aucun identifiant de licence n'est
-affiché : seuls les noms figurent dans les tableaux.
+Le départ termine la participation. En Redzone et en Domination, le tableau
+final classe uniquement les joueurs présents. Une nouvelle participation
+démarre à zéro. En Attaque, chaque passage terminé reste au classement.
+Le calcul part du groupe initial, des compteurs à la sélection en Attaque,
+des transferts entre équipes et des événements de jeu. Il utilise
+« resultats » uniquement pour la comparaison finale.
+
+Les équipes sont A et B en Attaque et 1 et 2 en Domination. En Redzone
+l'ordre des joueurs à égalité d'éliminations et de morts reste libre.
 
 Codes de sortie : 0 si les tableaux sont identiques (ordre compris), 1 en cas
 d'écart, 2 si le journal est illisible ou si le match est introuvable.
@@ -76,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from itertools import groupby
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -84,7 +47,20 @@ SORTIE_ECART = 1
 SORTIE_ILLISIBLE = 2
 
 TYPES_FIN = ("resultats", "fin_match")
-EQUIPES = ("A", "B")
+EQUIPES = {"attack": ("A", "B"), "domination": (1, 2)}
+
+
+def _erreur_ligne(objet: Any) -> str | None:
+    if not isinstance(objet, dict):
+        return "objet JSON attendu"
+    identifiant = objet.get("match_id")
+    if identifiant is not None and not isinstance(identifiant, str):
+        return "match_id doit être une chaîne ou null"
+    if not isinstance(objet.get("type"), str):
+        return "type est requis"
+    if not isinstance(objet.get("donnees"), dict):
+        return "donnees doit être un objet"
+    return None
 
 
 def charger_lignes(source: str | Path | TextIO) -> list[dict[str, Any]]:
@@ -110,15 +86,10 @@ def charger_lignes(source: str | Path | TextIO) -> list[dict[str, Any]]:
             objet = json.loads(brute)
         except ValueError as erreur:
             raise ValueError(f"JSON illisible ligne {numero} : {erreur}") from erreur
-        if not isinstance(objet, dict):
-            raise ValueError(f"ligne {numero} : objet JSON attendu")
-        identifiant = objet.get("match_id")
-        if identifiant is not None and not isinstance(identifiant, str):
-            raise ValueError(f"ligne {numero} : match_id doit être une chaîne ou null")
-        if not isinstance(objet.get("type"), str):
-            raise ValueError(f"ligne {numero} : type est requis")
-        if not isinstance(objet.get("donnees"), dict):
-            raise ValueError(f"ligne {numero} : donnees doit être un objet")
+        motif = _erreur_ligne(objet)
+        if motif:
+            raise ValueError(f"ligne {numero} : {motif}")
+        objet.setdefault("match_id", None)
         lignes.append(objet)
     return lignes
 
@@ -149,7 +120,7 @@ def choisir_match(
 
 
 def _identifiant(joueur: Any) -> str | None:
-    """Identifiant license d'un joueur, ou None s'il est absent."""
+    """Compte Cfx ou ancienne clé du journal, sans repli sur la route."""
     if not isinstance(joueur, dict):
         return None
     identifiant = joueur.get("id")
@@ -180,8 +151,11 @@ def recalculer(lignes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str 
     Le mode est lu dans la ligne (`ligne['mode']`), jamais dans `donnees`.
     """
     joueurs: dict[str, dict[str, Any]] = {}
-    presents: set[str] = set()
+    partis: list[dict[str, Any]] = []
     mode_declare: str | None = None
+
+    def equipe_valide(valeur: Any) -> bool:
+        return not isinstance(valeur, bool) and valeur in EQUIPES.get(mode_declare, ())
 
     def enregistrer(
         identifiant: str, joueur: Any, equipe: Any = None
@@ -199,7 +173,7 @@ def recalculer(lignes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str 
         nom = _nom(joueur)
         if nom:
             fiche["nom"] = nom
-        if equipe in EQUIPES:
+        if equipe_valide(equipe):
             fiche["equipe"] = equipe
         return fiche
 
@@ -220,23 +194,29 @@ def recalculer(lignes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str 
                     identifiant = _identifiant(entree.get("joueur"))
                     if identifiant is None:
                         continue
-                    enregistrer(
+                    fiche = enregistrer(
                         identifiant, entree["joueur"], entree.get("equipe")
                     )
-                    presents.add(identifiant)
+                    if mode_declare == "attack":
+                        for compteur in ("kills", "deaths"):
+                            valeur = entree.get(compteur)
+                            if type(valeur) is int and valeur >= 0:
+                                fiche[compteur] = valeur
 
-        elif type_ligne in ("arrivee", "depart"):
+        elif type_ligne in ("arrivee", "depart", "equipe"):
             joueur = donnees.get("joueur")
             identifiant = _identifiant(joueur)
             if identifiant is None:
                 continue
-            enregistrer(identifiant, joueur, donnees.get("equipe"))
-            if type_ligne == "arrivee":
-                presents.add(identifiant)
-            elif mode_declare != "attack":
-                # En Attaque le joueur parti reste au classement (etat.partis) ;
-                # en Redzone il est exclu (endGame ne classe que S.players).
-                presents.discard(identifiant)
+            if type_ligne in ("arrivee", "equipe"):
+                # L'arrivée différée peut suivre la première mort du joueur.
+                enregistrer(identifiant, joueur, donnees.get("equipe"))
+            else:
+                fiche = joueurs.pop(identifiant, None)
+                if mode_declare == "attack" and fiche is not None:
+                    if equipe_valide(donnees.get("equipe")):
+                        fiche["equipe"] = donnees["equipe"]
+                    partis.append(fiche)
 
         elif type_ligne == "kill":
             victime = donnees.get("victime")
@@ -249,7 +229,6 @@ def recalculer(lignes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str 
                 donnees.get("equipe_victime"),
             )
             fiche["deaths"] += 1
-            presents.add(identifiant)
             tueur = donnees.get("tueur")
             identifiant_tueur = _identifiant(tueur)
             # `false` (ou tout non-objet) ne crédite aucun kill.
@@ -260,7 +239,6 @@ def recalculer(lignes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str 
                     donnees.get("equipe_tueur"),
                 )
                 auteur["kills"] += 1
-                presents.add(identifiant_tueur)
 
         elif type_ligne == "mort":
             # gf:playerKilled : n'enrichit que les joueurs déjà au roster
@@ -274,24 +252,22 @@ def recalculer(lignes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str 
                 nom = _nom(joueur)
                 if nom:
                     fiche["nom"] = nom
-                if donnees.get(f"equipe_{cle}") in EQUIPES:
+                if equipe_valide(donnees.get(f"equipe_{cle}")):
                     fiche["equipe"] = donnees[f"equipe_{cle}"]
 
-    effectif = set(joueurs) if mode_declare == "attack" else presents
     table: list[dict[str, Any]] = []
-    for identifiant in sorted(effectif):
-        fiche = joueurs[identifiant]
+    for fiche in [*partis, *joueurs.values()]:
         ligne_table: dict[str, Any] = {
             "nom": fiche["nom"],
             "kills": fiche["kills"],
             "deaths": fiche["deaths"],
         }
-        if mode_declare == "attack":
+        if mode_declare in EQUIPES:
             # Ne fabrique pas d'équipe : une absence doit apparaître comme telle.
             ligne_table["team"] = fiche["equipe"]
         table.append(ligne_table)
 
-    cle_tri = _tri_attack if mode_declare == "attack" else _tri_redzone
+    cle_tri = _tri_attack if mode_declare in EQUIPES else _tri_redzone
     table.sort(key=cle_tri)
     return table, mode_declare
 
@@ -309,12 +285,18 @@ def _reference(lignes: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
                 return None
             table: list[dict[str, Any]] = []
             for row in rows:
-                if not isinstance(row, dict):
+                if not isinstance(row, dict) or not isinstance(row.get("name"), str):
                     return None
+                # JSON distingue un compteur d'un booléen. Refuser les champs
+                # absents avant de constituer les groupes d'ex æquo.
+                for cle in ("kills", "deaths"):
+                    valeur = row.get(cle)
+                    if isinstance(valeur, bool) or not isinstance(valeur, int) or valeur < 0:
+                        return None
                 entree: dict[str, Any] = {
-                    "nom": row.get("name", "?"),
-                    "kills": row.get("kills", 0),
-                    "deaths": row.get("deaths", 0),
+                    "nom": row["name"],
+                    "kills": row["kills"],
+                    "deaths": row["deaths"],
                 }
                 if "team" in row:
                     entree["team"] = row["team"]
@@ -325,10 +307,22 @@ def _reference(lignes: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
 
 def _format_joueur(joueur: dict[str, Any]) -> str:
     """Représentation lisible d'une ligne de table pour les écarts."""
+    equipe = f", équipe={joueur['team']}" if "team" in joueur else ""
     return (
         f"{joueur.get('nom', '?')} ({joueur.get('kills', 0)} kill(s), "
-        f"{joueur.get('deaths', 0)} mort(s))"
+        f"{joueur.get('deaths', 0)} mort(s){equipe})"
     )
+
+
+def _ordonner_homonymes(table: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Départage seulement les rangs contigus indiscernables au tri Lua."""
+    def rang(joueur: dict[str, Any]) -> tuple[Any, Any, Any]:
+        return joueur.get("kills"), joueur.get("deaths"), joueur.get("nom")
+
+    resultat: list[dict[str, Any]] = []
+    for _, groupe in groupby(table, key=rang):
+        resultat.extend(sorted(groupe, key=lambda ligne: str(ligne.get("team"))))
+    return resultat
 
 
 def _comparer_strict(
@@ -344,7 +338,7 @@ def _comparer_strict(
     for rang in range(max(len(recalcule), len(reference))):
         gauche = recalcule[rang] if rang < len(recalcule) else None
         droite = reference[rang] if rang < len(reference) else None
-        if gauche != droite:
+        if gauche != droite or (droite is not None and isinstance(droite.get("team"), bool)):
             ecarts.append(
                 f"Rang {rang + 1} : recalculé {_format_joueur(gauche) if gauche else None}, "
                 f"référence {_format_joueur(droite) if droite else None}"
@@ -427,13 +421,16 @@ def comparer(
 ) -> list[str]:
     """Renvoie la liste des écarts entre les deux tables.
 
-    En Attaque, la comparaison est stricte et dans l'ordre. En Redzone, les
+    En Attaque et Domination, seuls les homonymes de même score peuvent
+    permuter dans leur groupe, sans changer l'effectif par équipe. En Redzone, les
     joueurs à kills ET deaths égaux forment un groupe dont l'ordre interne est
     libre (ranking() utilise un tri instable) : on compare les groupes dans
     l'ordre et les multi-ensembles de joueurs dans chaque groupe.
     """
     if mode == "redzone":
         return _comparer_redzone(recalcule, reference)
+    if mode in EQUIPES:
+        return _comparer_strict(_ordonner_homonymes(recalcule), _ordonner_homonymes(reference))
     return _comparer_strict(recalcule, reference)
 
 

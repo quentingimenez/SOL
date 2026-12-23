@@ -1,13 +1,7 @@
 -- =============================================================================
 --  gf_attack - SERVEUR (exécution des effets rendus par rules.lua)
 --
---  Ce fichier ne prend AUCUNE décision de jeu : phases, équipes, états vivant,
---  scores, manches, échéances, matchOver, départs, morts et équilibrage
---  viennent exclusivement de AttackRules. On ne garde ici que les natives
---  FiveM, les événements/commandes réseau, les annonces et l'affichage.
---
---  Les durées de Config sont exprimées en secondes ; CONFIG_MANCHES est le
---  seul point de conversion vers les millisecondes attendues par les règles.
+--  AttackRules décide des règles. Ce module exécute ses effets côté FiveM.
 -- =============================================================================
 
 local core = exports.gf_core
@@ -27,12 +21,13 @@ local CONFIG_MANCHES = {
     MatchEndDelayMs = Config.MatchEndDelay * 1000,
 }
 local PHASES = { waiting = 'En attente de joueurs', select = 'Choix des armes', place = 'Placement', live = 'Combat', ended = 'Fin de manche' }
+local parties = {}
+local V, L = GfAttackVisites, GfAttackVisites.livraisons
 local function nouvellePartie(bucket)
-local partie = { bucket = bucket }
 local etat = AttackRules.nouveau(CONFIG_MANCHES, math.random)
 
-local Choix = {}          -- [src] = choix d'armes (gardé d'une manche à l'autre)
-local Noms = {}           -- [src] = nom à l'arrivée (conservé pour les joueurs partis)
+local partie = { bucket = bucket, reservations = {}, etat = etat, etape = {} }
+local bilan = GfAttackBilan.nouveau(etat, bucket)
 local classementSale = false
 -- Cap (heading GTA) pour regarder du point (x,y) vers (tx,ty)
 local function headingTo(x, y, tx, ty)
@@ -98,9 +93,9 @@ if bucket == Config.Bucket then loadMap(zoneIndex) end
 local function zone() return currentMap end
 -- Même contour que celui utilisé par le client pour les limites de la zone.
 local function attackerInZone()
-    for src, team in pairs(etat.equipes) do
-        if team == etat.attaquants and etat.vivants[src] then
-            local ped = GetPlayerPed(src)
+    for uid, team in pairs(etat.equipes) do
+        if team == etat.attaquants and etat.vivants[uid] then
+            local ped = GetPlayerPed(etat.stats[uid].place.route)
             if ped ~= 0 then
                 local pos = GetEntityCoords(ped)
                 if AttackChrono.dansContour(zone().points, pos.x, pos.y) then return true end
@@ -114,7 +109,7 @@ local function defenders()
     return etat.attaquants == 'A' and 'B' or 'A'
 end
 local function eachPlayer(fn)
-    for src in pairs(etat.equipes) do fn(src) end
+    if V.parcourir(etat, fn) then classementSale = true end
 end
 local function announce(src, title, sub, ms)
     TriggerClientEvent('gf_ui:announce', src, { title = title, subtitle = sub, duration = ms or 4000 })
@@ -123,9 +118,9 @@ local function announceAll(title, sub, ms)
     eachPlayer(function(src) announce(src, title, sub, ms) end)
 end
 -- Rang du joueur dans son équipe (1, 2, 3...) pour ranger les voitures
-local function slotOf(src)
-    local t, rang = etat.equipes[src], 1
-    for s, tm in pairs(etat.equipes) do if tm == t and s < src then rang = rang + 1 end end
+local function slotOf(uid)
+    local t, rang = etat.equipes[uid], 1
+    for s, tm in pairs(etat.equipes) do if tm == t and etat.stats[s].ordre < etat.stats[uid].ordre then rang = rang + 1 end end
     return rang
 end
 -- Position d'apparition de l'équipe, en formation, tournée vers la zone.
@@ -133,13 +128,13 @@ end
 --    serrées mais sans se chevaucher, les rangées suivantes derrière ;
 --  - à pied : un groupe compact (1 joueur au centre, puis des anneaux de 6,
 --    12, 18... joueurs autour), chacun à sa place.
-local function spawnPos(src, inVehicle)
+local function spawnPos(uid, inVehicle)
     local z = zone()
-    local sp = AttackRules.roleEquipe(etat, etat.equipes[src]) == 'defense' and z.defenseSpawn or z.attackSpawn
+    local sp = AttackRules.roleEquipe(etat, etat.equipes[uid]) == 'defense' and z.defenseSpawn or z.attackSpawn
     local h = math.rad(headingTo(sp.x, sp.y, z.center.x, z.center.y))
     local fx, fy = -math.sin(h), math.cos(h)   -- vers l'avant (la zone)
     local rx, ry = math.cos(h), math.sin(h)    -- vers le côté
-    local i = slotOf(src) - 1
+    local i = slotOf(uid) - 1
     local side, back = 0.0, 0.0
 
     if inVehicle then
@@ -163,40 +158,32 @@ local function spawnPos(src, inVehicle)
     return x, y, sp.z, math.deg(h) % 360.0
 end
 -- opts : vehicle (bool), freeze, protected, weapons (bool : armes choisies)
-local function spawnRole(src, opts)
-    local inVehicle = opts.vehicle and AttackRules.roleDe(etat, src) == 'attack'
-    local x, y, z, h = spawnPos(src, inVehicle)
-    local weapons = nil
+local function spawnRole(p, opts, actuelle)
+    local uid, src = p.visite.uid, p.route
+    local inVehicle = opts.vehicle and AttackRules.roleDe(etat, uid) == 'attack'
+    local x, y, z, h = spawnPos(uid, inVehicle)
+    local weapons
     if opts.weapons then
-        weapons = core:BuildWeaponList(core:ResolveSelection(src, Choix[src]), src)
+        local choix = core:ResolveSelection(src, p.choix)
+        if not actuelle() then return false end
+        weapons = core:BuildWeaponList(choix, src)
+        if not actuelle() then return false end
     end
-    core:Spawn(src, {
+    L.apparition(p, {
         x = x, y = y, z = z, heading = h,
-        -- Seuls les attaquants ont une voiture : les défenseurs apparaissent à pied dans la zone
+        -- Seuls les attaquants ont une voiture. Les défenseurs sont à pied.
         vehicle = inVehicle and Config.Vehicle or nil,
         weapons = weapons, armour = weapons and core:GetSelectionSettings().armour or nil,
         freeze = opts.freeze, protected = opts.protected,
     })
 end
-local function toSpectator(src)
-    if not etat.equipes[src] then return end
+local function toSpectator(p, actuelle)
     local c = zone().center
     -- keepVehicle : la voiture du joueur mort reste dans la manche
-    core:Spawn(src, { x = c.x, y = c.y, z = c.z + 45.0, heading = 0.0, spectator = true, keepVehicle = true })
-    TriggerEvent('gf:spectating', src, true) -- après l'apparition, qui remet le joueur en jeu pour gf_audit
-    TriggerClientEvent('gf_attack:spectate', src, true)
-end
--- Menu de choix des 2 armes (pendant la phase de choix)
-local function openLoadout(src)
-    local restant = math.max(math.ceil((etat.echeance - GetGameTimer()) / 1000), 1)
-    local settings = core:GetSelectionSettings()
-    TriggerClientEvent('gf_ui:loadout_open', src, {
-        title = 'Choisis tes 2 armes',
-        weapons = core:GetOwnedWeapons(src),
-        selected = core:ResolveSelection(src, Choix[src]),
-        count = settings.count,
-        seconds = restant,
-    })
+    L.apparition(p, { x = c.x, y = c.y, z = c.z + 45.0, heading = 0.0, spectator = true, keepVehicle = true })
+    if not actuelle() then return end
+    TriggerEvent('gf:spectating', p.route, true) -- après l'apparition, qui remet le joueur en jeu pour gf_audit
+    TriggerClientEvent('gf_attack:spectate', p.route, true)
 end
 local function sendZone(src)
     local z = zone()
@@ -212,42 +199,12 @@ local function sendZone(src)
     })
 end
 local function sendZoneAll() eachPlayer(sendZone) end
--- Bandages et kevlars : le nombre est tenu par le serveur, le client ne fait
--- que jouer l'animation puis appliquer le soin que le serveur a autorisé.
-local Items = {}   -- [src] = { bandage = n, kevlar = n }
-local Using = {}   -- [src] = GetGameTimer() de fin de l'utilisation en cours
-local function sendItems(src)
-    TriggerClientEvent('gf_attack:items', src, Items[src])
-end
-local function resetItems(src)
-    Items[src] = { bandage = Config.StartBandages, kevlar = Config.StartKevlars }
-    Using[src] = nil
-    sendItems(src)
-end
-local function clearItems(src)
-    Items[src], Using[src] = nil, nil
-    if GetPlayerName(src) then TriggerClientEvent('gf_attack:items', src, nil) end
-end
-function partie.item(src, item)
-    local def = type(item) == 'string' and Config.Items[item] or nil
-    if not def or not etat.equipes[src] or not etat.vivants[src] then return end
-    if etat.phase ~= 'place' and etat.phase ~= 'live' then return end
-    local t = GetGameTimer()
-    if Using[src] and t < Using[src] then return end   -- une seule utilisation à la fois
-    local inv = Items[src]
-    if not inv or (inv[item] or 0) <= 0 then return end
-    inv[item] = inv[item] - 1
-    Using[src] = t + math.floor(def.duration * 1000)
-    TriggerClientEvent('gf_attack:applyItem', src, item)
-    TriggerEvent('gf:itemUsed', src, def.stat, def.amount, math.floor(def.duration * 1000))
-    sendItems(src)
-end
 local function sendHud()
     local remaining = etat.echeance > 0 and math.max(math.ceil((etat.echeance - GetGameTimer()) / 1000), 0) or nil
     local totals, alive = { A = 0, B = 0 }, { A = 0, B = 0 }
-    for src, t in pairs(etat.equipes) do
+    for uid, t in pairs(etat.equipes) do
         totals[t] = totals[t] + 1
-        if etat.vivants[src] then alive[t] = alive[t] + 1 end
+        if etat.vivants[uid] then alive[t] = alive[t] + 1 end
     end
     local function side(t)
         local role = AttackRules.roleEquipe(etat, t) == 'attack' and 'Attaque' or 'Défense'
@@ -271,8 +228,8 @@ local function sendHud()
     -- Une vue par équipe et statut pour ce tic, sans partage entre parties.
     local title = etat.manche > 0 and ('Attaque de zone · Manche %d'):format(etat.manche) or 'Attaque de zone'
     local views = {}
-    for src, t in pairs(etat.equipes) do
-        local dead = etat.phase == 'live' and etat.vivants[src] == false
+    eachPlayer(function(src, t, _, uid)
+        local dead = etat.phase == 'live' and etat.vivants[uid] == false
         local key = dead and t .. '-' or t
         if not views[key] then
             local label = AttackRules.roleEquipe(etat, t) == 'attack' and 'TU ATTAQUES' or 'TU DÉFENDS'
@@ -280,71 +237,6 @@ local function sendHud()
                 badge = { text = label .. (dead and ' · ÉLIMINÉ' or ''), color = Config.Teams[t].color } }
         end
         TriggerClientEvent('gf_ui:hud', src, views[key])
-    end
-end
-local function sendScoreboard()
-    local rows = {}
-    for src, t in pairs(etat.equipes) do
-        local st = etat.stats[src] or { kills = 0, deaths = 0 }
-        rows[#rows + 1] = {
-            cells = { GetPlayerName(src) or '?', Config.Teams[t].label, st.kills, st.deaths,
-                etat.vivants[src] and 'En vie' or '—' },
-            color = Config.Teams[t].color,
-        }
-    end
-    table.sort(rows, function(a, b) return a.cells[3] > b.cells[3] end)
-    local data = {
-        title = ('Attaque de zone · %d - %d'):format(etat.score.A, etat.score.B),
-        columns = { 'Joueur', 'Équipe', 'Kills', 'Morts', 'État' },
-        rows = rows,
-    }
-    eachPlayer(function(src) TriggerClientEvent('gf_ui:scoreboard', src, data) end)
-end
--- participants : joueurs encore présents (avec id) ; partis : joueurs sortis
--- pendant le match (sans id, le nom vient du cache Noms).
-local function sendMatchResults(winner, participants, partis, score)
-    local players = {}
-    for _, p in ipairs(partis) do
-        players[#players + 1] = {
-            name = Noms[p.src] or '?', team = p.equipe,
-            kills = p.kills, deaths = p.deaths,
-        }
-    end
-    for _, p in ipairs(participants) do
-        players[#players + 1] = {
-            id = p.src, name = GetPlayerName(p.src) or Noms[p.src] or '?', team = p.equipe,
-            kills = p.kills, deaths = p.deaths,
-        }
-    end
-    table.sort(players, function(a, b)
-        if a.kills ~= b.kills then return a.kills > b.kills end
-        if a.deaths ~= b.deaths then return a.deaths < b.deaths end
-        return a.name < b.name
-    end)
-    -- Journal local : mêmes lignes triées que celles envoyées aux clients.
-    local journalRows = {}
-    for _, player in ipairs(players) do
-        journalRows[#journalRows + 1] = {
-            name = player.name, team = player.team, kills = player.kills, deaths = player.deaths,
-        }
-    end
-    TriggerEvent('gf:matchResults', { mode = 'attack', instance = bucket, rows = journalRows })
-    local best = players[1] and players[1].kills or 0
-    local scoreText = ('%s %d - %d %s'):format(
-        Config.Teams.A.label, score.A, score.B, Config.Teams.B.label)
-    eachPlayer(function(src)
-        local rows = {}
-        for _, player in ipairs(players) do
-            rows[#rows + 1] = {
-                name = player.name, team = Config.Teams[player.team].label,
-                color = Config.Teams[player.team].color, kills = player.kills,
-                deaths = player.deaths, mine = player.id == src,
-                best = best > 0 and player.kills == best,
-            }
-        end
-        TriggerClientEvent('gf_ui:match_results', src, {
-            won = etat.equipes[src] == winner, score = scoreText, rows = rows,
-        })
     end)
 end
 -- Chaque partie a son propre bucket. Une voiture
@@ -359,173 +251,178 @@ local function nettoyerVehicules()
 end
 -- Le serveur interprète les effets rendus par AttackRules, dans leur ordre.
 local executer
-executer = function(effets)
-    for _, e in ipairs(effets) do
-        if e.type == 'phase' then
-            -- Journal local des phases : la première manche marque le début du match.
-            if e.phase == 'select' and etat.manche == 1 then
-                -- Effectif présent au coup d'envoi (équilibrage déjà appliqué par les règles).
-                local joueurs = {}
-                for src, equipe in pairs(etat.equipes) do
-                    joueurs[#joueurs + 1] = { src = src, equipe = equipe }
-                end
-                TriggerEvent('gf:matchStarted', {
-                    mode = 'attack', instance = bucket, map = zone().name, joueurs = joueurs,
-                })
-            end
-            TriggerEvent('gf:phase', { mode = 'attack', instance = bucket, phase = e.phase, manche = etat.manche })
-            sendZoneAll()
-        elseif e.type == 'equipe' then
-            -- La radio lit l'équipe de gf_core après sa mise à jour côté serveur.
-            core:SetTeam(e.src, e.equipe)
-            TriggerEvent('gf_attack:radioTeam', e.src, e.equipe, bucket)
-        elseif e.type == 'vivant' then
-            if GetPlayerName(e.src) then
-                Player(e.src).state:set('gf_alive', e.vivant and true or false, true)
-            end
-        elseif e.type == 'apparition' then
-            if e.mode == 'select' then
-                spawnRole(e.src, { vehicle = true, freeze = true, protected = true })
-            elseif e.mode == 'place' then
-                spawnRole(e.src, { vehicle = true, weapons = true, protected = true })
-            elseif e.mode == 'attente' then
-                spawnRole(e.src, { protected = true })
-            end
-            -- Aucun autre mode d'apparition.
-        elseif e.type == 'spectateur' then
-            toSpectator(e.src)
-        elseif e.type == 'menuArmes' then
-            openLoadout(e.src)
-        elseif e.type == 'fermerMenuArmes' then
-            TriggerClientEvent('gf_ui:loadout_close', e.src)
-        elseif e.type == 'objets' then
-            if e.action == 'reset' then
-                resetItems(e.src)
-            elseif e.action == 'clear' then
-                clearItems(e.src)
-            end
-        elseif e.type == 'armes' then
-            core:GiveWeapons(e.src, core:ResolveSelection(e.src, Choix[e.src]))
-        elseif e.type == 'degeler' then
-            core:Freeze(e.src, false)
-        elseif e.type == 'protection' then
-            core:SetProtected(e.src, e.protege)
-        elseif e.type == 'notifier' then
-            if e.modele == 'rejoint' then
-                core:Notify(e.src, ("Tu rejoins l'%s. Ouvre la console (F8) et tape lobby pour quitter."):format(Config.Teams[e.equipe].label))
-            elseif e.modele == 'equilibrage' then
-                -- Une escouade entière est déplacée : le message s'adresse au groupe.
-                if e.escouade then
-                    core:Notify(e.src, ("Équilibrage : ton escouade passe dans l'%s"):format(Config.Teams[e.equipe].label))
-                else
-                    core:Notify(e.src, ("Équilibrage : tu passes dans l'%s"):format(Config.Teams[e.equipe].label))
-                end
-            end
-        elseif e.type == 'annonce' then
-            if e.modele == 'debutManche' then
-                local roleText = e.role == 'attack'
-                    and ('Tu ATTAQUES : ' .. zone().name) or ('Tu DÉFENDS : ' .. zone().name)
-                if e.changementDeCamp then
-                    announce(e.src, 'CHANGEMENT DE CAMP', ('Manche %d  ·  %s'):format(e.manche, roleText), e.dureeMs)
-                else
-                    announce(e.src, ('Manche %d'):format(e.manche), roleText, e.dureeMs)
-                end
-            elseif e.modele == 'debutMancheTest' then
-                announceAll(('Manche %d (test)'):format(e.manche),
-                    'Une équipe est vide : la manche se termine au chrono', e.dureeMs)
-            elseif e.modele == 'placement' then
-                announce(e.src, 'Placement', e.role == 'attack'
-                    and ('Zone fermée pendant %d s : prépare ton attaque'):format(e.secondes)
-                    or ('%d s pour te placer dans la zone'):format(e.secondes), e.dureeMs)
-            elseif e.modele == 'go' then
-                announceAll('GO !', 'La zone est ouverte : à l\'attaque !', e.dureeMs)
-            elseif e.modele == 'elimine' then
-                announce(e.src, 'Éliminé', 'Tu regardes tes alliés (clic gauche / droit pour changer)', e.dureeMs)
-            elseif e.modele == 'mancheEnCours' then
-                announce(e.src, 'Manche en cours', 'Tu joueras dès la prochaine manche', e.dureeMs)
-            end
-            -- Pas de modèle 'matchArrete' : c'est l'effet matchArrete qui parle.
-        elseif e.type == 'nettoyerVehicules' then
-            nettoyerVehicules()
-        elseif e.type == 'finManche' then
-            nettoyerVehicules()
-            -- Journal local de la fin de manche (même en cas de fin de match).
-            TriggerEvent('gf:roundEnded', {
-                mode = 'attack', instance = bucket, manche = etat.manche, gagnant = e.gagnant, raison = e.raison,
-                score = { A = e.score.A, B = e.score.B }, map = zone().name,
-            })
-            if not e.matchOver then
-                local scoreText = ('%s %d - %d %s'):format(
-                    Config.Teams.A.label, e.score.A, e.score.B, Config.Teams.B.label)
-                eachPlayer(function(src)
-                    announce(src, etat.equipes[src] == e.gagnant and 'MANCHE GAGNÉE' or 'MANCHE PERDUE',
-                        e.raison .. '  ·  ' .. scoreText, e.dureeMs)
-                end)
-            end
-        elseif e.type == 'finMatch' then
-            local participants = {}
-            for _, p in ipairs(e.participants) do
-                participants[#participants + 1] = { src = p.src, won = p.equipe == e.gagnant }
-            end
-            TriggerEvent('gf:matchEnded', {
-                mode = 'attack', instance = bucket,
-                map = zone().name,
-                participants = participants,
-                score = { A = e.score.A, B = e.score.B },
-            })
-            sendMatchResults(e.gagnant, e.participants, e.partis, e.score)
-        elseif e.type == 'retourLobby' or e.type == 'nettoyerJoueur' then
-            TriggerEvent('gf_attack:radioTeam', e.src, nil)
-            local retour = e.type == 'retourLobby'
-            if retour then
-                clearItems(e.src)
-                TriggerClientEvent('gf_ui:match_results', e.src, nil)
-            end
-            if GetPlayerName(e.src) then
-                core:SetTeam(e.src, nil)
-                Player(e.src).state:set('gf_alive', nil, true)
-                TriggerClientEvent('gf_ui:loadout_close', e.src)
-                TriggerClientEvent('gf_attack:clear', e.src)
-            end
-            if retour then core:SetMode(e.src, 'lobby') end
-        elseif e.type == 'chargerCarte' then
-            if e.mode == 'recharger' and bucket == Config.Bucket then
-                loadMap(zoneIndex)
-            elseif e.mode == 'suivante' then
-                loadMap(zoneIndex + 1)
-            end
-        elseif e.type == 'effacerResultats' then
-            TriggerClientEvent('gf_ui:match_results', e.src, nil)
-        elseif e.type == 'recompenseKevlar' then
-            local inv = Items[e.src]
-            if inv and etat.vivants[e.src] and inv.kevlar < Config.MaxKevlars then
-                inv.kevlar = math.min(Config.MaxKevlars, inv.kevlar + Config.KevlarPerKill)
-                sendItems(e.src)
-            end
-        elseif e.type == 'statistiquesKill' then
-            TriggerEvent('gf:modeKill', { mode = 'attack', instance = bucket, victim = e.victime, killer = e.tueur or false })
-        elseif e.type == 'spectateurDiffere' then
-            local src, delai = e.src, e.delaiMs
-            SetTimeout(delai, function()
-                if etat.equipes[src] and not etat.vivants[src] then toSpectator(src) end
-            end)
-        elseif e.type == 'placementDiffere' then
-            local src, delai = e.src, e.delaiMs
-            SetTimeout(delai, function()
-                if etat.equipes[src] then executer(AttackRules.placer(etat, src)) end
-            end)
-        elseif e.type == 'zone' then
-            sendZone(e.src)
-        elseif e.type == 'classement' then
-            classementSale = true
-        elseif e.type == 'matchArrete' then
-            nettoyerVehicules()
-            announceAll('Match arrêté', 'Par un administrateur', 4000)
-            TriggerEvent('gf:matchAborted', { mode = 'attack', instance = bucket }) -- journal local de l'arrêt
+local function appliquer(e, p, actuelle, victime, tueur)
+    local src = p and p.route
+    if e.type == 'phase' then
+        -- Journal local des phases : la première manche marque le début du match.
+        if e.phase == 'select' and etat.manche == 1 then
+            V.liberer(partie)
+            GfAttackBilan.debut(bilan, zone().name)
         end
+        TriggerEvent('gf:phase', { mode = 'attack', instance = bucket, forced = bilan.essai, phase = e.phase, manche = etat.manche })
+        sendZoneAll()
+    elseif e.type == 'equipe' then
+        -- La radio lit l'équipe de gf_core après sa mise à jour côté serveur.
+        core:SetTeam(src, e.equipe)
+        TriggerEvent('gf_attack:radioTeam', src, e.equipe, bucket)
+    elseif e.type == 'vivant' then
+        if GetPlayerName(src) then
+            Player(src).state:set('gf_alive', e.vivant and true or false, true)
+        end
+    elseif e.type == 'apparition' then
+        if e.mode == 'select' then
+            return spawnRole(p, { vehicle = true, freeze = true, protected = true }, actuelle)
+        elseif e.mode == 'place' then
+            return spawnRole(p, { vehicle = true, weapons = true, protected = true }, actuelle)
+        elseif e.mode == 'combat' then
+            return spawnRole(p, { weapons = true, protected = false }, actuelle)
+        elseif e.mode == 'attente' then
+            return spawnRole(p, { protected = true }, actuelle)
+        end
+    elseif e.type == 'spectateur' then
+        toSpectator(p, actuelle)
+    elseif e.type == 'menuArmes' then
+        return L.menu(p, actuelle)
+    elseif e.type == 'fermerMenuArmes' then
+        TriggerClientEvent('gf_ui:loadout_close', src)
+    elseif e.type == 'objets' then
+        L.objets(p, e.action)
+    elseif e.type == 'armes' then
+        return L.armer(p, actuelle)
+    elseif e.type == 'degeler' then
+        core:Freeze(src, false)
+    elseif e.type == 'protection' then
+        if not e.protege and p.placement == p.vie and etat.phase == 'live' then
+            -- La lecture du casier pour le retour en préparation est
+            -- encore en cours. Repartir des règles du combat, sans gel.
+            executer({
+                { type = 'apparition', mode = 'combat', uid = e.uid },
+                { type = 'objets', action = 'reset', uid = e.uid },
+                { type = 'zone', uid = e.uid },
+            })
+        else
+            core:SetProtected(src, e.protege)
+        end
+    elseif e.type == 'notifier' then
+        if e.modele == 'rejoint' then
+            core:Notify(src, ("Tu rejoins l'%s. Ouvre la console (F8) et tape lobby pour quitter."):format(Config.Teams[e.equipe].label))
+        elseif e.modele == 'equilibrage' then
+            -- Une escouade entière est déplacée : le message s'adresse au groupe.
+            if e.escouade then
+                core:Notify(src, ("Équilibrage : ton escouade passe dans l'%s"):format(Config.Teams[e.equipe].label))
+            else
+                core:Notify(src, ("Équilibrage : tu passes dans l'%s"):format(Config.Teams[e.equipe].label))
+            end
+        end
+    elseif e.type == 'annonce' then
+        if e.modele == 'debutManche' then
+            local roleText = e.role == 'attack'
+                and ('Tu ATTAQUES : ' .. zone().name) or ('Tu DÉFENDS : ' .. zone().name)
+            if e.changementDeCamp then
+                announce(src, 'CHANGEMENT DE CAMP', ('Manche %d  ·  %s'):format(e.manche, roleText), e.dureeMs)
+            else
+                announce(src, ('Manche %d'):format(e.manche), roleText, e.dureeMs)
+            end
+        elseif e.modele == 'debutMancheTest' then
+            announceAll(('Manche %d (test)'):format(e.manche),
+                'Une équipe est vide : la manche se termine au chrono', e.dureeMs)
+        elseif e.modele == 'placement' then
+            announce(src, 'Placement', e.role == 'attack'
+                and ('Zone fermée pendant %d s : prépare ton attaque'):format(e.secondes)
+                or ('%d s pour te placer dans la zone'):format(e.secondes), e.dureeMs)
+        elseif e.modele == 'go' then
+            announceAll('GO !', 'La zone est ouverte : à l\'attaque !', e.dureeMs)
+        elseif e.modele == 'elimine' then
+            announce(src, 'Éliminé', 'Tu regardes tes alliés (clic gauche / droit pour changer)', e.dureeMs)
+        elseif e.modele == 'mancheEnCours' then
+            announce(src, 'Manche en cours', 'Tu joueras dès la prochaine manche', e.dureeMs)
+        end
+        -- Pas de modèle 'matchArrete' : c'est l'effet matchArrete qui parle.
+    elseif e.type == 'nettoyerVehicules' then
+        nettoyerVehicules()
+    elseif e.type == 'finManche' then
+        nettoyerVehicules()
+        -- Journal local de la fin de manche (même en cas de fin de match).
+        TriggerEvent('gf:roundEnded', {
+            mode = 'attack', instance = bucket, forced = bilan.essai, manche = etat.manche, gagnant = e.gagnant, raison = e.raison,
+            score = { A = e.score.A, B = e.score.B }, map = zone().name,
+        })
+        if not e.matchOver then
+            local scoreText = ('%s %d - %d %s'):format(
+                Config.Teams.A.label, e.score.A, e.score.B, Config.Teams.B.label)
+            eachPlayer(function(id, equipe)
+                announce(id, equipe == e.gagnant and 'MANCHE GAGNÉE' or 'MANCHE PERDUE',
+                    e.raison .. '  ·  ' .. scoreText, e.dureeMs)
+            end)
+        end
+    elseif e.type == 'finMatch' then
+        GfAttackBilan.fin(bilan, e, zone().name)
+    elseif e.type == 'retourLobby' or e.type == 'nettoyerJoueur' then
+        TriggerEvent('gf_attack:radioTeam', src, nil)
+        local retour = e.type == 'retourLobby'
+        if retour then
+            L.objets(p, 'clear')
+            TriggerClientEvent('gf_ui:match_results', src, nil)
+        end
+        if GetPlayerName(src) then
+            core:SetTeam(src, nil)
+            Player(src).state:set('gf_alive', nil, true)
+            TriggerClientEvent('gf_ui:loadout_close', src)
+            TriggerClientEvent('gf_attack:clear', src)
+        end
+        if retour then
+            V.retirer(p)
+            core:SetMode(src, 'lobby')
+        end
+    elseif e.type == 'chargerCarte' then
+        if e.mode == 'recharger' and bucket == Config.Bucket then
+            loadMap(zoneIndex)
+        elseif e.mode == 'suivante' then
+            loadMap(zoneIndex + 1)
+        end
+    elseif e.type == 'effacerResultats' then
+        TriggerClientEvent('gf_ui:match_results', src, nil)
+    elseif e.type == 'recompenseKevlar' then
+        L.recompenser(p)
+    elseif e.type == 'statistiquesKill' and victime then
+        -- Le transfert précède le premier tick de la sélection.
+        local demande, st = partie.lancement, etat.stats[e.victime]
+        local reserve = demande and st and demande.groupe[e.victime] == st.place
+        TriggerEvent('gf:modeKill', { mode = 'attack', instance = bucket, victim = victime,
+            forced = etat.essai == true or partie.force == true or reserve == true, killer = e.tueur and tueur or false })
+    elseif e.type == 'spectateurDiffere' then
+        V.differer(etat, p, e.delaiMs, function(uid)
+            if not etat.vivants[uid] then executer({{type = 'spectateur', uid = uid}}) end
+        end)
+    elseif e.type == 'placementDiffere' then
+        V.differer(etat, p, e.delaiMs, function(uid)
+            if etat.phase == 'live' and etat.vivants[uid] then
+                executer({{type = 'apparition', mode = 'combat', uid = uid}})
+            else
+                executer(AttackRules.placer(etat, uid))
+            end
+        end)
+    elseif e.type == 'zone' then
+        sendZone(src)
+    elseif e.type == 'classement' then
+        classementSale = true
+    elseif e.type == 'matchArrete' then
+        nettoyerVehicules()
+        announceAll('Match arrêté', 'Par un administrateur', 4000)
+        V.annuler(partie)
+        GfAttackBilan.abandon(bilan, 'administration')
     end
 end
+executer = function(effets, victime, tueur)
+    L.executer(partie, effets, appliquer, victime, tueur)
+end
 function partie.tick()
+        if not V.actualiser(etat, true) or partie.etape.envoi then return end
+        if partie.lancement then
+            if partie.lancement.pret then partie.lancement.demarrer() end
+            return
+        end
+        if next(partie.reservations) then return end
         local t = GetGameTimer()
         if partie.force and etat.phase == 'waiting' then
             partie.force = false
@@ -541,38 +438,39 @@ function partie.tick()
         sendHud()
         if classementSale then
             classementSale = false
-            sendScoreboard()
+            GfAttackBilan.tableau(etat, eachPlayer)
         end
 end
-function partie.choix(src, ids)
-    if not etat.equipes[src] or etat.phase ~= 'select' then return end
-    Choix[src] = core:ResolveSelection(src, ids)
+function partie.join(p)
+    local uid = p.visite.uid
+    if bucket ~= Config.Bucket then SetPlayerRoutingBucket(p.route, bucket) end
+    local effets = AttackRules.arrivee(etat, uid, p.visite.nom)
+    etat.stats[uid].place = p
+    executer(effets)
 end
-function partie.drop(src)
-    Choix[src] = nil
-    Items[src], Using[src] = nil, nil
+function partie.leave(p, remplace, differerVictoire)
+    if not remplace then V.actualiser(etat) end
+    if not V.occupe(p) or not etat.equipes[p.visite.uid] then return end
+    if AttackRules.nombreJoueurs(etat) == 1 then
+        V.liberer(partie)
+        GfAttackBilan.abandon(bilan, 'vide')
+        etat.essai = false
+    end
+    executer(V.depart(p, remplace, differerVictoire))
+    V.retirer(p)
+    if not next(etat.equipes) then partie.etape = {} end
 end
-function partie.join(src, mode)
-    if mode ~= 'attack' then return end
-    if bucket ~= Config.Bucket then SetPlayerRoutingBucket(src, bucket) end
-    Noms[src] = GetPlayerName(src) or '?'
-    executer(AttackRules.arrivee(etat, src))
-end
-function partie.leave(src, mode)
-    if mode ~= 'attack' or not etat.equipes[src] then return end
-    executer(AttackRules.depart(etat, src, GetGameTimer()))
-end
-function partie.kill(victim, killer, weapon, mode, depart)
-    if mode ~= 'attack' or not etat.equipes[victim] then return end
-    executer(AttackRules.mort(etat, victim, killer, GetGameTimer(), depart))
+function partie.kill(victim, killer, depart)
+    V.actualiser(etat)
+    if not V.occupe(victim) or etat.phase == 'ended' then return end
+    if not V.occupe(killer) or killer.partie ~= partie then killer = nil end
+    executer(V.mort(etat, victim, killer, depart))
 end
 function partie.CanJoin()
-    return AttackRules.peutRejoindre(etat)
+    return not partie.lancement and AttackRules.estOuvert(etat) and V.restantes(partie) > 0
 end
-function partie.RegisterSquads(escouades)
-    if type(escouades) ~= 'table' then return false end
-    executer(AttackRules.definirGroupes(etat, escouades))
-    return true
+function partie.RegisterSquads(escouades, force, cle)
+    return V.reserver(partie, escouades, force, cle)
 end
 function partie.GetMapChoices(avecZone)
     local choices = {}
@@ -600,31 +498,64 @@ end
 local function reply(src, msg)
     if src == 0 then print('[gf_attack] ' .. msg) else core:Notify(src, msg) end
 end
+local function autorise(src, action, cible)
+    if GetResourceState('gf_db') ~= 'started' then return end
+    local v, t = V.lire(src), cible and V.lire(cible)
+    local place, etape = V.contact(cible or src), partie.etape
+    local function present()
+        return GetResourceState('gf_db') == 'started'
+            and (src == 0 or V.presente(src, v)) and (not cible or V.presente(cible, t))
+    end
+    local accord = core:Peut(src, action, cible)
+    if not present() or V.contact(cible or src) ~= place or partie.etape ~= etape then return end
+    if not accord then core:Notify(src, ADMIN_REQUIS) return end
+    return present
+end
+local function journaliser(src, action, cible, details)
+    if GetResourceState('gf_admin') == 'started' then
+        pcall(function() exports.gf_admin:LogAction(src, action, cible, details) end)
+    end
+end
 local function entrerAdmin(src)
-    if src and src > 0 and not etat.equipes[src]
-        and AttackRules.nombreJoueurs(etat) < Config.MaxPlayers then
+    if src > 0 and not V.contact(src) and V.restantes(partie) > 0 then
         core:SetMode(src, 'attack', 'volontaire')
     end
 end
 local function startTestRound(src)
+    if GetResourceState('gf_db') ~= 'started' then return false, 'Annuaire indisponible.' end
+    local okSession, compte, jeton, uid = pcall(function() return exports.gf_db:Session(src) end)
+    if not okSession then return false, 'Annuaire indisponible.' end
+    if src ~= 0 and not uid then return false, 'Joueur absent.' end
     if not AttackRules.estOuvert(etat) then return false, 'Un match est déjà en cours.' end
-    local places = Config.MaxPlayers - AttackRules.nombreJoueurs(etat)
+    if partie.lancement then return false, 'Une demande est déjà en cours.' end
+    local lancement, etape = V.demande(), partie.etape
+    local places = V.restantes(partie)
     local lances = 0
     if places > 0 and GetResourceState('gf_lobby') == 'started' then
-        local ok, n, confirmation = pcall(function() return exports.gf_lobby:ForceLaunchQueue(places, src or 0) end)
-        if ok and confirmation then
+        local ok, n, confirmation = pcall(function() return exports.gf_lobby:ForceLaunchQueue(places, uid or 0, lancement.cle) end)
+        if not ok then return false, 'File du lobby indisponible.' end
+        if partie.etape ~= etape or partie.lancement or (src ~= 0 and not V.presente(src, { compte = compte, jeton = jeton })) then
+            return false, 'La demande a changé.'
+        end
+        if confirmation then
             if n > 0 then return true end
             return false, n < 0 and 'Une confirmation est déjà en cours.' or 'Rejoins le lobby avec ton escouade pour lancer le vote.'
         end
-        lances = (ok and type(n) == 'number' and n > 0) and n or 0
+        lances = (type(n) == 'number' and n > 0) and n or 0
     end
     if lances > 0 then
-        SetTimeout(2500, function()
-            if not AttackRules.estOuvert(etat) then return end
-            entrerAdmin(src)
+        partie.lancement = lancement
+        function lancement.demarrer()
+            if not V.transferes(etat, partie, lancement) then return end
+            if src ~= 0 and not lancement.groupe[uid]
+                and V.presente(src, { compte = compte, jeton = jeton }) then entrerAdmin(src) end
             if next(etat.equipes) ~= nil then
                 executer(AttackRules.debutTest(etat, GetGameTimer()))
             end
+        end
+        SetTimeout(2500, function()
+            lancement.pret = true
+            lancement.demarrer()
         end)
         return true, ('Lancement forcé : %d joueur(s) de la file rejoignent la partie.'):format(lances)
     end
@@ -635,58 +566,42 @@ local function startTestRound(src)
 end
 partie.StartTestRound = startTestRound
 function partie.startround(src)
-    if not core:Peut(src, 'partie') then
-        core:Notify(src, ADMIN_REQUIS)
-        return
-    end
+    local present = autorise(src, 'partie')
+    if not present then return end
     local ok, msg = startTestRound(src)
-    if not ok then
-        reply(src, msg)
-    else
-        if msg then reply(src, msg) end
-        if GetResourceState('gf_admin') == 'started' then
-            pcall(function() exports.gf_admin:LogAction(src, 'startround', nil, 'mode=attack') end)
-        end
-    end
+    if not present() then return end
+    if msg then reply(src, msg) end
+    if ok then journaliser(src, 'startround', nil, 'mode=attack') end
 end
 function partie.endmatch(src)
-    if not core:Peut(src, 'partie') then
-        core:Notify(src, ADMIN_REQUIS)
-        return
-    end
+    local present = autorise(src, 'partie')
+    if not present then return end
     -- Les effets font les remises à zéro, l'annonce et les apparitions.
     executer(AttackRules.finMatch(etat))
-    if bucket ~= Config.Bucket then for id in pairs(etat.equipes) do core:SetMode(id, 'lobby') end end
-    if GetResourceState('gf_admin') == 'started' then
-        pcall(function() exports.gf_admin:LogAction(src, 'endmatch', nil, 'mode=attack') end)
-    end
+    if bucket ~= Config.Bucket then eachPlayer(function(id) core:SetMode(id, 'lobby') end) end
+    if present() then journaliser(src, 'endmatch', nil, 'mode=attack') end
 end
 function partie.nextzone(src)
-    if not core:Peut(src, 'partie') then
-        core:Notify(src, ADMIN_REQUIS)
-        return
-    end
+    local present = autorise(src, 'partie')
+    if not present then return end
     if etat.phase ~= 'waiting' then return reply(src, 'Utilise /endmatch avant de changer de zone.') end
     loadMap(zoneIndex + 1)
     executer(AttackRules.allerEnAttente(etat))
+    if not present() then return end
     reply(src, 'Zone : ' .. zone().name)
-    if GetResourceState('gf_admin') == 'started' then
-        pcall(function() exports.gf_admin:LogAction(src, 'nextzone', nil, 'zone=' .. zone().name) end)
-    end
+    journaliser(src, 'nextzone', nil, 'zone=' .. zone().name)
 end
-function partie.setteam(src, args)
-    if not core:Peut(src, 'setteam', tonumber(args[1])) then
-        core:Notify(src, ADMIN_REQUIS)
-        return
+function partie.setteam(src, args, target)
+    local present = autorise(src, 'setteam', target)
+    if not present then return end
+    local p = V.contact(target)
+    if not V.actualiser(etat) or etat.matchOver then return end
+    local t = (args[2] or ''):upper()
+    if (t ~= 'A' and t ~= 'B') or not V.active(p) or p.partie ~= partie then
+        return reply(src, 'Utilisation : /setteam [uid] [A|B] (le joueur doit être dans le mode Attaque)')
     end
-    local target, t = tonumber(args[1]), (args[2] or ''):upper()
-    if not target or (t ~= 'A' and t ~= 'B') or not etat.equipes[target] then
-        return reply(src, 'Utilisation : /setteam [id] [A|B] (le joueur doit être dans le mode Attaque)')
-    end
-    executer(AttackRules.changerEquipe(etat, target, t, GetGameTimer()))
-    if GetResourceState('gf_admin') == 'started' then
-        pcall(function() exports.gf_admin:LogAction(src, 'setteam', target, 'equipe=' .. t) end)
-    end
+    executer(AttackRules.changerEquipe(etat, p.visite.uid, t, GetGameTimer()))
+    if present() then journaliser(src, 'setteam', target, 'equipe=' .. t) end
 end
 function partie.updated(kind)
     if kind ~= 'attack' then return end
@@ -695,74 +610,91 @@ function partie.updated(kind)
         executer(AttackRules.allerEnAttente(etat))
     end
 end
-function partie.reset() AttackRules.reinitialiser(etat) end
-function partie.vide() return next(etat.equipes) == nil end
+function partie.reset()
+    partie.lancement, partie.reservations, partie.etape = nil, {}, {}
+    GfAttackBilan.abandon(bilan, 'arrêt')
+    AttackRules.reinitialiser(etat)
+end
+function partie.vide() return not next(etat.equipes) and not next(partie.reservations) end
 return partie
 end
 -- Le mode de test conserve son instance historique. Les files publiques
 -- réservent un espace distinct sous les buckets du lobby (1000 et suivants).
 local principale = nouvellePartie(Config.Bucket)
-local parties, joueurs = {}, {}
-local function pour(src) return joueurs[src] or principale end
+local function pour(src)
+    local p = V.contact(src)
+    return p and p.partie or principale
+end
 
 exports('PrepareMatch', function(groupes, carte, force)
     local bucket = 101
     while parties[bucket] do bucket = bucket + 1 end
     if bucket >= 1000 then return false end
     local partie = nouvellePartie(bucket)
-    if not partie.SetNextMap(carte) then return false end
-    for _, groupe in ipairs(groupes) do
-        for _, src in ipairs(groupe) do
-            if joueurs[src] or core:GetMode(src) ~= 'lobby' then return false end
-        end
+    local function preparer()
+        return partie.SetNextMap(carte) and not parties[bucket]
     end
+    if not V.reserver(partie, groupes, force, nil, preparer) then return false end
     SetRoutingBucketPopulationEnabled(bucket, false)
     partie.force = force == true
-    partie.RegisterSquads(groupes)
     parties[bucket] = partie
-    for _, groupe in ipairs(groupes) do
-        for _, src in ipairs(groupe) do joueurs[src] = partie end
-    end
     return true
 end)
 
 CreateThread(function()
     while true do
         Wait(1000)
-        if not principale.vide() then principale.tick() end
-        for src in pairs(joueurs) do
-            if core:GetMode(src) ~= 'attack' then joueurs[src] = nil end
-        end
+        V.expirer()
+        if principale.lancement or not principale.vide() then principale.tick() end
         for bucket, partie in pairs(parties) do
             if partie.vide() then parties[bucket] = nil else partie.tick() end
         end
     end
 end)
-RegisterNetEvent('gf_attack:useItem', function(item) pour(source).item(source, item) end)
-RegisterNetEvent('gf:loadoutChosen', function(ids) pour(source).choix(source, ids) end)
-AddEventHandler('playerDropped', function() pour(source).drop(source) end)
-AddEventHandler('gf:modeJoined', function(src, mode) pour(src).join(src, mode) end)
-AddEventHandler('gf:modeLeft', function(src, mode)
-    pour(src).leave(src, mode)
-    if mode == 'attack' then joueurs[src] = nil end
+RegisterNetEvent('gf_attack:useItem', function(item) L.utiliser(V.contact(source), item) end)
+RegisterNetEvent('gf:loadoutChosen', function(ids) L.choix(V.contact(source), ids) end)
+AddEventHandler('gf:spawned', function(src) L.apparu(V.contact(src)) end)
+AddEventHandler('gf_db:sessionRouverte', V.reouvrir)
+AddEventHandler('playerDropped', function() V.deconnexion(tonumber(source)) end)
+AddEventHandler('gf:modeJoined', function(src, mode)
+    if mode == 'attack' then V.entrer(principale, src) end
 end)
-AddEventHandler('gf:playerKilled', function(victim, killer, ...)
-    if killer and pour(victim) ~= pour(killer) then killer = nil end
-    pour(victim).kill(victim, killer, ...)
+AddEventHandler('gf:modeLeft', function(src, mode)
+    local p = V.contact(src)
+    if mode == 'attack' and V.occupe(p) then p.partie.leave(p) end
+end)
+AddEventHandler('gf:playerKilled', function(victim, killer, _, mode, depart)
+    local p = V.contact(victim)
+    if mode == 'attack' and V.occupe(p) then p.partie.kill(p, V.contact(killer), depart) end
 end)
 AddEventHandler('gf_maps:updated', principale.updated)
 AddEventHandler('onResourceStop', function(res)
-    if res == 'gf_core' then principale.reset() parties, joueurs = {}, {} end
+    if res == 'gf_core' or res == GetCurrentResourceName() then
+        principale.reset()
+        for _, p in pairs(parties) do p.reset() end
+        parties = {}
+        V.vider()
+    end
 end)
 exports('CanJoin', principale.CanJoin)
 exports('GetMapChoices', principale.GetMapChoices)
 exports('SetNextMap', principale.SetNextMap)
 exports('RegisterSquads', principale.RegisterSquads)
-exports('StartTestRound', principale.StartTestRound)
+exports('StartTestRound', function(uid)
+    if GetResourceState('gf_db') ~= 'started' then return false end
+    if not uid or uid == 0 then return principale.StartTestRound(0) end
+    local ok, src = pcall(function() return exports.gf_db:Route(uid) end)
+    if ok and src then return principale.StartTestRound(src) end
+    return false, 'Joueur absent.'
+end)
 RegisterCommand('startround', principale.startround, false)
 RegisterCommand('nextzone', principale.nextzone, false)
 RegisterCommand('endmatch', function(src) pour(src).endmatch(src) end, false)
-RegisterCommand('setteam', function(src, args) pour(tonumber(args[1])).setteam(src, args) end, false)
+RegisterCommand('setteam', function(src, args)
+    if GetResourceState('gf_db') ~= 'started' then return end
+    local ok, target = pcall(function() return exports.gf_db:Route(tonumber(args[1])) end)
+    if ok then pour(target).setteam(src, args, target) end
+end, false)
 AddEventHandler('onResourceStart', function(res)
     if res ~= GetCurrentResourceName() then return end
     for _, id in ipairs(GetPlayers()) do

@@ -187,7 +187,7 @@ local function newHarness(admin)
                 h.setModeCalls[#h.setModeCalls + 1] = { src = src, mode = mode }
                 return true
             end,
-            GetMode = function() return nil end,
+            GetMode = function() if resource=='gf_attack' then return 'lobby' end end,
             Spawn = stub,
             SetTeam = stub,
             SetProtected = stub,
@@ -200,18 +200,28 @@ local function newHarness(admin)
         }
         -- Toute méthode non listée (ex. Freeze, GiveWeapons) renvoie nil au
         -- lieu de lever une erreur ; les méthodes explicites restent prioritaires.
+        if resource == 'gf_attack' then
+            local peut = coreExport.Peut
+            coreExport.Peut = function(...)
+                if h.reconnexion then h.jeton = 'nouvelle visite' return h.reconnexion == 'accord' end
+                return peut(...)
+            end
+        end
         setmetatable(coreExport, { __index = function() return stub end })
         local mapsExport = {
             GetActiveMaps = function() return {} end,
         }
         local lobbyExport = {
-            ForceLaunchQueue = function(_self, maxPlayers)
+            ForceLaunchQueue = function(_self, maxPlayers, uid, cle)
+                h.cle = cle
+                h.dernierUid = uid
                 h.forceLaunchQueueCalls[#h.forceLaunchQueueCalls + 1] = maxPlayers
                 if h.forceLaunchQueue then return h.forceLaunchQueue(maxPlayers) end
                 return 0
             end,
         }
         local exportsTable = setmetatable({
+            gf_db = dofile('tests/lua/lib/visites.lua')({ jeton = function(id) if id==5 then return h.jeton end end }),
             gf_core = coreExport,
             gf_maps = mapsExport,
             gf_attack = genericExport,
@@ -245,18 +255,24 @@ local function newHarness(admin)
     local attackEnv = newEnv('gf_attack')
     h.attackEnv = attackEnv
     loadFiles(attackEnv, {
-        'gf_attack/config.lua', 'gf_attack/config_serveur.lua', 'gf_attack/chrono.lua', 'gf_attack/rules.lua', 'gf_attack/server.lua',
+        'gf_attack/config.lua', 'gf_attack/config_serveur.lua', 'gf_attack/chrono.lua', 'gf_attack/rules.lua', 'gf_db/participants.lua', 'gf_attack/bilan.lua', 'gf_attack/visites.lua', 'gf_attack/livraisons.lua', 'gf_attack/server.lua',
     })
+    h.entree = h.eventHandlers['gf:modeJoined']
+    h.depart = h.eventHandlers['gf:modeLeft']
+    h.tuer = h.eventHandlers['gf:playerKilled']
+    h.inscrire = h.exportsByName.RegisterSquads
     loadFiles(newEnv('gf_redzone'), {
         'gf_redzone/config.lua', 'gf_redzone/config_serveur.lua', 'gf_redzone/regles.lua', 'gf_redzone/tableau.lua',
-        'gf_redzone/server.lua',
+        'gf_db/participants.lua', 'gf_db/visites.lua', 'gf_core/rate_limit.lua', 'gf_redzone/apparitions.lua', 'gf_redzone/server.lua',
     })
-    loadFiles(newEnv('gf_core'), {
+    h.core = newEnv('gf_core')
+    loadFiles(h.core, {
         'gf_core/config.lua', 'gf_core/config_serveur.lua', 'gf_core/config_degats.lua', 'gf_core/validation.lua', 'gf_core/rate_limit.lua',
-        'gf_core/shot_validation.lua', 'gf_core/victimes.lua', 'gf_core/state_guard.lua',
+        'gf_core/shot_validation.lua', 'gf_core/droits.lua', 'gf_core/bans_pur.lua', 'gf_db/visites.lua', 'gf_core/roles.lua',
+        'gf_core/victimes.lua', 'gf_core/state_guard.lua',
         'gf_core/modes.lua',
-        'gf_core/server_modes.lua', 'gf_core/apparition.lua', 'gf_core/server_apparition.lua',
-        'gf_core/droits.lua', 'gf_core/bans_pur.lua', 'gf_core/roles.lua',
+        'gf_core/joueurs.lua', 'gf_core/server_modes.lua', 'gf_core/apparition.lua', 'gf_core/server_apparition.lua',
+        'gf_core/server_armes.lua',
         'gf_core/server.lua',
     })
 
@@ -391,6 +407,19 @@ check('3a. /whoami non-admin : identifiants sans ip puis aide', function()
     expectList(h.logs, {}, 'aucun print')
 end)
 
+check('3d. /whoami : les identifiants ne suivent pas une adresse réutilisée', function()
+    local h = newHarness(false)
+    h.resetRecords()
+    local lire = h.core.GfRoles.roleDe
+    h.core.GfRoles.roleDe = function(src)
+        local role = lire(src)
+        h.jeton = 'nouvelle visite'
+        return role
+    end
+    h.call('whoami', 5)
+    expectList(h.clientNames(), {}, 'aucune réponse de la visite précédente')
+end)
+
 check('3b. /whoami admin : pas de message d aide', function()
     local h = newHarness(true)
     h.resetRecords()
@@ -477,6 +506,10 @@ check('4d. startround : la file part avant l admin, qui n entre qu au coup d env
         if t.ms == 2500 then timer = t end
     end
     eq(true, timer ~= nil, 'timer de 2500 ms programmé')
+    -- Le transfert a bien eu lieu pendant le délai.
+    assert(h.inscrire({{11},{12}},true,h.cle))
+    h.entree(11,'attack')
+    h.entree(12,'attack')
     timer.fn()
     eq(1, #h.setModeCalls, 'un SetMode au coup d envoi')
     eq(5, h.setModeCalls[1].src, 'SetMode pour l admin')
@@ -514,11 +547,12 @@ check('4c. startround : ForceLaunchQueue lève une erreur, rien ne propage', fun
     eq(false, hasMessage(h.logs, 'Lancement forcé'), 'aucun print de lancement forcé')
     eq(0, timer2500(h), 'aucun timer de 2500 ms')
 
+    eq(0,#h.setModeCalls,'pas de départ en solo si la file est illisible')
     local found = false
     for _, msg in ipairs(messages) do
-        if msg == 'Aucun joueur dans le mode Attaque.' then found = true end
+        if msg == 'File du lobby indisponible.' then found = true end
     end
-    eq(true, found, 'message actuel conservé')
+    eq(true, found, 'panne expliquée')
 end)
 
 -- ---------------------------------------------------------------------------
@@ -630,6 +664,122 @@ check('5f. export Peut : la console (src 0) reste fondateur même avec Ace false
     local resultat = h.exportsByName.Peut(0, 'setmode')
     eq('boolean', type(resultat), 'Peut renvoie un booléen Lua')
     eq(true, resultat, 'la console a tous les droits')
+end)
+
+for _, nom in ipairs({ 'startround', 'setteam', 'endmatch', 'nextzone' }) do
+    check(nom .. ' ne répond pas au joueur qui vient de se reconnecter', function()
+        local h = newHarness(true)
+        h.resetRecords()
+        h.reconnexion = true
+        h.call(nom, 5)
+        expectList(h.noticesMessages(), {}, 'aucune notification après reconnexion')
+    end)
+end
+
+check('startround : un droit confirmé après un départ est sans effet', function()
+    local h = newHarness(true)
+    h.setModeCalls = {}
+    h.reconnexion = 'accord'
+    h.call('startround', 5)
+    eq(0, #h.setModeCalls, 'pas de lancement après changement de visite')
+end)
+
+check('startround : l’adresse réutilisée ne suit pas le lancement différé', function()
+    local h = newHarness(true)
+    h.setModeCalls = {}
+    h.forceLaunchQueue = function() return 2 end
+    h.call('startround', 5)
+    assert(h.inscrire({{11},{12}},true,h.cle))
+    h.entree(11,'attack')
+    h.jeton = 'nouvelle visite'
+    eq(1, timer2500(h), 'un seul délai de lancement')
+    for _, t in ipairs(h.setTimeouts) do if t.ms == 2500 then t.fn() end end
+    eq(0, #h.setModeCalls, 'aucune entrée pour le remplaçant')
+end)
+
+check('une ancienne demande ne force pas la partie suivante', function()
+    local h = newHarness(true)
+    h.forceLaunchQueue = function() return 2 end
+    h.call('startround', 5)
+    h.call('endmatch', 5)
+    eq(false,h.inscrire({{11}},true,h.cle),'transfert différé refusé')
+    h.setModeCalls = {}
+    for _, t in ipairs(h.setTimeouts) do if t.ms == 2500 then t.fn() end end
+    eq(0, #h.setModeCalls, 'annulation du rappel par endmatch')
+end)
+
+for _, inscrit in ipairs({true,false}) do
+    check('un transfert annulé ne force aucun départ solo, inscription ' .. tostring(inscrit), function()
+        local h = newHarness(true)
+        h.forceLaunchQueue = function() return 2 end
+        h.call('startround',5)
+        if inscrit then assert(h.inscrire({{11},{12}},true,h.cle)) end
+        for _,t in ipairs(h.setTimeouts) do if t.ms==2500 then t.fn() end end
+        eq(0,#h.setModeCalls,'aucune entrée sans membre transféré')
+        eq(false,h.inscrire({{11},{12}},true,h.cle),'ancienne demande refusée')
+        eq(true,h.inscrire({{20}},false),'nouvelle inscription publique')
+    end)
+end
+
+check('une partie forcée reste un essai si le chef quitte après transfert', function()
+    local h=newHarness(true)
+    h.forceLaunchQueue=function() return 2 end
+    h.call('startround',5)
+    assert(h.inscrire({{5,11}},true,h.cle))
+    h.entree(5,'attack')
+    h.entree(11,'attack')
+    h.tuer(11,nil,0,'attack')
+    local forced
+    for _,e in ipairs(h.events) do
+        if e.name=='gf:modeKill' then forced=e.args[1].forced end
+    end
+    eq(true,forced,'la mort avant la sélection ne compte pas')
+    h.depart(5,'attack')
+    h.jeton='réutilisée'
+    for _,t in ipairs(h.setTimeouts) do if t.ms==2500 then t.fn() end end
+    eq(0,#h.setModeCalls,'ne pas réinscrire le chef sortant')
+    local debuts = 0
+    for _,e in ipairs(h.events) do
+        if e.name=='gf:matchStarted' and e.args[1].forced then debuts=debuts+1 end
+    end
+    eq(1,debuts,'un départ pour les membres restants')
+    eq(false,h.inscrire({{20}},false),'le match est déjà en cours')
+end)
+
+check('à la demande suivante, les réservations précédentes sont retirées', function()
+    local h=newHarness(true)
+    h.forceLaunchQueue=function() return 2 end
+    h.call('startround',5)
+    local ancienne=h.cle
+    assert(h.inscrire({{11},{12}},true,ancienne))
+    h.entree(11,'attack')
+    h.depart(11,'attack')
+    h.call('startround',5)
+    eq(false,h.inscrire({{12}},true,ancienne),'la première demande a expiré')
+    eq(true,h.inscrire({{11},{12}},true,h.cle),'la nouvelle prend sa place')
+end)
+
+check('StartTestRound utilise l’UID public', function()
+    local h = newHarness(true)
+    h.attackEnv.exports.gf_db = dofile('tests/lua/lib/visites.lua')({
+        uid = function(src) return src == 5 and 90005 or src end,
+        route = function(uid) return uid == 90005 and 5 or uid end,
+    })
+    h.setModeCalls = {}
+    h.exportsByName.StartTestRound(5)
+    eq(0, #h.setModeCalls, 'adresse seule refusée')
+    h.exportsByName.StartTestRound(90005)
+    eq(5, h.setModeCalls[1].src, 'lancement pour le titulaire de cet UID')
+    eq(90005, h.dernierUid, 'le lobby retrouve la visite depuis l’UID')
+end)
+
+check('setteam ne consulte pas une base arrêtée', function()
+    local h = newHarness(true)
+    h.attackEnv.GetResourceState = function() return 'stopped' end
+    h.attackEnv.exports.gf_db.Route = function() error('base arrêtée') end
+    h.resetRecords()
+    h.call('setteam', 5)
+    expectList(h.eventNames(), {}, 'aucun changement de partie')
 end)
 
 check('5g. setmode avec IsPlayerAceAllowed = 1 : aucun message ADMIN_REQUIS', function()

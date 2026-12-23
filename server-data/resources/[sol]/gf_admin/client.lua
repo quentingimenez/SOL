@@ -5,6 +5,7 @@
 --  Toute fermeture passe par fermer() : un seul endroit remet le focus.
 -- =============================================================================
 
+local demandes = GfDemandesAdmin
 local ouvert, serviceSurPlace, spectateEnCours = false, false, false
 
 -- FiveM transmet le callback NUI comme référence de fonction : une table avec
@@ -35,6 +36,7 @@ local function ouvrir(message)
 end
 
 local function fermer()
+    demandes.annuler()
     if not ouvert then return end
     ouvert = false
     SetNuiFocus(false, false)
@@ -48,12 +50,13 @@ AddEventHandler('gf_admin:repriseVol', fermer)
 
 RegisterNetEvent('gf_admin:enService', function(actif, enPartie)
     if tonumber(source) ~= 65535 then return end
+    demandes.service()
     serviceSurPlace = actif == true and enPartie == true
     if actif == false then fermer() end
 end)
 
-RegisterNetEvent('gf_admin:proposerService', function()
-    ouvrir('proposerService')
+RegisterNetEvent('gf_admin:proposerService', function(numero)
+    if demandes.recevoir(numero) then ouvrir('proposerService') end
 end)
 
 RegisterNUICallback('service', function(data, cb)
@@ -70,7 +73,7 @@ end)
 
 RegisterNUICallback('libererInvite', function(data, cb)
     if ouvert and type(data) == 'table' then
-        TriggerServerEvent('gf_admin:libererInvite', tonumber(data.id), tonumber(data.uid))
+        TriggerServerEvent('gf_admin:libererInvite', tonumber(data.uid))
     end
     repondre(cb, { ok = true })
 end)
@@ -86,15 +89,14 @@ end)
 
 -- Passerelle de test NUI : fermeture demandée par la console serveur.
 RegisterNetEvent('gf_testbridge:fermer', function(page)
-    if page ~= GetCurrentResourceName() then return end
-    if ouvert then fermer() end
+    if page == GetCurrentResourceName() then fermer() end
 end)
 
 -- ---------------------------------------------------------------------- État
 
 RegisterNetEvent('gf_core:modeChanged', function(mode)
     serviceSurPlace = false
-    if ouvert then fermer() end
+    fermer()
 end)
 
 -- ------------------------------------------------------------------- Commande
@@ -105,15 +107,13 @@ RegisterCommand('admin', function()
     elseif ouvert then
         fermer()
     else
-        TriggerServerEvent('gf_admin:requestData')
+        demandes.demander()
     end
 end, false)
 
 RegisterKeyMapping('admin', 'SOL PVP : panneau admin', 'keyboard', 'F10')
 
-AddEventHandler('gf_admin:open', function()
-    TriggerServerEvent('gf_admin:requestData')
-end)
+AddEventHandler('gf_admin:open', demandes.demander)
 
 -- Trèfles offerts depuis le panneau (html/trefles.js) : un joueur ou 'tous'.
 RegisterNUICallback('trefles', function(data, cb)
@@ -151,8 +151,8 @@ end)
 
 -- ------------------------------------------------------------------ Données
 
-RegisterNetEvent('gf_admin:data', function(data)
-    if type(data) ~= 'table' then return end
+RegisterNetEvent('gf_admin:data', function(data, numero)
+    if type(data) ~= 'table' or not demandes.recevoir(numero) then return end
     if not serviceSurPlace and not TerrassePrete then return end
     if not ouvert then ouvrir() end
 
@@ -168,7 +168,9 @@ RegisterNetEvent('gf_admin:data', function(data)
         end
     end
 
+    local function actuel() return ouvert and demandes.active() == numero end
     CreateThread(function()
+        if not actuel() then return end
         local photos = {}
         if GetResourceState('gf_thumbs') == 'started' then
             local ok, result = pcall(function()
@@ -177,7 +179,7 @@ RegisterNetEvent('gf_admin:data', function(data)
             if ok and type(result) == 'table' then photos = result end
         end
         -- Le panneau peut avoir été fermé pendant le chargement des photos.
-        if ouvert then
+        if actuel() then
             SendNUIMessage({
                 type = 'data',
                 data = { players = players, weapons = weapons, vehicles = vehicles, droits = droits },
@@ -191,9 +193,9 @@ RegisterNetEvent('gf_admin:data', function(data)
         for _, v in ipairs(vehicles) do
             if type(v) == 'table' and type(v.model) == 'string' then modeles[#modeles + 1] = v.model end
         end
-        if #modeles > 0 and ouvert and GetResourceState('gf_thumbs') == 'started' then
+        if #modeles > 0 and actuel() and GetResourceState('gf_thumbs') == 'started' then
             local ok, result = pcall(function() return exports.gf_thumbs:Get('vehicles', modeles) end)
-            if ok and type(result) == 'table' and ouvert then
+            if ok and type(result) == 'table' and actuel() then
                 SendNUIMessage({ type = 'vehiclePhotos', photos = result })
             end
         end
@@ -212,7 +214,7 @@ RegisterNUICallback('close', function(_, cb)
 end)
 
 RegisterNUICallback('refresh', function(_, cb)
-    TriggerServerEvent('gf_admin:requestData')
+    if ouvert then demandes.demander() end
     repondre(cb, { ok = true })
 end)
 
@@ -243,9 +245,10 @@ RegisterNUICallback('run', function(data, cb)
         return
     end
 
+    local numero = demandes.active()
     ExecuteCommand(ligne)
     SetTimeout(600, function()
-        if ouvert then TriggerServerEvent('gf_admin:requestData') end
+        if ouvert and numero and demandes.active() == numero then demandes.demander() end
     end)
     repondre(cb, { ok = true })
 end)
@@ -277,29 +280,17 @@ end)
 
 -- ----------------------------------------------------------------- Spectate
 
--- Une seule vue active à la fois. session sert de garde : si une vue est
--- arrêtée (ou remplacée) pendant l'attente de la cible, l'ancien thread ne
--- doit jamais réactiver le mode spectateur après coup.
--- spectateEnCours couvre aussi l'attente de 5 s : un arrêt pendant celle-ci
--- doit restaurer le ped, sinon il resterait invisible et gelé.
-local spectateActif = false
--- spectateEnCours est déclaré avec l’état du panneau pour le raccourci F10.
-local session = 0
-local spectateCible = nil -- id serveur de la cible
-local spectateNom = ''
-local spectatePed = 0 -- ped de la cible actuellement suivi
-local spectatePos = nil -- dernières coordonnées reçues (x, y, z)
-local spectateSauvegarde = nil
-local spectateDernierMouvement = 0
+-- La session locale invalide les attentes de chargement. La référence du
+-- serveur rattache chaque mise à jour et chaque arrêt à une seule vue.
+local spectateActif, session, spectatePed, spectateDernierMouvement = false, 0, 0, 0
+local spectateReseau, spectateNom, spectatePos, spectateSauvegarde
 
 --- Un nombre doit être fini : NaN et infinis sont rejetés.
 local function nombreFini(valeur)
-    if type(valeur) ~= 'number' then return false end
-    if valeur ~= valeur then return false end
-    return valeur ~= math.huge and valeur ~= -math.huge
+    return type(valeur) == 'number' and valeur > -math.huge and valeur < math.huge
 end
 
---- Identifiant serveur : entier strictement positif et fini.
+--- UID, objet réseau ou référence de vue.
 local function idValide(valeur)
     return nombreFini(valeur) and valeur % 1 == 0 and valeur > 0
 end
@@ -320,47 +311,45 @@ local function restaurerEtat(ped, etat)
     SetEntityCollision(ped, not etat.collisionDesactivee, true)
     FreezeEntityPosition(ped, etat.gele)
     SetEntityInvincible(ped, etat.invincible)
-    SetPlayerInvincible(PlayerId(), etat.invincible)
 end
 
---- SEUL chemin d'arrêt : idempotent. Par défaut aucun événement serveur n'est
---- envoyé : le serveur restaurera le monde à la prochaine commande.
---- Les arrêts décidés par le client le préviennent avec prevenirServeur = true.
-local function arreter(prevenirServeur)
-    if prevenirServeur == nil then prevenirServeur = false end
+-- Un arrêt local indique au serveur quelle vue il peut fermer.
+local function arreter(prevenirServeur, reapparu)
     if not spectateEnCours then return end
+    local reference = spectateSauvegarde.reference
     spectateActif = false
     spectateEnCours = false
     -- Invalider l'attente en cours avant toute autre opération.
     session = session + 1
 
-    local ped = spectateSauvegarde and spectateSauvegarde.ped or PlayerPedId()
+    local ped = spectateSauvegarde.ped
     DoScreenFadeOut(250)
     -- Le natif attend le ped du spectateur (celui du joueur admin).
     NetworkSetInSpectatorMode(false, PlayerPedId())
-    restaurerEtat(ped, spectateSauvegarde)
+    -- Après une réapparition, gf_core vient de placer et d'équiper le ped.
+    -- Seule la protection du joueur était propre à la caméra.
+    SetPlayerInvincible(PlayerId(), spectateSauvegarde.invincible)
+    if not reapparu and ped == PlayerPedId() then restaurerEtat(ped, spectateSauvegarde) end
 
-    spectatePed = 0
-    spectateCible = nil
-    spectateNom = ''
-    spectatePos = nil
-    spectateSauvegarde = nil
+    spectatePed, spectateReseau, spectateNom, spectatePos, spectateSauvegarde = 0, nil, nil, nil, nil
     DoScreenFadeIn(250)
-    if prevenirServeur then TriggerServerEvent('gf_admin:spectateEnded') end
+    if prevenirServeur then TriggerServerEvent('gf_admin:spectateEnded', reference) end
 end
 
---- Résoudre le ped de la cible et conserver ses dernières coordonnées.
+-- Le serveur confirme chaque nouveau personnage. Même si la route est
+-- recyclée entre deux positions, elle ne suffit jamais à choisir une cible.
 local function resoudreCible()
-    if spectateCible == nil then return nil end
-    local player = GetPlayerFromServerId(spectateCible)
-    if player == -1 then return nil end
-    local ped = GetPlayerPed(player)
-    if ped == 0 or not DoesEntityExist(ped) then return nil end
-    local coords = GetEntityCoords(ped)
-    if coordsValides(coords) then
-        spectatePos = { x = coords.x, y = coords.y, z = coords.z }
+    if not spectateReseau then return end
+    for _, player in ipairs(GetActivePlayers()) do
+        local ped = GetPlayerPed(player)
+        if ped ~= 0 and DoesEntityExist(ped) and NetworkGetEntityIsNetworked(ped)
+            and NetworkGetNetworkIdFromEntity(ped) == spectateReseau then
+            if spectatePed ~= 0 and spectatePed ~= ped then return end
+            local coords = GetEntityCoords(ped)
+            if coordsValides(coords) then spectatePos = { x = coords.x, y = coords.y, z = coords.z } end
+            return ped
+        end
     end
-    return ped
 end
 
 --- Thread unique de la vue : texte chaque frame, déplacement toutes les 500 ms.
@@ -389,11 +378,11 @@ local function threadSpectate(maSession)
                     break
                 end
                 local ped = resoudreCible()
-                if ped and ped ~= 0 and ped ~= spectatePed then
-                    -- Respawn : quitter l'ancien ped avant d'activer le nouveau.
-                    if spectatePed ~= 0 and DoesEntityExist(spectatePed) then
-                        NetworkSetInSpectatorMode(false, spectatePed)
-                    end
+                if not ped and spectatePed ~= 0 then
+                    -- L'objet réseau peut être réutilisé. Attendre la prochaine position serveur.
+                    NetworkSetInSpectatorMode(false, PlayerPedId())
+                    spectatePed, spectateReseau = 0, nil
+                elseif ped and spectatePed == 0 then
                     spectatePed = ped
                     NetworkSetInSpectatorMode(true, ped)
                 end
@@ -410,20 +399,22 @@ end
 --- Démarrage : arrêter une vue existante, puis préparer le ped admin et
 --- attendre jusqu'à 5 s l'apparition de la cible.
 local function demarrer(d)
-    if not coordsValides(d) or not idValide(d.target) or type(d.name) ~= 'string' then return end
+    if not coordsValides(d) or not idValide(d.reference) or not idValide(d.reseau)
+        or not idValide(d.target) or type(d.name) ~= 'string' then return end
 
     if spectateEnCours then arreter() end
     TriggerEvent('gf_admin:avantSpectate')
 
     local ped = PlayerPedId()
-    if ped == 0 or not DoesEntityExist(ped) then return end
+    if ped == 0 or not DoesEntityExist(ped) then
+        TriggerServerEvent('gf_admin:spectateEnded', d.reference)
+        return
+    end
 
     local coordsAdmin = GetEntityCoords(ped)
     spectateSauvegarde = {
-        ped = ped,
-        x = coordsAdmin.x,
-        y = coordsAdmin.y,
-        z = coordsAdmin.z,
+        ped = ped, reference = d.reference,
+        x = coordsAdmin.x, y = coordsAdmin.y, z = coordsAdmin.z,
         heading = GetEntityHeading(ped),
         visible = IsEntityVisible(ped),
         -- GetEntityCollisionDisabled : true signifie collision désactivée.
@@ -432,7 +423,7 @@ local function demarrer(d)
         invincible = GetPlayerInvincible(PlayerId()),
     }
 
-    spectateCible = d.target
+    spectateReseau = d.reseau
     spectateNom = d.name
     spectatePos = { x = d.x, y = d.y, z = d.z }
     spectatePed = 0
@@ -478,23 +469,28 @@ local function demarrer(d)
 end
 
 RegisterNetEvent('gf_admin:spectateStart', function(d)
-    if type(d) ~= 'table' then return end
-    demarrer(d)
+    if source == 65535 then demarrer(d) end
 end)
 
 RegisterNetEvent('gf_admin:spectatePos', function(p)
-    if not spectateEnCours or not coordsValides(p) then return end
+    if source ~= 65535 or not spectateSauvegarde or not coordsValides(p)
+        or p.reference ~= spectateSauvegarde.reference or not idValide(p.reseau) then return end
+    if spectatePed ~= 0 and spectateReseau ~= p.reseau then
+        NetworkSetInSpectatorMode(false, PlayerPedId())
+        spectatePed = 0
+    end
+    spectateReseau = p.reseau
     spectatePos = { x = p.x, y = p.y, z = p.z }
 end)
 
-RegisterNetEvent('gf_admin:spectateStop', function()
-    arreter()
+RegisterNetEvent('gf_admin:spectateStop', function(numero)
+    if source == 65535 and spectateSauvegarde and spectateSauvegarde.reference == numero then arreter() end
 end)
 
 -- gf_core dégèle le ped à chaque spawn : arrêter immédiatement et prévenir le
 -- serveur, qui doit savoir que la vue n'est plus active.
 RegisterNetEvent('gf_core:spawned', function()
-    if spectateEnCours then arreter(true) end
+    if spectateEnCours then arreter(true, true) end
 end)
 
 -- -------------------------------------------------------------- Fin de ressource

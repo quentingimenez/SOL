@@ -30,13 +30,12 @@ local function ajouter(liste, effet)
     liste[#liste + 1] = effet
 end
 
--- L'ordre de `pairs` n'étant pas garanti, on trie les sources par numéro
--- croissant : les effets sont ainsi reproductibles pour une même graine.
+-- L'ordre d'entrée rend les effets reproductibles indépendamment des routes.
 local function listeJoueurs(etat)
-    local srcs = {}
-    for src in pairs(etat.equipes) do srcs[#srcs + 1] = src end
-    table.sort(srcs)
-    return srcs
+    local uids = {}
+    for uid in pairs(etat.equipes) do uids[#uids + 1] = uid end
+    table.sort(uids, function(a, b) return etat.stats[a].ordre < etat.stats[b].ordre end)
+    return uids
 end
 
 local function copieScore(score)
@@ -57,16 +56,16 @@ end
 -- fois l'effet `finMatch`, qu'il vienne d'une manche ou d'un forfait en pause.
 local function effetFinMatch(etat, gagnant)
     local participants = {}
-    for _, src in ipairs(listeJoueurs(etat)) do
-        local st = etat.stats[src] or { kills = 0, deaths = 0 }
+    for _, uid in ipairs(listeJoueurs(etat)) do
+        local st = etat.stats[uid] or { kills = 0, deaths = 0 }
         participants[#participants + 1] = {
-            src = src, equipe = etat.equipes[src], kills = st.kills, deaths = st.deaths,
+            uid = uid, nom = st.nom, equipe = etat.equipes[uid], kills = st.kills, deaths = st.deaths,
         }
     end
     local partis = {}
     for i, entree in ipairs(etat.partis) do
         partis[i] = {
-            src = entree.src, equipe = entree.equipe,
+            nom = entree.nom, equipe = entree.equipe,
             kills = entree.kills, deaths = entree.deaths,
         }
     end
@@ -76,119 +75,105 @@ local function effetFinMatch(etat, gagnant)
     }
 end
 
--- Un src valide est un numéro entier strictement positif.
-local function estSrcValide(src)
-    return type(src) == 'number' and math.floor(src) == src and src > 0
+-- Les joueurs, les participants et les effets ciblés utilisent uniquement
+-- les UID publics. Les règles ne connaissent aucune adresse de connexion.
+local function estUidValide(uid)
+    return type(uid) == 'number' and uid % 1 == 0 and uid > 0 and uid <= 4294967295
 end
 
--- Clé de groupe effective : l'affectation explicite s'il y en a une, sinon
--- -src, ce qui fait de chaque joueur sans escouade un groupe d'une personne.
-local function cleGroupe(etat, src)
-    return etat.groupes[src] or -src
+-- Sans escouade explicite, la fiche de la visite constitue un groupe.
+local function cleGroupe(etat, uid)
+    return etat.groupes[uid] or etat.stats[uid]
 end
 
 -- ---------------------------------------------------------------------------
 --  Placement d'un joueur selon la phase courante (arrivée, /setteam, soin).
---  L'ancien server.lua appelait setAlive(src, ...) dans chacun de ces cas :
---  on rend donc systématiquement l'effet `vivant` avant l'apparition, pour que
+--  On rend systématiquement l'effet `vivant` avant l'apparition, pour que
 --  le serveur mette à jour le state bag gf_alive du client.
 -- ---------------------------------------------------------------------------
 
-local function placementSelonPhase(etat, liste, src)
+local function placementSelonPhase(etat, liste, uid)
     local phase = etat.phase
     if phase == 'select' then
-        etat.vivants[src] = true
-        ajouter(liste, { type = 'vivant', src = src, vivant = true })
-        ajouter(liste, { type = 'apparition', src = src, mode = 'select' })
-        ajouter(liste, { type = 'menuArmes', src = src })
-        ajouter(liste, { type = 'objets', src = src, action = 'reset' })
-        ajouter(liste, { type = 'zone', src = src })
+        etat.vivants[uid] = true
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = true })
+        ajouter(liste, { type = 'apparition', uid = uid, mode = 'select' })
+        ajouter(liste, { type = 'menuArmes', uid = uid })
+        ajouter(liste, { type = 'objets', uid = uid, action = 'reset' })
+        ajouter(liste, { type = 'zone', uid = uid })
     elseif phase == 'place' then
-        etat.vivants[src] = true
-        ajouter(liste, { type = 'vivant', src = src, vivant = true })
-        ajouter(liste, { type = 'apparition', src = src, mode = 'place' })
-        ajouter(liste, { type = 'objets', src = src, action = 'reset' })
-        ajouter(liste, { type = 'zone', src = src })
+        etat.vivants[uid] = true
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = true })
+        ajouter(liste, { type = 'apparition', uid = uid, mode = 'place' })
+        ajouter(liste, { type = 'objets', uid = uid, action = 'reset' })
+        ajouter(liste, { type = 'zone', uid = uid })
     elseif phase == 'live' then
-        etat.vivants[src] = false
-        ajouter(liste, { type = 'vivant', src = src, vivant = false })
-        ajouter(liste, { type = 'spectateur', src = src })
-        ajouter(liste, { type = 'annonce', modele = 'mancheEnCours', src = src, dureeMs = 4000 })
-        ajouter(liste, { type = 'zone', src = src })
+        etat.vivants[uid] = false
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = false })
+        ajouter(liste, { type = 'spectateur', uid = uid })
+        ajouter(liste, { type = 'annonce', modele = 'mancheEnCours', uid = uid, dureeMs = 4000 })
+        ajouter(liste, { type = 'zone', uid = uid })
     else
-        etat.vivants[src] = false
-        ajouter(liste, { type = 'vivant', src = src, vivant = false })
-        ajouter(liste, { type = 'apparition', src = src, mode = 'attente' })
-        ajouter(liste, { type = 'zone', src = src })
+        etat.vivants[uid] = false
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = false })
+        ajouter(liste, { type = 'apparition', uid = uid, mode = 'attente' })
+        ajouter(liste, { type = 'zone', uid = uid })
     end
 end
 
 -- ---------------------------------------------------------------------------
---  Équilibrage des camps : au plus 64 itérations, toujours depuis le camp le
---  plus peuplé. On ne déplace que des escouades ENTIÈRES (une escouade = la
---  clé de groupe effective, ou un joueur seul s'il n'a pas d'escouade) : jamais
---  une partie d'une escouade, quitte à accepter un écart supérieur à 1.
---  Les groupes candidats sont triés par plus petit src (déterministe) ; le
---  hasard ne intervient qu'au tirage final avec `aleatoire`.
--- ---------------------------------------------------------------------------
-
+-- Une étape par escouade. Pour chaque effectif possible du camp A,
+-- retenir l'affectation qui change le moins de joueurs de camp. Au final
+-- on minimise d'abord l'écart puis ces changements, à escouades intactes.
 local function autobalance(etat, liste)
-    for _ = 1, 64 do
-        local a = AttackRules.compter(etat, 'A')
-        local b = AttackRules.compter(etat, 'B')
-        local d = math.abs(a - b)
-        if d <= 1 then return end
-        local from = a > b and 'A' or 'B'
-        local vers = autreCamp(from)
+    local groupes, ordre = {}, {}
+    local joueurs = listeJoueurs(etat)
+    for _, uid in ipairs(joueurs) do
+        local cle = cleGroupe(etat, uid)
+        if not groupes[cle] then
+            groupes[cle] = { membres = {}, A = 0, B = 0 }
+            ordre[#ordre + 1] = groupes[cle]
+        end
+        local g, camp = groupes[cle], etat.equipes[uid]
+        g.membres[#g.membres + 1] = uid
+        g[camp] = g[camp] + 1
+    end
 
-        -- Groupes du camp surpeuplé : clé effective -> liste de src triée.
-        local groupes = {}
-        for src, camp in pairs(etat.equipes) do
-            if camp == from then
-                local cle = cleGroupe(etat, src)
-                if not groupes[cle] then groupes[cle] = {} end
-                local membres = groupes[cle]
-                membres[#membres + 1] = src
+    local options = { [0] = { cout = 0 } }
+    for _, groupe in ipairs(ordre) do
+        local suite = {}
+        for n = 0, #joueurs do
+            local avant = options[n]
+            if avant then
+                for _, camp in ipairs({'A', 'B'}) do
+                    local effectif = n + (camp == 'A' and #groupe.membres or 0)
+                    local cout = avant.cout + groupe[autreCamp(camp)]
+                    if not suite[effectif] or cout < suite[effectif].cout then
+                        suite[effectif] = { cout = cout, camp = camp, avant = avant }
+                    end
+                end
             end
         end
-
-        local ordonnes = {}
-        for _, membres in pairs(groupes) do
-            table.sort(membres)
-            ordonnes[#ordonnes + 1] = membres
+        options = suite
+    end
+    local meilleur, ecart
+    for n = 0, #joueurs do
+        local option, d = options[n], math.abs(#joueurs - 2*n)
+        if option and (not meilleur or d < ecart or (d == ecart and option.cout < meilleur.cout)) then
+            meilleur, ecart = option, d
         end
-        table.sort(ordonnes, function(x, y) return x[1] < y[1] end)
-
-        -- Seuls les groupes de taille s avec 0 < s < d réduisent l'écart.
-        local candidats = {}
-        for _, membres in ipairs(ordonnes) do
-            local s = #membres
-            if s > 0 and s < d then candidats[#candidats + 1] = membres end
-        end
-        if #candidats == 0 then return end
-
-        -- On garde les déplacements qui approchent le plus de l'égalité.
-        local meilleur = nil
-        for _, membres in ipairs(candidats) do
-            local ecart = math.abs(d - 2 * #membres)
-            if not meilleur or ecart < meilleur then meilleur = ecart end
-        end
-        local retenus = {}
-        for _, membres in ipairs(candidats) do
-            if math.abs(d - 2 * #membres) == meilleur then
-                retenus[#retenus + 1] = membres
+    end
+    for i = #ordre, 1, -1 do
+        local groupe, camp = ordre[i].membres, meilleur.camp
+        for _, uid in ipairs(groupe) do
+            if etat.equipes[uid] ~= camp then
+                etat.equipes[uid] = camp
+                ajouter(liste, { type = 'equipe', uid = uid, equipe = camp })
+                ajouter(liste, { type = 'notifier', modele = 'equilibrage', uid = uid,
+                    equipe = camp, escouade = #groupe > 1 })
             end
         end
-
-        local groupe = retenus[etat.aleatoire(#retenus)]
-        for _, src in ipairs(groupe) do
-            etat.equipes[src] = vers
-            ajouter(liste, { type = 'equipe', src = src, equipe = vers })
-            ajouter(liste, {
-                type = 'notifier', modele = 'equilibrage', src = src,
-                equipe = vers, escouade = #groupe > 1,
-            })
-        end
+        meilleur = meilleur.avant
     end
 end
 
@@ -220,15 +205,15 @@ local function demarrerSelection(etat, liste, maintenantMs)
     if etat.manche == 1 then etat.matchADeux = not etat.solo end
 
     local dureeAnnonce = etat.echangeDeCamp and 4500 or 4000
-    for _, src in ipairs(listeJoueurs(etat)) do
-        etat.vivants[src] = true
-        ajouter(liste, { type = 'vivant', src = src, vivant = true })
-        ajouter(liste, { type = 'apparition', src = src, mode = 'select' })
-        ajouter(liste, { type = 'menuArmes', src = src })
-        ajouter(liste, { type = 'objets', src = src, action = 'reset' })
+    for _, uid in ipairs(listeJoueurs(etat)) do
+        etat.vivants[uid] = true
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = true })
+        ajouter(liste, { type = 'apparition', uid = uid, mode = 'select' })
+        ajouter(liste, { type = 'menuArmes', uid = uid })
+        ajouter(liste, { type = 'objets', uid = uid, action = 'reset' })
         ajouter(liste, {
-            type = 'annonce', modele = 'debutManche', src = src,
-            manche = etat.manche, role = AttackRules.roleDe(etat, src),
+            type = 'annonce', modele = 'debutManche', uid = uid,
+            manche = etat.manche, role = AttackRules.roleDe(etat, uid),
             changementDeCamp = etat.echangeDeCamp, dureeMs = dureeAnnonce,
         })
     end
@@ -246,14 +231,14 @@ local function demarrerPlacement(etat, liste, maintenantMs)
     etat.phase = 'place'
     etat.echeance = maintenantMs + etat.config.PlacementTimeMs
 
-    for _, src in ipairs(listeJoueurs(etat)) do
-        ajouter(liste, { type = 'fermerMenuArmes', src = src })
-        if etat.vivants[src] then
-            ajouter(liste, { type = 'armes', src = src })
-            ajouter(liste, { type = 'degeler', src = src })
+    for _, uid in ipairs(listeJoueurs(etat)) do
+        ajouter(liste, { type = 'fermerMenuArmes', uid = uid })
+        if etat.vivants[uid] then
+            ajouter(liste, { type = 'armes', uid = uid })
+            ajouter(liste, { type = 'degeler', uid = uid })
             ajouter(liste, {
-                type = 'annonce', modele = 'placement', src = src,
-                role = AttackRules.roleDe(etat, src),
+                type = 'annonce', modele = 'placement', uid = uid,
+                role = AttackRules.roleDe(etat, uid),
                 secondes = math.floor(etat.config.PlacementTimeMs / 1000), dureeMs = 3000,
             })
         end
@@ -267,9 +252,9 @@ local function demarrerLive(etat, liste, maintenantMs)
     etat.phase = 'live'
     AttackChrono.demarrer(etat, maintenantMs)
 
-    for _, src in ipairs(listeJoueurs(etat)) do
-        if etat.vivants[src] then
-            ajouter(liste, { type = 'protection', src = src, protege = false })
+    for _, uid in ipairs(listeJoueurs(etat)) do
+        if etat.vivants[uid] then
+            ajouter(liste, { type = 'protection', uid = uid, protege = false })
         end
     end
     ajouter(liste, { type = 'annonce', modele = 'go', dureeMs = 2500 })
@@ -295,8 +280,8 @@ local function terminerManche(etat, liste, gagnant, raison, maintenantMs)
     etat.score[gagnant] = etat.score[gagnant] + 1
     etat.echeance = maintenantMs + etat.config.EndDelayMs
 
-    for _, src in ipairs(listeJoueurs(etat)) do
-        ajouter(liste, { type = 'protection', src = src, protege = true })
+    for _, uid in ipairs(listeJoueurs(etat)) do
+        ajouter(liste, { type = 'protection', uid = uid, protege = true })
     end
 
     local matchOver = etat.score[gagnant] >= etat.config.WinRounds or etat.forfait
@@ -337,8 +322,8 @@ end
 
 local function mancheSuivante(etat, liste, maintenantMs)
     if etat.matchOver then
-        for _, src in ipairs(listeJoueurs(etat)) do
-            ajouter(liste, { type = 'retourLobby', src = src })
+        for _, uid in ipairs(listeJoueurs(etat)) do
+            ajouter(liste, { type = 'retourLobby', uid = uid })
         end
         AttackRules.reinitialiser(etat)
         ajouter(liste, { type = 'chargerCarte', mode = 'suivante' })
@@ -378,8 +363,8 @@ end
 
 function AttackRules.compterVivants(etat, equipe)
     local n = 0
-    for src, camp in pairs(etat.equipes) do
-        if camp == equipe and etat.vivants[src] then n = n + 1 end
+    for uid, camp in pairs(etat.equipes) do
+        if camp == equipe and etat.vivants[uid] then n = n + 1 end
     end
     return n
 end
@@ -400,8 +385,8 @@ function AttackRules.roleEquipe(etat, equipe)
     return equipe == etat.attaquants and 'attack' or 'defense'
 end
 
-function AttackRules.roleDe(etat, src)
-    return AttackRules.roleEquipe(etat, etat.equipes[src])
+function AttackRules.roleDe(etat, uid)
+    return AttackRules.roleEquipe(etat, etat.equipes[uid])
 end
 
 -- ---------------------------------------------------------------------------
@@ -414,7 +399,7 @@ function AttackRules.nouveau(config, aleatoire)
         aleatoire = aleatoire,
         phase = 'waiting',
         equipes = {},
-        groupes = {},          -- [src] = clé de groupe (entier > 0)
+        groupes = {},          -- [uid] = clé de groupe (entier > 0)
         prochainGroupe = 0,
         vivants = {},
         stats = {},
@@ -435,7 +420,7 @@ function AttackRules.nouveau(config, aleatoire)
 end
 
 function AttackRules.reinitialiser(etat)
-    etat.phase = 'waiting'
+    etat.phase, etat.essai = 'waiting', false
     etat.equipes = {}
     etat.groupes = {}
     -- `prochainGroupe` continue : les clés déjà distribuées ne sont pas réutilisées.
@@ -455,21 +440,21 @@ end
 
 -- Affecte une clé de groupe à chaque escouade. Peut être appelé avant
 -- l'arrivée des joueurs (cas normal) ou pendant qu'ils sont déjà dans le mode :
--- un src déjà affecté est simplement réaffecté. Les entrées invalides sont
+-- un UID déjà affecté est simplement réaffecté. Les entrées invalides sont
 -- ignorées sans erreur. Aucun effet : les escouades ne changent pas de camp.
 function AttackRules.definirGroupes(etat, escouades)
     if type(escouades) ~= 'table' then return {} end
     for _, escouade in ipairs(escouades) do
         if type(escouade) == 'table' then
             local valides = {}
-            for _, src in ipairs(escouade) do
-                if estSrcValide(src) then valides[#valides + 1] = src end
+            for _, uid in ipairs(escouade) do
+                if estUidValide(uid) then valides[#valides + 1] = uid end
             end
             if #valides > 0 then
                 etat.prochainGroupe = etat.prochainGroupe + 1
                 local cle = etat.prochainGroupe
-                for _, src in ipairs(valides) do
-                    etat.groupes[src] = cle
+                for _, uid in ipairs(valides) do
+                    etat.groupes[uid] = cle
                 end
             end
         end
@@ -481,16 +466,16 @@ end
 --  API publique : entrées, sorties, morts et déplacements.
 -- ---------------------------------------------------------------------------
 
-function AttackRules.arrivee(etat, src)
+function AttackRules.arrivee(etat, uid, nom)
     local liste = {}
     local camp
 
     -- Un membre d'escouade rejoint toujours le camp de son escouade, même si
     -- ce camp est déjà le plus rempli.
-    if etat.groupes[src] then
-        local cle = cleGroupe(etat, src)
+    if etat.groupes[uid] then
+        local cle = cleGroupe(etat, uid)
         for _, s in ipairs(listeJoueurs(etat)) do
-            if s ~= src and cleGroupe(etat, s) == cle and etat.equipes[s] then
+            if s ~= uid and cleGroupe(etat, s) == cle and etat.equipes[s] then
                 camp = etat.equipes[s]
                 break
             end
@@ -510,43 +495,44 @@ function AttackRules.arrivee(etat, src)
         end
     end
 
-    etat.equipes[src] = camp
-    etat.stats[src] = { kills = 0, deaths = 0 }
-    ajouter(liste, { type = 'equipe', src = src, equipe = camp })
-    ajouter(liste, { type = 'notifier', modele = 'rejoint', src = src, equipe = camp })
-    placementSelonPhase(etat, liste, src)
+    etat.equipes[uid] = camp
+    etat.arrivees = (etat.arrivees or 0) + 1
+    etat.stats[uid] = { nom = nom, ordre = etat.arrivees, kills = 0, deaths = 0 }
+    ajouter(liste, { type = 'equipe', uid = uid, equipe = camp })
+    ajouter(liste, { type = 'notifier', modele = 'rejoint', uid = uid, equipe = camp })
+    placementSelonPhase(etat, liste, uid)
     ajouter(liste, { type = 'classement' })
     return liste
 end
 
-function AttackRules.placer(etat, src)
-    if not etat.equipes[src] then return {} end
+function AttackRules.placer(etat, uid)
+    if not etat.equipes[uid] then return {} end
     local liste = {}
-    placementSelonPhase(etat, liste, src)
+    placementSelonPhase(etat, liste, uid)
     return liste
 end
 
-function AttackRules.depart(etat, src, maintenantMs)
-    if not etat.equipes[src] then return {} end
+function AttackRules.depart(etat, uid, maintenantMs, differerVictoire)
+    if not etat.equipes[uid] then return {} end
 
     local liste = {}
-    ajouter(liste, { type = 'objets', src = src, action = 'clear' })
+    ajouter(liste, { type = 'objets', uid = uid, action = 'clear' })
 
     if etat.manche > 0 and not etat.matchOver then
-        local st = etat.stats[src]
+        local st = etat.stats[uid]
         if st then
             etat.partis[#etat.partis + 1] = {
-                src = src, equipe = etat.equipes[src], kills = st.kills, deaths = st.deaths,
+                nom = st.nom, equipe = etat.equipes[uid], kills = st.kills, deaths = st.deaths,
             }
         end
     end
 
-    ajouter(liste, { type = 'effacerResultats', src = src })
-    ajouter(liste, { type = 'nettoyerJoueur', src = src })
-    etat.equipes[src] = nil
-    etat.groupes[src] = nil
-    etat.vivants[src] = nil
-    etat.stats[src] = nil
+    ajouter(liste, { type = 'effacerResultats', uid = uid })
+    ajouter(liste, { type = 'nettoyerJoueur', uid = uid })
+    etat.equipes[uid] = nil
+    etat.groupes[uid] = nil
+    etat.vivants[uid] = nil
+    etat.stats[uid] = nil
     ajouter(liste, { type = 'classement' })
 
     if AttackRules.nombreJoueurs(etat) == 0 and etat.phase ~= 'waiting' then
@@ -554,48 +540,52 @@ function AttackRules.depart(etat, src, maintenantMs)
         return liste
     end
 
-    verifierVictoire(etat, liste, maintenantMs)
+    if not differerVictoire then verifierVictoire(etat, liste, maintenantMs) end
     return liste
 end
 
-function AttackRules.mort(etat, victime, tueur, maintenantMs, depart) -- depart : départ voulu (SEC-21), sans élimination ni réapparition
+-- Un départ volontaire ne réapparaît pas. Sans identité vérifiable, seule
+-- la transition de vie est jouée, les compteurs restent ceux du journal.
+function AttackRules.mort(etat, victime, tueur, maintenantMs, depart, sansScore)
     if not etat.equipes[victime] then return {} end
 
     local liste = {}
     local stVictime = etat.stats[victime]
-    if stVictime then stVictime.deaths = stVictime.deaths + 1 end
+    if stVictime and not sansScore then stVictime.deaths = stVictime.deaths + 1 end
 
     local credited = false
-    if tueur and etat.equipes[tueur] and etat.equipes[tueur] ~= etat.equipes[victime] and etat.stats[tueur] then
+    if not sansScore and tueur and etat.equipes[tueur] and etat.equipes[tueur] ~= etat.equipes[victime] and etat.stats[tueur] then
         credited = true
         etat.stats[tueur].kills = etat.stats[tueur].kills + 1
         if etat.vivants[tueur] then
-            ajouter(liste, { type = 'recompenseKevlar', src = tueur })
+            ajouter(liste, { type = 'recompenseKevlar', uid = tueur })
         end
     end
 
-    ajouter(liste, { type = 'statistiquesKill', victime = victime, tueur = credited and tueur or false })
+    if not sansScore then
+        ajouter(liste, { type = 'statistiquesKill', victime = victime, tueur = credited and tueur or false })
+    end
     ajouter(liste, { type = 'classement' })
 
     if etat.phase == 'live' and etat.vivants[victime] then
         etat.vivants[victime] = false
-        ajouter(liste, { type = 'vivant', src = victime, vivant = false })
-        if not depart then ajouter(liste, { type = 'annonce', modele = 'elimine', src = victime, dureeMs = 3000 }) end
-        if not depart then ajouter(liste, { type = 'spectateurDiffere', src = victime, delaiMs = 3000 }) end
+        ajouter(liste, { type = 'vivant', uid = victime, vivant = false })
+        if not depart then ajouter(liste, { type = 'annonce', modele = 'elimine', uid = victime, dureeMs = 3000 }) end
+        if not depart then ajouter(liste, { type = 'spectateurDiffere', uid = victime, delaiMs = 3000 }) end
         verifierVictoire(etat, liste, maintenantMs)
     else
-        if not depart then ajouter(liste, { type = 'placementDiffere', src = victime, delaiMs = 2000 }) end
+        if not depart then ajouter(liste, { type = 'placementDiffere', uid = victime, delaiMs = 2000 }) end
     end
     return liste
 end
 
-function AttackRules.changerEquipe(etat, src, equipe, maintenantMs)
-    if not etat.equipes[src] or (equipe ~= 'A' and equipe ~= 'B') then return {} end
+function AttackRules.changerEquipe(etat, uid, equipe, maintenantMs)
+    if not etat.equipes[uid] or (equipe ~= 'A' and equipe ~= 'B') then return {} end
 
     local liste = {}
-    etat.equipes[src] = equipe
-    ajouter(liste, { type = 'equipe', src = src, equipe = equipe })
-    placementSelonPhase(etat, liste, src)
+    etat.equipes[uid] = equipe
+    ajouter(liste, { type = 'equipe', uid = uid, equipe = equipe })
+    placementSelonPhase(etat, liste, uid)
     ajouter(liste, { type = 'classement' })
     verifierVictoire(etat, liste, maintenantMs)
     return liste
@@ -633,18 +623,20 @@ end
 function AttackRules.debutTest(etat, maintenantMs)
     if etat.phase ~= 'waiting' or AttackRules.nombreJoueurs(etat) == 0 then return {} end
     local liste = {}
+    etat.essai = true
     demarrerSelection(etat, liste, maintenantMs)
     return liste
 end
 
 function AttackRules.finMatch(etat)
+    etat.essai = false
     local liste = {}
     local joueurs = listeJoueurs(etat)
 
     etat.score = { A = 0, B = 0 }
     etat.partis = {}
-    for _, src in ipairs(joueurs) do
-        local st = etat.stats[src]
+    for _, uid in ipairs(joueurs) do
+        local st = etat.stats[uid]
         if st then st.kills, st.deaths = 0, 0 end
     end
     etat.manche = 0
@@ -657,11 +649,11 @@ function AttackRules.finMatch(etat)
     etat.solo = false
     etat.echangeDeCamp = false
 
-    for _, src in ipairs(joueurs) do
-        ajouter(liste, { type = 'effacerResultats', src = src })
-        etat.vivants[src] = false
-        ajouter(liste, { type = 'vivant', src = src, vivant = false })
-        ajouter(liste, { type = 'apparition', src = src, mode = 'attente' })
+    for _, uid in ipairs(joueurs) do
+        ajouter(liste, { type = 'effacerResultats', uid = uid })
+        etat.vivants[uid] = false
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = false })
+        ajouter(liste, { type = 'apparition', uid = uid, mode = 'attente' })
     end
     ajouter(liste, { type = 'phase', phase = 'waiting' })
     -- L'ancien /endmatch annonçait « Match arrêté » une seule fois : c'est
@@ -676,10 +668,10 @@ function AttackRules.allerEnAttente(etat)
     etat.echeance = 0
 
     local liste = {}
-    for _, src in ipairs(listeJoueurs(etat)) do
-        etat.vivants[src] = false
-        ajouter(liste, { type = 'vivant', src = src, vivant = false })
-        ajouter(liste, { type = 'apparition', src = src, mode = 'attente' })
+    for _, uid in ipairs(listeJoueurs(etat)) do
+        etat.vivants[uid] = false
+        ajouter(liste, { type = 'vivant', uid = uid, vivant = false })
+        ajouter(liste, { type = 'apparition', uid = uid, mode = 'attente' })
     end
     ajouter(liste, { type = 'phase', phase = 'waiting' })
     return liste

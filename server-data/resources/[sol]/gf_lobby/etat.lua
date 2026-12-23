@@ -10,15 +10,15 @@ local M = GfLobbyEtat
 local RESOURCE = GetCurrentResourceName()
 local ADMIN_ACE = 'sol.admin'
 
-local Players = {}   -- [src] = { identifier, character, partyId, inLobby, ... }
-local Parties = {}   -- [id]  = { id, leader, members = {src...}, selectedMode, launching }
-local Invites = {}   -- [src] = { partyId, from, expiresAt }
+local Players = {}   -- [uid] = { identifier, character, partyId, inLobby, ... }
+local Parties = {}   -- [id]  = { id, leader, members = {uid...}, selectedMode, launching }
+local Invites = {}   -- [uid] = { partyId, from, expiresAt }
 
 -- File de recherche par escouade, fournie par queue.lua (chargé avant ce fichier).
 -- Les inscriptions survivent au lancement d'un match et sont visibles de tous.
 local Queue = LobbyQueue.new()
 
--- Votes de carte : [src] = id du choix voté. Les votes des joueurs qui quittent
+-- Votes de carte : [uid] = id du choix voté. Les votes des joueurs qui quittent
 -- la file ou l'escouade sont purgés pour ne jamais départager un match obsolète.
 local Votes = {}
 
@@ -35,27 +35,43 @@ local function buildSha()
     return sha
 end
 
-local function playerName(src, noms)
-    if noms and noms[src] then return noms[src] end
-    local nom = GetPlayerName(src) or ('Joueur %d'):format(src)
-    if noms then noms[src] = nom end
-    return nom
+-- La seule entrée par adresse provient d'un événement du moteur. Les
+-- relations entre joueurs emploient l'UID rattaché au compte Cfx admis.
+function M.actuel(uid, player)
+    if not player or Players[uid] ~= player or player.uid ~= uid then return false end
+    local v = player.visite
+    return v ~= nil and v.compte == player.identifier and v.jeton == player.jeton
+        and v.uid == uid and v.route == player.route and v.presente()
 end
-local function findIdentifier(src)
-    local identifiers = GetPlayerIdentifiers(src) or {}
-    for _, identifier in ipairs(identifiers) do
-        if identifier:sub(1, 8) == 'license:' then
-            return identifier, true
-        end
-    end
-    for _, identifier in ipairs(identifiers) do
-        if identifier:sub(1, 6) == 'fivem:'
-            or identifier:sub(1, 8) == 'discord:'
-            or identifier:sub(1, 6) == 'steam:' then
-            return identifier, true
-        end
-    end
-    return ('session:%d'):format(src), false
+
+-- Le profil peut recevoir le signal avant le chargement du personnage.
+-- Le premier des deux écouteurs reporte la date et invalide l'ancien jeton.
+function M.rouvrir(route, compte, jeton)
+    local v, avant = GfVisites.rouvrir(route, compte, jeton)
+    if avant then v.arrivee = avant.arrivee end
+    return v
+end
+
+function M.uid(route)
+    local v = GfVisites.lire(tonumber(route))
+    local joueur = v and Players[v.uid]
+    if joueur and joueur.visite == v then return v.uid end
+end
+
+function M.route(uid)
+    local joueur = Players[uid]
+    if M.actuel(uid, joueur) then return joueur.route end
+end
+
+-- Le lot ne dure que le temps d'une diffusion. Même l'entrée de cache
+-- du nom appartient à la fiche qui a ouvert cette visite.
+local function playerName(uid, noms)
+    local joueur = Players[uid]
+    if noms and noms[joueur] then return noms[joueur] end
+    local route = M.route(uid)
+    local nom = route and GetPlayerName(route) or 'Joueur'
+    if noms and joueur then noms[joueur] = nom end
+    return nom
 end
 
 local function normalizeName(value)
@@ -74,10 +90,10 @@ end
 -- Nom du personnage : l'éditeur n'a plus de champ nom, le pseudo FiveM du
 -- joueur sert partout. Ramené aux bornes de Config.Character (« Joueur N »
 -- si le pseudo est trop court, tronqué s'il est trop long).
-local function nomPersonnage(src)
-    local nom = normalizeName(GetPlayerName(src) or '')
+local function nomPersonnage(uid)
+    local nom = normalizeName(playerName(uid))
     local longueur = nameLength(nom)
-    if not longueur or longueur < Config.Character.nameMin then return ('Joueur %d'):format(src) end
+    if not longueur or longueur < Config.Character.nameMin then return 'Joueur' end
     if longueur > Config.Character.nameMax then
         nom = nom:sub(1, utf8.offset(nom, Config.Character.nameMax + 1) - 1)
     end
@@ -130,28 +146,34 @@ local function normalizeCharacter(raw)
     end
     return character
 end
-local function notify(src, message, level)
-    if not src or not message then return end
-    TriggerClientEvent('gf_lobby:notice', src, {
+local function notify(uid, message, level)
+    local route = M.route(uid)
+    if not route or not message then return end
+    TriggerClientEvent('gf_lobby:notice', route, {
         message = message,
         level = level or 'info',
     })
 end
 
-local function ensurePlayer(src)
-    local player = Players[src]
-    if player then return player end
-
-    local identifier, persistent = findIdentifier(src)
+local function ensurePlayer(route, partyId, arrivee)
+    local v = GfVisites.lire(tonumber(route))
+    if not v then return end
+    local uid = v.uid
+    local player = Players[uid]
+    if player then return player.visite == v and player or nil end
     player = {
-        identifier = identifier,
-        persistent = persistent,
+        identifier = v.compte,
+        jeton = v.jeton,
+        uid = uid,
+        visite = v,
+        route = v.route,
+        arrivee = arrivee or v.arrivee or GetGameTimer(),
         character = nil,        -- lu en base par characters.lua
         characterReady = false, -- vrai quand la lecture a répondu (ou son délai passé)
         stored = false,         -- vrai quand la base a répondu pour CE joueur (ligne lue ou absente)
         saving = false,         -- une écriture de personnage est en attente de la base
         temporary = false,      -- personnage provisoire : rien n'est enregistré
-        partyId = nil,
+        partyId = partyId,
         inLobby = false,
         lastInvite = 0,
         lastMode = 0,
@@ -161,31 +183,33 @@ local function ensurePlayer(src)
         lastAppearance = 0,
         lastVote = 0,
     }
-    Players[src] = player
-    M.loadCharacter(src, player)
-    return player
+    Players[uid] = player
+    M.loadCharacter(uid, player)
+    if M.actuel(uid, player) then return player end
 end
 
--- Profil Cfx.re par joueur ([src] = { avatar, pseudo, depuis, titre }),
--- rempli par cfx_serveur.lua quand le forum a répondu.
-M.Cfx = {}
+-- Le chargeur des profils contrôle le compte et le jeton à la lecture.
+local function profilPour(uid)
+    local joueur = Players[uid]
+    if joueur and M.profil then return M.profil(joueur.route) end
+end
 
-local function avatarOf(src)
-    local profil = M.Cfx[src]
+local function avatarOf(uid)
+    local profil = profilPour(uid)
     return profil and profil.avatar or nil
 end
 
 -- Nom affiché (profil, escouade, invitations) : pseudo du profil Steam ou
 -- Discord trouvé par cfx_serveur.lua, sinon le pseudo FiveM. Le nom de
 -- personnage n'est plus saisi dans l'éditeur.
-local function displayNameOf(src, noms)
-    local profil = M.Cfx[src]
+local function displayNameOf(uid, noms)
+    local profil = profilPour(uid)
     if profil and type(profil.pseudo) == 'string' and profil.pseudo ~= '' then return profil.pseudo end
-    return playerName(src, noms)
+    return playerName(uid, noms)
 end
 
-local function findParty(src)
-    local player = Players[src]
+local function findParty(uid)
+    local player = Players[uid]
     if not player or not player.partyId then return nil end
     local party = Parties[player.partyId]
     if not party then
@@ -193,7 +217,7 @@ local function findParty(src)
         return nil
     end
     for _, member in ipairs(party.members) do
-        if member == src then return party end
+        if member == uid then return party end
     end
     player.partyId = nil
     return nil
@@ -251,6 +275,8 @@ local function modesForState(compte, places)
             icon = mode.icon,
             players = compte[mode.id] or 0,
             maxPlayers = places[mode.id],
+            queueMin = Config.Matchmaking[mode.id .. 'Min'],
+            queueMax = Config.Matchmaking[mode.id .. 'Max'],
             minPlayers = mode.minPlayers or 1,
             available = compte[mode.id] ~= false,
             placeholder = mode.placeholder == true,
@@ -259,10 +285,10 @@ local function modesForState(compte, places)
     return modes
 end
 
-local function setBucket(src, partyId)
-    local player = Players[src]
-    if not player or not player.inLobby then return end
-    pcall(SetPlayerRoutingBucket, src, Config.BucketBase + partyId)
+local function setBucket(uid, partyId)
+    local player = Players[uid]
+    if not M.actuel(uid, player) or not player.inLobby then return end
+    pcall(SetPlayerRoutingBucket, player.route, Config.BucketBase + partyId)
 end
 
 -- Lectures communes à une seule diffusion synchrone. Rien ne survit à
@@ -271,35 +297,38 @@ local function nouveauLot()
     return { build = buildSha(), noms = {} }
 end
 
-local function buildState(src, lot)
-    local player = Players[src]
+local function buildState(uid, lot)
+    local player = Players[uid]
     if not player then return nil end
 
     lot = lot or nouveauLot()
     local noms = lot.noms
-    local party = findParty(src)
+    local party = findParty(uid)
     -- File, joueurs par mode et nombre en ligne : calcul commun à tout le lobby.
     local resume = M.resume()
-    local members = {}
-    local memberIds = party and party.members or { src }
+    local members, visites = {}, {}
+    local memberIds = party and party.members or { uid }
     for _, member in ipairs(memberIds) do
         local memberPlayer = Players[member]
-        if memberPlayer and memberPlayer.inLobby then
+        if not memberPlayer then return end
+        visites[member] = memberPlayer
+        if memberPlayer.inLobby then
             members[#members + 1] = {
-                id = member,
+                id = memberPlayer.uid,
+                route = memberPlayer.route, -- adresse nécessaire à GetPlayerFromServerId dans la scène
                 name = playerName(member, noms),
                 displayName = displayNameOf(member, noms),
                 avatar = avatarOf(member),
                 slot = #members + 1,
                 isLeader = not party or member == party.leader,
-                isSelf = member == src,
+                isSelf = member == uid,
                 inLobby = true,
                 character = memberPlayer.character,
             }
         end
     end
 
-    return {
+    local state = {
         serverName = Config.ServerName,
         build = lot.build,
         online = resume.online,
@@ -315,17 +344,17 @@ local function buildState(src, lot)
             maxTattoosPerZone = Config.Character.maxTattoosPerZone or 4,
         },
         me = {
-            id = src,
-            name = playerName(src, noms),
-            displayName = displayNameOf(src, noms),
+            id = player.uid,
+            name = playerName(uid, noms),
+            displayName = displayNameOf(uid, noms),
             character = player.character,
-            isLeader = not party or party.leader == src,
+            isLeader = not party or party.leader == uid,
             inLobby = player.inLobby,
-            cfx = M.Cfx[src],
+            cfx = profilPour(uid),
         },
         party = party and {
             id = party.id,
-            leaderId = party.leader,
+            leaderId = Players[party.leader] and Players[party.leader].uid,
             leaderName = displayNameOf(party.leader, noms),
             maxSize = Config.Party.maxSize,
             size = #members,
@@ -334,8 +363,8 @@ local function buildState(src, lot)
             members = members,
         } or {
             id = 0,
-            leaderId = src,
-            leaderName = displayNameOf(src, noms),
+            leaderId = player.uid,
+            leaderName = displayNameOf(uid, noms),
             maxSize = Config.Party.maxSize,
             size = #members,
             selectedMode = defaultModeId(),
@@ -343,8 +372,13 @@ local function buildState(src, lot)
             members = members,
         },
         modes = modesForState(resume.modes, resume.places),
-        queue = M.queueState(src),
+        queue = M.queueState(uid),
     }
+    -- Les lectures des profils et de la file ont pu rendre la main.
+    for member, visite in pairs(visites) do
+        if not M.actuel(member, visite) then return end
+    end
+    if M.actuel(uid, player) and findParty(uid) == party then return state end
 end
 
 -- Joueurs à qui envoyer l'état complet au prochain tick : dix changements dans
@@ -352,28 +386,27 @@ end
 local enAttente = {}
 local envoiPrevu = false
 
-local function sendState(src, lot)
-    enAttente[src] = nil
+local function sendState(uid, lot)
+    enAttente[uid] = nil
     -- Personnage pas encore lu en base : pas d'état, sinon la NUI ouvrirait le
     -- créateur à tort (app.js, applyState). characters.lua renverra l'état ensuite.
-    local player = Players[src]
-    if not player or not player.characterReady then return end
-    local state = buildState(src, lot)
+    local player = Players[uid]
+    if not player or not player.characterReady or not M.actuel(uid, player) then return end
+    local state = buildState(uid, lot)
     if state then
-        TriggerClientEvent('gf_lobby:state', src, state)
+        TriggerClientEvent('gf_lobby:state', player.route, state)
     end
 end
 
 local function envoyerEnAttente()
     envoiPrevu = false
     local lot
-    for src in pairs(enAttente) do
-        enAttente[src] = nil
-        local player = Players[src]
+    for uid, player in pairs(enAttente) do
+        enAttente[uid] = nil
         -- Parti en match ou déconnecté entre-temps : rien à lui envoyer.
-        if player and player.inLobby then
+        if Players[uid] == player and player.inLobby then
             lot = lot or nouveauLot()
-            sendState(src, lot)
+            sendState(uid, lot)
         end
     end
 end
@@ -382,12 +415,14 @@ end
 local function broadcastParty(partyId)
     local party = Parties[partyId]
     if not party then return end
-    for _, member in ipairs(party.members) do enAttente[member] = true end
+    for _, member in ipairs(party.members) do enAttente[member] = Players[member] end
     if not envoiPrevu then
         envoiPrevu = true
         SetTimeout(0, envoyerEnAttente)
     end
 end
+
+AddEventHandler('playerDropped', function() GfVisites.depart(tonumber(source)) end)
 
 M.RESOURCE = RESOURCE
 M.ADMIN_ACE = ADMIN_ACE
@@ -403,7 +438,6 @@ M.displayNameOf = displayNameOf
 M.nomPersonnage = nomPersonnage
 M.avatarOf = avatarOf
 M.findParty = findParty
-M.findIdentifier = findIdentifier
 M.normalizeCharacter = normalizeCharacter
 M.isModeAvailable = isModeAvailable
 M.findMode = findMode

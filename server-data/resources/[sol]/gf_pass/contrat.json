@@ -2,31 +2,46 @@
   "ressource": "gf_pass",
   "exports": [],
   "consomme": [
+    "gf_admin:PreparerAction",
+    "gf_core:GetStarterWeapons",
+    "gf_core:Notify",
+    "gf_db:MemeSession",
     "gf_db:Pret",
-    "gf_inventory:GiveVehicleToLocker",
-    "gf_inventory:GiveWeaponToLocker",
-    "gf_stats:DepenserTrefles",
-    "gf_stats:GagnerTrefles",
-    "gf_stats:IdentifierOf"
+    "gf_db:Route",
+    "gf_db:Session",
+    "gf_inventory:ActualiserCasier",
+    "gf_inventory:ColorisArme",
+    "gf_stats:EnregistrerRecu",
+    "gf_vehicles:GetVehicles"
   ],
-  "emet": [],
+  "emet": [
+    "gf_stats:reglementIncertain",
+    "gf_stats:soldeModifie"
+  ],
   "ecoute": [
     "gf:matchEnded",
-    "gf:modeKill"
+    "gf:modeKill",
+    "gf_db:sessionRouverte"
   ],
   "state_bags": {
     "ecrit": [],
-    "lit": []
+    "lit": [
+      "gf_vehicle_base"
+    ]
   },
   "dependances": {
     "dures": [
+      "gf_core",
       "gf_db",
       "gf_stats",
       "oxmysql"
     ],
-    "optionnelles": []
+    "optionnelles": [
+      "gf_admin",
+      "gf_db",
+      "gf_inventory",
+      "gf_vehicles"
+    ]
   },
-  "dette": [
-    "dependance-cachee:gf_inventory"
-  ]
+  "dette": []
 }

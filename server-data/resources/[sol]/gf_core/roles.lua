@@ -21,19 +21,53 @@ function GfRoles.baseOK()
     return ok and pret == true
 end
 
---- Premier identifiant `license:` du joueur, ou nil.
-function GfRoles.licenseDe(src)
-    for _, identifiant in ipairs(GetPlayerIdentifiers(src) or {}) do
-        if type(identifiant) == 'string' and identifiant:find('^license:') then return identifiant end
+-- Lecture préalable au registre ou pendant sa réouverture. Elle ne
+-- donne aucun droit et ne remplace jamais la vérification d'une visite.
+function GfRoles.compteMoteur(route)
+    local ok, liste = pcall(GetPlayerIdentifiers, route)
+    if not ok or type(liste) ~= 'table' then return end
+    local trouve
+    for _, valeur in ipairs(liste) do
+        if type(valeur) == 'string' and valeur:sub(1, 6) == 'fivem:' then
+            if trouve and valeur ~= trouve then return end
+            if #valeur > 64 or not valeur:match('^fivem:[1-9]%d*$') then return end
+            trouve = valeur
+        end
     end
-    return nil
+    return trouve
+end
+
+--- Le nom de la colonne SQL « license » est historique, sa valeur est le compte Cfx.
+function GfRoles.compteDe(src)
+    if src == 0 then return end
+    local ok, compte, jeton, uid, reaffectee = pcall(function() return exports.gf_db:Session(src) end)
+    if ok then return compte, jeton, uid, reaffectee end
+end
+
+function GfRoles.uidAffiche(src)
+    local _, _, uid = GfRoles.compteDe(src)
+    return uid or '?'
+end
+
+local function memeSession(src, compte, jeton)
+    if not compte or not jeton then return false end
+    local ok, visite = pcall(function() return exports.gf_db:MemeSession(src, compte, jeton) end)
+    return ok and visite == true
+end
+
+function GfRoles.garde(src)
+    if src == 0 then return function() return true end end
+    local compte, jeton = GfRoles.compteDe(src)
+    return function()
+        return memeSession(src, compte, jeton)
+    end
 end
 
 --- Nom affichable (64 caractères au plus), ou un repli.
 local function nomDe(src)
     if src == 0 then return 'console' end
     local ok, nom = pcall(GetPlayerName, src)
-    if not ok or type(nom) ~= 'string' then return 'joueur ' .. tostring(src) end
+    if not ok or type(nom) ~= 'string' then return 'Joueur' end
     return BansPur.tronquer(nom, MAX_NOM)
 end
 GfRoles.nomDe = nomDe
@@ -59,19 +93,19 @@ function GfRoles.estFondateur(src)
     return false
 end
 
--- Cache court des rôles par licence : une commande ou un événement spammé ne relit
--- pas la base à chaque appel. Une seule lecture SQL en vol par licence : les appels
+-- Cache court des rôles par compte : une commande ou un événement spammé ne relit
+-- pas la base à chaque appel. Une seule lecture SQL en vol par compte : les appels
 -- simultanés attendent sa réponse. Une écriture (definirRole) ou un départ invalide
 -- l'entrée ; une lecture partie avant l'invalidation ne remet pas l'ancien rôle en
 -- cache (VERSION). Une lecture en erreur n'est jamais gardée.
-local CACHE = {}      -- [licence] = { role = string|nil, expire = GetGameTimer() }
-local EN_VOL = {}     -- [licence] = { promesse = promise } : lecture SQL en cours
-local VERSION = {}    -- [licence] = n, incrémenté à chaque invalidation
-local ID_LICENCE = {} -- [src] = licence, pour purger au départ du joueur
+local CACHE = {}      -- [compte] = { role = string|nil, expire = GetGameTimer() }
+local EN_VOL = {}     -- [compte] = { promesse = promise } : lecture SQL en cours
+local VERSION = {}    -- [compte] = n, incrémenté à chaque invalidation
+local visites = GfVisites
 local EN_VOL_TOUS = nil -- { promesse = promise } : lecture groupée de la table en cours
 local VERSION_TOUS = 0  -- incrémenté à chaque invalidation : une lecture groupée partie avant n'est pas gardée
 local MAX_IDS_LISTE = 1024   -- entrées valides traitées par appel (un nombre, pas une valeur d'id)
-local MAX_ID_SESSION = 65535 -- valeur maximale d'un identifiant de session (FXServer ne les réutilise pas)
+local MAX_ROUTE = 65535 -- borne des adresses moteur acceptées
 
 local function invalider(license)
     if type(license) ~= 'string' then return end
@@ -92,12 +126,12 @@ local function lireRoleBase(license)
     return true, ligne.role
 end
 
---- Rôle stocké pour cette licence, ou nil. Toute erreur ou valeur hors de la liste
+--- Rôle stocké pour ce compte, ou nil. Toute erreur ou valeur hors de la liste
 --- blanche donne nil : aucun rôle n'est jamais deviné.
 local function roleEnBase(license)
     if type(license) ~= 'string' or not GfRoles.baseOK() then return nil end
     local entree = CACHE[license]
-    if entree and GetGameTimer() < entree.expire then return entree.role end
+    if entree and GetGameTimer() < entree.expire then return entree.role or 'joueur' end
     local encours = EN_VOL[license]
     if encours then return Citizen.Await(encours.promesse) end
 
@@ -108,17 +142,20 @@ local function roleEnBase(license)
     if EN_VOL[license] and EN_VOL[license].promesse == promesse then EN_VOL[license] = nil end
     if lue and (VERSION[license] or 0) == version then
         CACHE[license] = { role = role, expire = GetGameTimer() + Config.RoleCacheMs }
+        role = role or 'joueur'
+    else
+        role = nil
     end
     promesse:resolve(role)
     return role
 end
 
---- Lecture de toute la table gf_admin_roles (l'équipe seulement) : rend lue, table licence -> rôle.
+--- Lecture de toute la table gf_admin_roles (l'équipe seulement) : rend lue, table compte -> rôle.
 local function lireTousRoles()
     local ok, lignes = pcall(function()
         return MySQL.query.await('SELECT license, role FROM gf_admin_roles', {})
     end)
-    if not ok then return false, {} end
+    if not ok or type(lignes) ~= 'table' then return false, {} end
     local carte = {}
     for _, ligne in ipairs(lignes or {}) do
         if type(ligne.license) == 'string' and Droits.roleValide(ligne.role) then
@@ -141,32 +178,28 @@ local function carteRoles()
     return lecture
 end
 
---- Rôles d'une liste d'identifiants de session : { [id] = rôle }. Entrées : entiers de 1 à
---- 65535 (identifiants de session) ; le reste est ignoré, 1024 entrées valides au plus sont traitées par appel. Le fondateur est reconnu par ACE
---- (sans lecture) ; les licences en cache sont servies sans lecture ; les autres partent dans
---- UNE lecture groupée au plus. Base absente ou en erreur : 'joueur', rien n'est gardé.
+--- Résout les comptes des routes moteur, en une lecture groupée au plus.
+--- Les index transmis à l'appelant ne sont valides que pour le même instantané.
 function GfRoles.roles(ids)
-    local resultat, a_lire, traites = {}, {}, 0
+    local resultat, a_lire, gardes, traites = {}, {}, {}, 0
     if type(ids) ~= 'table' then return resultat end
     for _, valeur in ipairs(ids) do
         if traites >= MAX_IDS_LISTE then break end
         local id = tonumber(valeur)
-        if id and id % 1 == 0 and id >= 1 and id <= MAX_ID_SESSION then
+        if id and id % 1 == 0 and id >= 1 and id <= MAX_ROUTE then
             traites = traites + 1
-            if GfRoles.estFondateur(id) then
-                resultat[id] = ROLE_FONDATEUR
+            local v = visites.lire(id)
+            if not v then
+                resultat[id] = 'joueur'
             else
-                local licence = GfRoles.licenseDe(id)
-                if not licence then
-                    resultat[id] = 'joueur'
+                gardes[id] = v.presente
+                local entree = CACHE[v.compte]
+                if GfRoles.estFondateur(id) then
+                    resultat[id] = ROLE_FONDATEUR
+                elseif entree and GetGameTimer() < entree.expire then
+                    resultat[id] = entree.role or 'joueur'
                 else
-                    ID_LICENCE[id] = licence
-                    local entree = CACHE[licence]
-                    if entree and GetGameTimer() < entree.expire then
-                        resultat[id] = entree.role or 'joueur'
-                    else
-                        a_lire[#a_lire + 1] = { id = id, licence = licence }
-                    end
+                    a_lire[#a_lire + 1] = { id = id, compte = v.compte }
                 end
             end
         end
@@ -174,29 +207,42 @@ function GfRoles.roles(ids)
     if #a_lire > 0 then
         local lecture = GfRoles.baseOK() and carteRoles() or { lue = false, carte = {}, version = VERSION_TOUS }
         for _, item in ipairs(a_lire) do
-            local role = lecture.lue and lecture.carte[item.licence] or nil
+            local role = lecture.lue and lecture.version == VERSION_TOUS and lecture.carte[item.compte] or nil
             resultat[item.id] = role or 'joueur'
             if lecture.lue and lecture.version == VERSION_TOUS then
-                CACHE[item.licence] = { role = role, expire = GetGameTimer() + Config.RoleCacheMs }
+                CACHE[item.compte] = { role = role, expire = GetGameTimer() + Config.RoleCacheMs }
             end
         end
+    end
+    for id, present in pairs(gardes) do
+        if not present() then resultat[id] = 'joueur' end
     end
     return resultat
 end
 
---- Rôle effectif d'un joueur connecté : 'fondateur', rôle en base, ou 'joueur'.
+--- Le second retour distingue une lecture indisponible d'un joueur sans rôle.
+--- En particulier, une cible dont le rôle reste inconnu n'est pas sanctionnée.
 function GfRoles.roleDe(src)
-    if src == 0 or GfRoles.estFondateur(src) then return ROLE_FONDATEUR end
-    local licence = GfRoles.licenseDe(src)
-    if licence then ID_LICENCE[src] = licence end
-    return roleEnBase(licence) or 'joueur'
+    if src == 0 then return ROLE_FONDATEUR, true end
+    local v = visites.lire(src)
+    if not v then return 'joueur', false end
+    if GfRoles.estFondateur(src) then return ROLE_FONDATEUR, true end
+    local role = roleEnBase(v.compte)
+    if not role or not v.presente() then return 'joueur', false end
+    return role, true
 end
 
---- Rôle effectif d'un identifiant complet (joueur connecté ou non) : fondateur si
---- l'ACE lui est accordée, sinon rôle en base, sinon 'joueur'.
-function GfRoles.roleDeLicence(license)
-    if estFondateurIdentifiant(license) then return ROLE_FONDATEUR end
-    return roleEnBase(license) or 'joueur'
+--- Hors ligne, conserver aussi la protection ACE de l'ancienne licence.
+function GfRoles.roleHorsLigne(compte)
+    if estFondateurIdentifiant(compte) then return ROLE_FONDATEUR end
+    if compte:match('^fivem:') then
+        local ok, lien = pcall(function()
+            return MySQL.single.await('SELECT ancienne_licence FROM gf_comptes WHERE identifier = ?', { compte })
+        end)
+        if not ok then return end
+        if lien and estFondateurIdentifiant(lien.ancienne_licence) then return ROLE_FONDATEUR end
+    end
+    return roleEnBase(compte)
 end
 
 --- Droit d'exécuter `action`. Action inconnue, src absent ou invalide : refus.
@@ -206,25 +252,32 @@ function GfRoles.peut(src, action, cible)
     if type(action) ~= 'string' or Droits.MINIMUM[action] == nil then return false end
     if src == 0 then return true end
     if type(src) ~= 'number' or src < 1 then return false end
+    local v = visites.lire(src)
+    if not v then return false end
+    local version = VERSION[v.compte]
+    local idCible = cible ~= nil and Droits.estCible(action) and tonumber(cible)
+    if cible ~= nil and Droits.estCible(action) and (not idCible or not GetPlayerName(idCible)) then return false end
+    local ciblePresente = idCible and GfRoles.garde(idCible)
     local role = GfRoles.roleDe(src)
     if not Droits.autorise(role, action) then return false end
-    if cible ~= nil and Droits.estCible(action) then
-        local idCible = tonumber(cible)
-        if not idCible or not GetPlayerName(idCible) then return false end
-        if not Droits.peutCibler(action, role, GfRoles.roleDe(idCible), idCible == src) then return false end
+    if idCible then
+        local roleCible, connu = GfRoles.roleDe(idCible)
+        if not connu or not ciblePresente() or not Droits.peutCibler(action, role, roleCible, idCible == src) then return false end
     end
-    return true
+    return v.presente() and VERSION[v.compte] == version
 end
 
 --- Donne (ou retire avec 'aucun') un rôle en base. Réservé au fondateur.
 --- Rend ok, message. Le fondateur ne reçoit jamais de rôle ; on ne change pas
 --- son propre rôle.
 function GfRoles.definirRole(acteur, cible, role)
-    if not GfRoles.peut(acteur, 'role') then return false, 'Réservé au fondateur.' end
     cible = tonumber(cible)
     if not cible or cible < 1 or not GetPlayerName(cible) then return false, 'Joueur introuvable.' end
+    local present = GfRoles.garde(cible)
+    if not GfRoles.peut(acteur, 'role') then return false, 'Réservé au fondateur.' end
+    if not present() then return false, 'Joueur déconnecté.' end
     if cible == acteur then return false, 'Tu ne peux pas changer ton propre rôle.' end
-    local license = GfRoles.licenseDe(cible)
+    local license = GfRoles.compteDe(cible)
     if not license then return false, 'Identifiant introuvable.' end
     if GfRoles.estFondateur(cible) then return false, 'Le fondateur ne reçoit pas de rôle.' end
     if role ~= 'aucun' and not Droits.roleValide(role) then
@@ -232,11 +285,11 @@ function GfRoles.definirRole(acteur, cible, role)
     end
     if not GfRoles.baseOK() then return false, 'Base indisponible, réessaie dans un instant.' end
 
-    local ok, erreur = pcall(function()
+    local ok, nombre = pcall(function()
         if role == 'aucun' then
-            MySQL.update.await('DELETE FROM gf_admin_roles WHERE license = ?', { license })
+            return MySQL.update.await('DELETE FROM gf_admin_roles WHERE license = ?', { license })
         else
-            MySQL.update.await(
+            return MySQL.update.await(
                 'INSERT INTO gf_admin_roles (license, role, nom, attribue_ts, attribue_par_nom) VALUES (?, ?, ?, ?, ?) '
                 .. 'ON DUPLICATE KEY UPDATE role = VALUES(role), nom = VALUES(nom), '
                 .. 'attribue_ts = VALUES(attribue_ts), attribue_par_nom = VALUES(attribue_par_nom)',
@@ -245,30 +298,31 @@ function GfRoles.definirRole(acteur, cible, role)
     end)
     -- Après l'écriture : toute lecture suivante relit la base (cache et lecture en vol oubliés).
     invalider(license)
-    if not ok then
-        print(('[gf_core] écriture du rôle impossible : %s'):format(tostring(erreur)))
+    if not ok or type(nombre) ~= 'number' then
+        print('[gf_core] écriture du rôle impossible')
         return false, 'Écriture impossible, réessaie.'
     end
     if role == 'aucun' then return true, 'Rôle retiré.' end
     return true, ('Rôle défini : %s.'):format(Droits.libelle(role))
 end
 
--- Départ du joueur : son rôle en cache est oublié ; le prochain appel relit la base.
-AddEventHandler('playerDropped', function()
-    local src = source
-    invalider(ID_LICENCE[src])
-    ID_LICENCE[src] = nil
-end)
+-- Un signal tardif du moteur ne doit pas annuler la lecture du nouvel occupant.
+visites.auRetrait(function(v) invalider(v.compte) end)
+AddEventHandler('playerDropped', function() visites.depart(tonumber(source)) end)
 
--- Vérifie aussi les cibles hors ligne. Une licence ne quitte jamais le serveur.
-exports('PeutAvertir', function(src, licence)
-    if type(licence) ~= 'string' or not licence:match('^license:%x+$') then return false end
-    if not GfRoles.baseOK() or licence == GfRoles.licenseDe(src) or not GfRoles.peut(src, 'avertir') then return false end
+-- Vérifie aussi les cibles hors ligne, y compris les comptes en attente de migration.
+exports('PeutAvertir', function(src, compte)
+    if type(compte) ~= 'string' or not (compte:match('^fivem:[1-9]%d*$') or compte:match('^license:%x+$')) then
+        return false
+    end
+    local present = GfRoles.garde(src)
+    if not GfRoles.baseOK() or compte == GfRoles.compteDe(src) or not GfRoles.peut(src, 'avertir') then return false end
     for _, joueur in ipairs(GetPlayers()) do
         local id = tonumber(joueur)
-        if GfRoles.licenseDe(id) == licence then return GfRoles.peut(src, 'avertir', id) end
+        if GfRoles.compteDe(id) == compte then return GfRoles.peut(src, 'avertir', id) and present() end
     end
-    return Droits.peutAgirSur(GfRoles.roleDe(src), GfRoles.roleDeLicence(licence))
+    local role = GfRoles.roleHorsLigne(compte)
+    return Droits.peutAgirSur(GfRoles.roleDe(src), role) and present()
 end)
 
 exports('Peut', GfRoles.peut)

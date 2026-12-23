@@ -14,6 +14,7 @@
 -- =============================================================================
 
 local lockerOuvert = false -- la page attend le casier (onglet Armes affiché)
+local lectureCasier
 local colorisEnvoyes = false
 local photosEnvoyees = {}  -- [nom d'arme] = true : la page les garde, inutile de les renvoyer
 local photosVoitures = {}  -- [modèle] = true : idem pour l'onglet VOITURES
@@ -50,7 +51,7 @@ RegisterNUICallback('hubLocker', function(_, cb)
 end)
 
 RegisterNUICallback('hubLockerClosed', function(_, cb)
-    lockerOuvert = false
+    lockerOuvert, lectureCasier = false, nil
     repondre(cb)
 end)
 
@@ -112,25 +113,38 @@ local function afficherCasier(data, photos, voitures)
     for modele in pairs(voitures) do photosVoitures[modele] = true end
 end
 
+RegisterNetEvent('gf_thumbs:updated', function(famille, nom)
+    if tonumber(source) ~= 65535 or type(nom) ~= 'string' then return end
+    if famille == 'vehicles' then
+        photosVoitures[nom] = nil
+    elseif famille == 'weapons' then
+        photosEnvoyees[nom] = nil
+        -- Les photos du garage peuvent encore être en cours de chargement.
+        if lectureCasier and lectureCasier.photos then lectureCasier.photos[nom] = nil end
+    end
+end)
+
 -- Seule une nouvelle réponse remplace la précédente. Le serveur peut ignorer
 -- un deuxième clic rapproché, auquel cas la première reste nécessaire.
-local versionCasier = 0
 RegisterNetEvent('gf_inventory:locker', function(data)
     if not lockerOuvert or type(data) ~= 'table' then return end
-    versionCasier = versionCasier + 1
+    lectureCasier = nil
     local noms = manquantes(data.weapons, 'name', photosEnvoyees)
     local modeles = manquantes(data.vehicles, 'model', photosVoitures)
     if not (noms or modeles) or GetResourceState('gf_thumbs') ~= 'started' then
         afficherCasier(data, {}, {})
         return
     end
-    local version = versionCasier
+    local lecture = {}
+    lectureCasier = lecture
     CreateThread(function()
-        if not lockerOuvert or version ~= versionCasier then return end
-        local photos = lirePhotos('weapons', noms)
-        if not lockerOuvert or version ~= versionCasier then return end
+        if lectureCasier ~= lecture then return end
+        lecture.photos = lirePhotos('weapons', noms)
+        if lectureCasier ~= lecture then return end
         local voitures = lirePhotos('vehicles', modeles)
-        if lockerOuvert and version == versionCasier then afficherCasier(data, photos, voitures) end
+        if lectureCasier ~= lecture then return end
+        lectureCasier = nil
+        afficherCasier(data, lecture.photos, voitures)
     end)
 end)
 
@@ -166,11 +180,23 @@ end)
 
 RegisterNUICallback('hubRemoveFriend', function(data, cb)
     local index = type(data) == 'table' and tonumber(data.index)
-    if index then TriggerServerEvent('gf_stats:removeFriend', index) end
+    if index and type(data.revision) == 'number' then
+        TriggerServerEvent('gf_stats:removeFriend', index, data.revision)
+    end
     repondre(cb)
 end)
 
 -- Trèfles et caisses (gf_stats/trefles.lua).
+-- Le transfert à Chromium ne prouve pas que la page a traité le reçu.
+-- La page signale elle-même l'affichage, le serveur en vérifie le titulaire.
+RegisterNUICallback('hubReceipt', function(data, cb)
+    local numero = type(data) == 'table' and data.id
+    if type(numero) == 'number' and math.tointeger(numero) and numero > 0 then
+        TriggerServerEvent('gf_stats:confirmerRecu', numero)
+    end
+    repondre(cb)
+end)
+
 RegisterNUICallback('hubEconomy', function(_, cb)
     TriggerServerEvent('gf_stats:economy')
     repondre(cb)
@@ -341,7 +367,7 @@ local TYPES = {
     economy = 'hubEconomy', crateResult = 'hubCrateResult',
     boutique = 'hubBoutique', boutiqueResult = 'hubBoutiqueResult',
 }
-RegisterNetEvent('gf_stats:hub', function(kind, donnees)
+RegisterNetEvent('gf_stats:hub', function(kind, donnees, recu)
     if kind == 'crates' and type(donnees) == 'table' then
         local items = {}
         for _, caisse in ipairs(donnees) do
@@ -376,14 +402,17 @@ RegisterNetEvent('gf_stats:hub', function(kind, donnees)
         end)
     end
     local cible = TYPES[kind]
-    if cible then SendNUIMessage({ type = cible, data = donnees }) end
+    if cible then
+        if type(recu) == 'number' and type(donnees) == 'table' then donnees.receipt = recu end
+        SendNUIMessage({ type = cible, data = donnees })
+    end
 end)
 
 -- Pass de combat : gf_pass répond par gf_pass:hub (kind, données). Les photos
 -- des armes et véhicules des 60 récompenses sont ajoutées avant l'envoi. gf_thumbs
 -- les range par nom GTA (armes, champ `gta`) ou par modèle (véhicules) : la page
 -- les reçoit indexées par identifiant de récompense, comme pass.js les lit.
-RegisterNetEvent('gf_pass:hub', function(kind, donnees)
+RegisterNetEvent('gf_pass:hub', function(kind, donnees, recu)
     if kind == 'pass' and type(donnees) == 'table' then
         local items = {}
         for _, recompense in ipairs(type(donnees.rewards) == 'table' and donnees.rewards or {}) do
@@ -401,5 +430,8 @@ RegisterNetEvent('gf_pass:hub', function(kind, donnees)
     local cible = kind == 'claim' and 'hubClaim'
         or kind == 'premium' and 'hubPremium'
         or kind == 'error' and 'hubError'
-    if cible then SendNUIMessage({ type = cible, data = donnees }) end
+    if cible then
+        if type(recu) == 'number' and type(donnees) == 'table' then donnees.receipt = recu end
+        SendNUIMessage({ type = cible, data = donnees })
+    end
 end)

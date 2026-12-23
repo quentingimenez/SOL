@@ -227,3 +227,14 @@ test('Tout rassemble les deux types de packs et les filtres restent réversibles
   assert.ok(carte(corps, 'SCAR-H'));
   assert.ok(carte(corps, 'Trackhawk'));
 });
+
+test('un reçu retrouvé ou un refus de livraison ne simule aucun nouveau mouvement', () => {
+  const { lobby } = ouvrir();
+  lobby.emettre('hubBoutiqueResult', { ok: false, id: 'keyhawk', reason: 'grant', balance: 5000 });
+  assert.doesNotMatch(lobby.toasts.at(-1).message, /rembours/i);
+  assert.match(lobby.toasts.at(-1).message, /aucun débit/i);
+  lobby.emettre('hubBoutiqueResult', { ok: true, id: 'keyhawk', reprise: true, receipt: 88, balance: 5000 });
+  assert.match(lobby.toasts.at(-1).message, /précédent/i);
+  assert.doesNotMatch(lobby.toasts.at(-1).message, /−/);
+  assert.deepEqual(lobby.envois.filter(e => e.nom === 'hubReceipt').map(e => e.charge.id), [88]);
+});

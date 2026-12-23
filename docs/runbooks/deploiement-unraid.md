@@ -9,16 +9,14 @@ l'intérieur du conteneur.
 commandes se lancent depuis une console SSH sur Unraid ou depuis le terminal
 Unraid. Aucune commande de ce runbook ne modifie le dépôt ni le registre.
 
-**Principe** : les ressources viennent de l'image. Seules les données qui doivent
-survivre aux mises à jour sont montées depuis l'appdata : `maps.json` pour
-l'éditeur de maps, `characters.json` (ancien fichier des personnages, importé une
-fois en base), `txData` pour txAdmin. Le modèle de production équivalent est `docker-compose.prod.yml` : il ne
-monte aucun `server-data` complet, seulement `gf_maps/data` et `gf_lobby/data`,
-avec `GF_SEED_MAPS: "true"`.
+Les ressources viennent de l'image. Les répertoires persistants sont
+`gf_maps/data`, `gf_lobby/data`, `gf_thumbs/thumbs`, `gf_vehicles/custom`,
+`gf_journal/reprise` et `txData`. Ils correspondent aux données du modèle
+`docker-compose.prod.yml`. Le serveur conserve ses comptes Cfx dans MariaDB.
 
 ## Pourquoi le montage complet casse la version
 
-Le conteneur monte actuellement le dossier complet
+L'ancienne configuration monte le dossier complet
 `/mnt/user/appdata/sol/server-data` sur `/opt/fivem/server-data`. Un
 montage masque le contenu de l'image à cet emplacement : toutes les ressources
 embarquées dans l'image, y compris `gf_lobby/server.lua`, sont remplacées par les
@@ -35,34 +33,29 @@ fonctionne que si le code qui lit la convar vient de l'image.
 
 ## Prérequis
 
-L'image déployée doit contenir `[standalone]/oxmysql`, `gf_db` et `gf_stats`.
-Une image plus ancienne démarre sans ces ressources : les statistiques ne sont
-pas enregistrées et les logs ne contiennent pas les lignes attendues. En cas de
-doute, tirer `:main` avec *Force Update* avant la migration.
+Sélectionne le digest vérifié de l'image contenant `oxmysql`, `gf_db` et
+`gf_stats`. Compare le numéro de la dernière migration du registre
+`gf_db/migrations.lua` avec le schéma attendu de cette image. Cette révision
+va jusqu'à la version 20. Sur une base existante, `gf_db` contrôle les
+migrations enregistrées dans `gf_schema_version` et applique les suivantes.
+Il crée notamment `gf_stats_players`, le registre des comptes Cfx et les
+tables de reprise. Ne modifie jamais une migration appliquée.
 
-Aucun import SQL manuel n'est nécessaire, même sur une base MariaDB déjà
-initialisée : la ressource `gf_db` applique les migrations au démarrage de
-FXServer, via `oxmysql`. Elle crée les tables `gf_stats_players` et
-`gf_schema_version` (qui enregistre la version et la somme de chaque migration)
-puis logue `[gf_db] migration 0001 gf_stats_players appliquée` et
-`[gf_db] schéma à jour (version 1)`. Les migrations sont idempotentes : un
-redémarrage après une interruption les rejoue sans danger. Une migration déjà
-appliquée ne doit jamais être modifiée, sous peine d'erreur
-`migration-modifiee:<version>`.
-
-Après le démarrage, vérifier les tables et les logs dans cet ordre :
+Après le démarrage de l'image, examine les lignes du lancement courant et
+la réponse de `gf_db/sante`. Le schéma affiché doit correspondre à la version
+attendue. Une erreur de migration ou une réponse HTTP 503 interdit la
+réouverture du serveur.
 
 ```bash
-docker exec SOL-MariaDB sh -c 'mariadb -usol -p"$MARIADB_PASSWORD" sol -e "SHOW TABLES"' | grep -E 'gf_stats_players|gf_schema_version'
-docker logs SOL-FXServer 2>&1 | grep '\[gf_db\]'
+debut=$(docker inspect SOL-FXServer --format '{{.State.StartedAt}}')
+docker logs --since "$debut" SOL-FXServer 2>&1 | grep '\[gf_db\]'
+docker exec SOL-FXServer curl -fsS http://127.0.0.1:30120/gf_db/sante
 ```
 
-La première commande doit renvoyer `gf_stats_players` et `gf_schema_version`.
-La seconde doit afficher la migration appliquée puis le schéma à jour ; toute
-ligne `[gf_db] ERREUR ...` indique un problème de connexion ou de migration, à
-corriger avant de poursuivre. Le `$MARIADB_PASSWORD` est étendu à l'intérieur du
-conteneur MariaDB, pas dans l'historique du shell Unraid : le mot de passe
-n'apparaît pas en clair.
+La sonde Docker exige le succès des deux requêtes sur `dynamic.json` et
+`gf_db/sante`. La seconde indique que les migrations ont abouti pour cette
+instance. Pour confirmer l'accès actuel à MariaDB, effectue aussi une
+lecture avec le compte applicatif et vérifie le dernier schéma enregistré.
 
 ## Migration d'un conteneur existant
 
@@ -70,55 +63,120 @@ Fais cette migration à un moment sans match, en prévenant les joueurs. Les ét
 1 à 3 se font avec le conteneur arrêté. Vérifie chaque chemin avant de copier :
 les crochets dans `resources/[sol]/...` exigent des guillemets doubles.
 
-1. Arrête le conteneur et crée une sauvegarde datée de l'ancien dossier :
+1. Ferme les accès et suspends aussi les écritures du bot s'il est installé.
+   Note le nom de la base et les montages. Conserve séparément la référence
+   complète du registre de l'image précédente (`dépôt@sha256:…`) pour la
+   télécharger à nouveau. Le fichier `image` créé plus bas contient seulement
+   l'identifiant local de l'image du conteneur. Si l'image est une construction
+   locale sans référence de registre, conserve aussi une copie de cette image.
+   Les commandes supposent que le conteneur MariaDB fournit son compte
+   applicatif ou son secret root. Si la base effective ou les chemins diffèrent,
+   adapte la copie avant toute bascule. Depuis un shell Bash dédié sur Unraid,
+   arrête FXServer puis sauvegarde les fichiers et la base ensemble.
 
    ```bash
+   set -euo pipefail
+   umask 077
+   racine=/mnt/user/appdata/sol
    DATE=$(date +%Y%m%d-%H%M%S)
+   copie="$racine/sauvegardes/$DATE"
+   mkdir -p "$racine/sauvegardes"
+   mkdir -m 700 "$copie"
+   docker inspect SOL-FXServer --format '{{.Image}}' > "$copie/image"
    docker stop SOL-FXServer
-   mkdir -p "/mnt/user/appdata/sol/sauvegardes/$DATE"
-   cp -a /mnt/user/appdata/sol/server-data/. \
-     "/mnt/user/appdata/sol/sauvegardes/$DATE/server-data/"
+   test -d "$racine/server-data/resources"
+   for dossier in server-data txdata maps characters thumbs vehicles journal discordbot; do
+     if [ -d "$racine/$dossier" ]; then
+       cp -a -- "$racine/$dossier" "$copie/$dossier"
+     fi
+   done
+   docker exec SOL-MariaDB sh -ec '
+     if [ -s /run/secrets/db_root_password ]; then
+       MYSQL_PWD=$(cat /run/secrets/db_root_password)
+       utilisateur=root
+     elif [ -n "${MARIADB_ROOT_PASSWORD:-}" ]; then
+       MYSQL_PWD=$MARIADB_ROOT_PASSWORD
+       utilisateur=root
+     else
+       MYSQL_PWD=${MARIADB_PASSWORD:?}
+       utilisateur=${MARIADB_USER:?}
+     fi
+     export MYSQL_PWD
+     exec mariadb-dump --single-transaction --quick --routines --triggers --comments --dump-date \
+       -u"$utilisateur" -- "${MARIADB_DATABASE:?}"
+   ' > "$copie/base.sql"
+   grep -q '^CREATE TABLE ' "$copie/base.sql"
+   tail -n 1 "$copie/base.sql" | grep -q '^-- Dump completed on '
+   (cd "$copie" && sha256sum base.sql image > controles.sha256)
    ```
 
-   Le dossier sauvegardé contient au minimum `server.cfg` et
-   `resources/<dossier>/gf_maps/data/maps.json`, où `<dossier>` vaut `[sol]`
-   ou, dans un `server-data` monté avant le renommage du projet, `[gunfight]`.
-   La copie `-a` conserve les droits et les sous-dossiers.
+   Conserve la sauvegarde et l'image précédente hors de l'appdata active. Les
+   fichiers peuvent contenir des secrets. Prépare une copie chiffrée hors site.
+   Vérifie les empreintes, l'import dans une base jetable et le redémarrage avec
+   les volumes copiés avant de continuer. Suis les contrôles d'isolement et de
+   lecture applicative du [guide de reprise](restauration.md). Ici le SQL est
+   déjà extrait. Les outils de restauration du format v2 ne doivent pas traiter
+   ce répertoire brut. Pour une base SOL en version 15 ou ultérieure, exécute
+   aussi `python3 scripts/archives_sol.py sql "$copie/base.sql"` depuis une
+   copie des outils, sans déplacer de secret dans le dépôt. Si un contrôle
+   échoue, conserve l'installation existante et arrête la migration.
 
-2. Crée les dossiers de données persistantes et copies-y les fichiers existants :
+2. Crée les dossiers de données persistantes. Conserve les fichiers déjà
+   présents, y compris les photos, les personnalisations et les deux
+   générations du journal. En cas de doublon avec un contenu différent,
+   examine les deux versions sans écraser un dossier. Pour cette migration
+   depuis un montage complet, toute destination non vide exige une source
+   concordante. Si l'ancienne installation n'avait pas de journal de reprise,
+   conserve un éventuel dossier `journal` résiduel à l'écart et prépare un
+   dossier neuf et vide. Une reprise étrangère pourrait rejouer des événements
+   sur une autre base. Si les données utilisaient déjà des montages séparés,
+   vérifie leur provenance avec les montages actifs relevés à l'étape 1 et
+   conserve uniquement les répertoires issus du même lot que la base.
 
    ```bash
-   mkdir -p /mnt/user/appdata/sol/maps
-   # L'étoile couvre [sol] et l'ancien [gunfight].
-   src="$(ls /mnt/user/appdata/sol/server-data/resources/*/gf_maps/data/maps.json 2>/dev/null | head -n 1)"
-   if [ -f "$src" ]; then
-     cp "$src" /mnt/user/appdata/sol/maps/maps.json
-   fi
-   ls -l /mnt/user/appdata/sol/maps/
-
-   mkdir -p /mnt/user/appdata/sol/characters
-   src="$(ls /mnt/user/appdata/sol/server-data/resources/*/gf_lobby/data/characters.json 2>/dev/null | head -n 1)"
-   if [ -f "$src" ]; then
-     cp "$src" /mnt/user/appdata/sol/characters/characters.json
-   fi
-   chown -R 10001:10001 /mnt/user/appdata/sol/characters
-   ls -l /mnt/user/appdata/sol/characters/
-
-   # Photos des menus et véhicules : dossiers vides, remplis au démarrage
-   # depuis l'image (GF_SEED_DATA=true), puis à l'arrivée d'un admin au lobby.
-   mkdir -p /mnt/user/appdata/sol/thumbs /mnt/user/appdata/sol/vehicles
-   chown -R 10001:10001 /mnt/user/appdata/sol/thumbs /mnt/user/appdata/sol/vehicles
+   set -euo pipefail
+   racine=/mnt/user/appdata/sol
+   ancien="$racine/server-data/resources"
+   copier_famille() {
+     local nom="$1" chemin="$2" cible="$racine/$1" src contenu reference=''
+     test ! -L "$cible" || return 1
+     for src in "$ancien/[sol]/$chemin" "$ancien/[gunfight]/$chemin"; do
+       test ! -L "$src" || return 1
+       if [ -e "$src" ]; then
+         test -d "$src" || return 1
+         if [ -n "$reference" ]; then
+           diff -qr -- "$reference" "$src" || return 1
+         else
+           reference=$src
+         fi
+       fi
+     done
+     mkdir -p -- "$cible" || return 1
+     contenu=$(find "$cible" -mindepth 1 -maxdepth 1 -print -quit) || return 1
+     if [ -n "$contenu" ]; then
+       if [ -z "$reference" ]; then
+         printf 'Dossier non vide sans source vérifiée %s\n' "$cible" >&2
+         return 1
+       fi
+       diff -qr -- "$reference" "$cible" || return 1
+     elif [ -n "$reference" ]; then
+       cp -a -- "$reference/." "$cible/" || return 1
+       diff -qr -- "$reference" "$cible" || return 1
+     fi
+     chown -R 10001:10001 "$cible" || return 1
+     printf 'Dossier prêt %s\n' "$nom"
+   }
+   copier_famille maps gf_maps/data
+   copier_famille characters gf_lobby/data
+   copier_famille thumbs gf_thumbs/thumbs
+   copier_famille vehicles gf_vehicles/custom
+   copier_famille journal gf_journal/reprise
    ```
 
-   La copie est conditionnelle : si le `maps.json` source est absent, le
-   dossier reste vide et `GF_SEED_MAPS=true` amorcera le fichier depuis le
-   modèle de l'image au premier démarrage. Si l'ancien
-   `characters.json` est absent, le dossier personnages reste vide : il n'y a
-   rien à importer, les personnages sont en base. **S'il existe, copie-le avant
-   le premier démarrage de la nouvelle image** : sans lui, les joueurs
-   referaient leur personnage, et l'import ne remplace jamais un personnage
-   refait. Le conteneur tourne en uid 10001 : le `chown` lui permet de lire le
-   fichier.
+   L'image initialise les cartes et complète les photos manquantes avec
+   `GF_SEED_MAPS=true` et `GF_SEED_DATA=true`. S'il existe un ancien fichier
+   `characters.json`, vérifie sa copie avant la première connexion. Son import
+   ne remplace jamais un personnage déjà créé.
 
 3. Édite le conteneur dans l'UI Unraid (onglet Docker, clic sur
    `SOL-FXServer`, puis *Edit*) :
@@ -133,54 +191,36 @@ les crochets dans `resources/[sol]/...` exigent des guillemets doubles.
      `/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs`, en lecture-écriture ;
    - ajoute `/mnt/user/appdata/sol/vehicles` →
      `/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom`, en lecture-écriture ;
+   - ajoute `/mnt/user/appdata/sol/journal` →
+     `/opt/fivem/server-data/resources/[sol]/gf_journal/reprise`, accessible en écriture pour `10001:10001`.
    - ajoute les variables `GF_SEED_MAPS=true` et `GF_SEED_DATA=true` ;
    - conserve le montage txdata, le réseau `fivem-net`, les ports 30120 TCP et
      UDP, le port 40120 TCP et toutes les variables déjà présentes (licence,
      nom du serveur, joueurs max, identifiants admin, base MariaDB).
 
-   Ne monte rien d'autre sur `/opt/fivem/server-data` lui-même : les sous-dossiers
-   de données (maps, personnages, txData) sont les seules exceptions. Pour une nouvelle
+   Vérifie que seuls les sous-dossiers listés sont montés et reprends les
+   paramètres de la sonde fournis par `ExtraParams`. Pour une nouvelle
    installation, le gabarit `deploy/unraid/SOL-FXServer.xml` contient déjà
    cette configuration.
 
-4. Clique sur *Force Update* pour tirer `:main`, puis démarre le conteneur. Le
-   `Force Update` est nécessaire : sans lui, Unraid peut relancer l'ancienne
-   image en cache.
-
-5. Lis les logs du conteneur (`docker logs SOL-FXServer` ou bouton *Log*
-   dans l'UI) et vérifie, dans cet ordre : la ligne d'entrypoint
-   `Build            : <sha court>`, `Started resource oxmysql`, `Started resource gf_db`,
-   `[gf_db] migration 0001 gf_stats_players appliquée`, `[gf_db] schéma à jour
-   (version 1)`, `Started resource gf_stats`, `[gf_stats] MariaDB connectée,
-   statistiques persistantes actives`, puis les lignes `Started resource gf_...`
-   du jeu. Une ligne `maps.json amorcé depuis
-   le modèle de l'image` est normale si le dossier maps était vide.
-
-6. Compare le badge du lobby au sha courant de `origin/main`. `gh` n'est pas
-   forcément installé sur Unraid : lance cette commande depuis un poste qui a
-   `gh` authentifié, ou lis le sha directement sur la page GitHub du commit
-   `main` :
-
-   ```bash
-   gh api repos/quentingimenez/SOL/commits/main --jq '.sha[0:7]'
-   ```
-
-   Les trois valeurs doivent coïncider : sha dans les logs, sha lu sur GitHub,
-   badge affiché en jeu.
+4. Sélectionne le digest qui a réussi l'essai sur une copie de la base.
+   Démarre le conteneur en maintenant le serveur fermé aux joueurs.
+5. Contrôle le démarrage des ressources et le schéma selon les prérequis.
+   Le marqueur `[gf_db] schéma à jour (version 20)` est attendu pour cette
+   révision, même quand aucune nouvelle migration n'est nécessaire.
+6. Compare le badge du lobby, le SHA de l'image testée et le SHA du journal
+   de démarrage. Le premier accès peut rattacher un ancien dossier à un
+   compte Cfx. Un conflit doit bloquer cette admission sans fusion de données.
 
 ## Mise à jour courante
 
-Après la migration, chaque nouvelle image publiée se déploie par un
-*Force Update* du conteneur. Les ressources sont relues depuis l'image, le badge
-suit automatiquement le sha construit par la CI ; aucun fichier n'est à éditer à
-la main dans l'appdata.
-
-`:main` est un tag mobile : il pointe vers le dernier commit de la branche, donc
-deux *Force Update* à des moments différents peuvent donner deux versions
-différentes. Si une version précise doit être figée, remplace le tag par un
-digest `@sha256:...` relevé avec `docker buildx imagetools inspect`, comme dans
-[`mise-a-jour.md`](mise-a-jour.md). Le digest exige un renouvellement explicite à
-chaque mise à jour, mais il rend le déploiement reproductible.
+Avant chaque mise à jour, refais une sauvegarde cohérente au repos en
+copiant les volumes actifs, même quand l'ancien `server-data` n'existe plus.
+Dans ce cas, retire le test d'existence de l'ancienne arborescence à
+l'étape 1 et vérifie chacun des six dossiers persistants à sa place.
+Le tag `:main` est mobile. Sélectionne le digest testé avant d'appliquer la
+mise à jour selon [le guide de déploiement](mise-a-jour.md). Vérifie le
+schéma et les comptes avant de rouvrir les accès.
 
 ## Mettre à jour le gabarit d'un conteneur installé
 
@@ -215,7 +255,10 @@ Une nouvelle installation n'a rien à reporter : elle part du gabarit du dépôt
 puis **Add Container** > **Template** : `SOL-FXServer`.
 
 ```bash
-wget -O /boot/config/plugins/dockerMan/templates-user/my-SOL-FXServer.xml \
+set -euo pipefail
+modele=/boot/config/plugins/dockerMan/templates-user/my-SOL-FXServer.xml
+test ! -e "$modele" && test ! -L "$modele" || exit 1
+wget -O "$modele" \
   https://raw.githubusercontent.com/quentingimenez/SOL/main/deploy/unraid/SOL-FXServer.xml
 ```
 
@@ -237,21 +280,22 @@ docker logs SOL-FXServer 2>&1 | grep -E 'Build|Started resource gf_'
   `/opt/fivem/server-data/resources/[sol]/gf_maps/data`,
   `/opt/fivem/server-data/resources/[sol]/gf_lobby/data`,
   `/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs`,
-  `/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom` et
+  `/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom`,
+  `/opt/fivem/server-data/resources/[sol]/gf_journal/reprise` et
   `/opt/fivem/txData`, plus `/opt/fivem/server-data/resources/carspack` en
   lecture seule si les voitures du pack sont installées ;
 - `docker inspect SOL-FXServer --format '{{.State.Health.Status}}'` vaut
   `healthy` deux minutes après le démarrage (avec `TXADMIN=false`) ;
-- les tables `gf_stats_players` et `gf_schema_version` existent dans la base
-  `sol` (commandes du paragraphe Prérequis) ;
+- le compte applicatif peut lire `gf_stats_players` et `gf_schema_version`
+  dans la base SOL et `SELECT MAX(version) FROM gf_schema_version` donne 20
+  pour cette image, comme `gf_db/sante`.
 - si un ancien `characters.json` existait, les logs affichent une fois
   `import des personnages terminé : N en base` et le fichier est toujours là ;
 - un personnage créé en jeu survit à un redémarrage du conteneur :
   `docker restart SOL-FXServer` puis reconnexion au lobby ;
 - les logs affichent `Build            : <sha court>`, `Started resource oxmysql`,
-  `Started resource gf_db`, les lignes `[gf_db] migration 0001 gf_stats_players
-  appliquée` et `[gf_db] schéma à jour (version 1)`, `Started resource gf_stats`,
-  le message de connexion MariaDB de `gf_stats` et `Started resource gf_...`
+  `Started resource gf_db`, la confirmation du schéma attendu de l'image,
+  `Started resource gf_stats`, le message de connexion MariaDB de `gf_stats` et `Started resource gf_...`
   pour les ressources du jeu ;
 - en jeu, le lobby affiche `BUILD <sha> · OK` avec le même sha. Une connexion et
   une manche de test confirment que les maps jouées sont les bonnes.
@@ -260,18 +304,22 @@ Ne considère pas la migration terminée si l'un de ces contrôles échoue.
 
 ## Retour arrière
 
-Si le serveur ne démarre plus après la migration, réédite le conteneur dans
-l'UI Unraid et remets l'ancien chemin complet
-`/mnt/user/appdata/sol/server-data` → `/opt/fivem/server-data`, en
-retirant les deux nouveaux chemins (maps, personnages) et la variable
-`GF_SEED_MAPS`. Redémarre le conteneur : le code figé de l'appdata reprend le
-service.
+Laisse les accès fermés. Arrête les écritures de FXServer et du bot et garde
+une copie distincte de l'état en échec, y compris le SQL et le journal. Note
+les transactions et les nouveaux comptes créés depuis la sauvegarde.
 
-Restaure ensuite, si besoin, les fichiers de la sauvegarde datée créée à
-l'étape 1. Le badge redeviendra `BUILD b8b4a5c · HOTFIX` ou une autre valeur
-figée : c'est le symptôme attendu de l'ancien montage, pas une régression de
-l'image. Le retour arrière ne supprime ni `maps`, ni `characters`, ni `txdata` ;
-il remet seulement le conteneur dans son état antérieur.
+- Si l'image précédente accepte **le schéma actuel et les comptes Cfx**,
+  confirme cette compatibilité sur une copie avant d'utiliser son digest.
+- Si la version précédente repose sur les licences, la relancer sur la base
+  migrée peut créer deux casiers pour un même joueur. Restaure l'image,
+  MariaDB et les volumes de la **même sauvegarde** sur des destinations
+  isolées. Applique les contrôles de [restauration](restauration.md),
+  notamment la lecture des soldes, des reçus et des droits. Compare les
+  écritures postérieures à la sauvegarde avant toute bascule. Préserve
+  les deux historiques si leur rapprochement est incertain.
+
+Ne recouvre pas le dossier actif. Rouvre les accès seulement après validation
+du schéma, de l'image, des droits et des connexions de test.
 
 ## Dépannage
 
@@ -443,6 +491,6 @@ ne ferme jamais le serveur.
   supplémentaire n'est nécessaire pour eux. `gf_db` crée ou met à jour le
   schéma au démarrage via `oxmysql`, même sur une base déjà initialisée : aucun
   import SQL manuel n'est à faire ni à prévoir.
-- La migration ne change pas MariaDB, txAdmin ni le réseau `fivem-net`. Elle ne
-  modifie pas les sauvegardes, qui restent sous
-  `/mnt/user/appdata/sol/`.
+- Le moteur MariaDB, txAdmin et le réseau restent en place. Le schéma SQL
+  et le rattachement des données de compte peuvent changer. Conserve les
+  sauvegardes datées de la base et des volumes ensemble.

@@ -69,9 +69,10 @@ sha court du commit **réellement construit**, et suit donc l'image déployée.
 
 Le passage par la convar est volontaire : la convar est posée par l'image qui
 tourne, donc le badge ne peut pas annoncer plus récent qu'elle. En production,
-les ressources viennent **toujours** de l'image ; seuls `gf_maps/data` (maps),
+les ressources viennent **toujours** de l'image. Les répertoires de données
+`gf_journal/reprise` (lots en attente), `gf_maps/data` (maps),
 `gf_lobby/data` (ancien fichier des personnages), `gf_thumbs/thumbs` (photos des menus) et
-`gf_vehicles/custom` (véhicule de base, customs) peuvent être des volumes ; les deux
+`gf_vehicles/custom` (véhicule de base, customs) peuvent être des volumes. Les deux
 derniers sont complétés depuis l'image au démarrage (`GF_SEED_DATA`, `cp -Rn` : rien
 n'est écrasé). Monter tout `server-data`
 depuis un volume (cas rencontré sur Unraid) masque les ressources de l'image :
@@ -171,28 +172,28 @@ modifiées, démarrées avant nos ressources.
 
 | Ressource | Responsabilité | Fichiers |
 |---|---|---|
-| `gf_db` | migrations du schéma MariaDB au démarrage via `oxmysql`, sommes enregistrées dans `gf_schema_version` | `server.lua`, `migrations.lua`, `migrations/` |
-| `gf_journal` | journal brut des matchs (table `gf_match_events`) : morts, tueurs, résultats, écouté sur le bus `gf:*` ; relu par `scripts/recalculer_match.py` | `journal.lua` (module pur), `server.lua` ; dépend de `oxmysql` et `gf_db` |
-| `gf_thumbs` | photos des menus prises en jeu par un admin à son arrivée au lobby (familles armes, véhicules) | `config_serveur.lua` (serveur), `config.lua` (partagé), `base64.lua`, `server.lua`, `client.lua`, `html/`, `thumbs/` |
+| `gf_db` | migrations MariaDB via `oxmysql`, admission par compte Cfx et [identité en partie](adr/0033-compte-cfx.md) | `server.lua`, `migrations.lua`, `migrations/`, `comptes.lua`, `participants.lua` |
+| `gf_journal` | Événements par partie et reprise des lots dans `gf_match_events` et `gf_journal_lots`. Le lecteur `scripts/recalculer_match.py` contrôle les résultats. [ADR 0032](adr/0032-reprise-journal.md) | `journal.lua`, `reprise.lua`, `ecriture.lua`, `server.lua`, volume privé `journal` |
+| `gf_thumbs` | photos des menus prises en jeu par un admin à son arrivée au lobby (familles armes, véhicules) | `config_serveur.lua` (serveur), `config.lua` (partagé), `base64.lua`, `@gf_db/visites.lua`, `server.lua`, `client.lua`, `html/`, `thumbs/` |
 | `gf_weapons` | armes ajoutées : modèles 3D et fichiers `.meta` par arme, via `scripts/ajouter_arme.py` (puis `scripts/coloris_armes.py` pour regrouper les coloris dans le casier et `/armes`) | `stream/`, `data/<ARME>/`, `client.lua` |
 | `gf_vehicles` | véhicules du serveur (`stream/`, `data/<modèle>/`, sons) véhicule de base, menu de custom, liste du pack `carspack` | `config_serveur.lua` (serveur), `config.lua`, `server.lua`, `client.lua`, `html/`, `custom/` |
 | `gf_core` | base commune : modes, apparition, armes (catalogue, armes possédées, choix validé côté serveur), morts, anti-tir entre coéquipiers, anti-écrasement en redzone et en attaque, multi-kills | `config.lua` (partagé), `config_serveur.lua` et `config_degats.lua` (serveur), `server.lua`, `ecrasement.lua`, `client.lua` |
 | `gf_killcam` | Vidéo VP8 locale avec HUD et heure sur 30 s. À `gf:playerKilled`, transfert du clip WebM par morceaux binaires, archivage en RAM jusqu’à 10 minutes et lecture WebCodecs. Une victime qui coupe la killcam ne reçoit ni clip ni attente. Seul le fondateur peut relire les archives. [ADR 0012](adr/0012-killcam-video-pov.md) et [0026](adr/0026-killcam-binaire.md) | `config_serveur.lua` (serveur), `config.lua` partagé, `enregistrement.lua` pour la capture locale, `capture.lua` pour le transfert et la lecture, `parts.lua`, `debit.lua`, `store.lua`, `server.lua`, `html/` pour la page NUI |
 | `gf_ui` | interface NUI : HUD, kill feed, dégâts, annonces, classement, menu de choix des armes ; **pile des calques NUI** : une ressource qui ouvre une page appelle `exports.gf_ui:PushLayer(GetCurrentResourceName())`, puis `PopLayer` à la fermeture, et gf_lobby masque sa page tant qu'un calque est ouvert ; **préférences d'affichage** du joueur (`hitmarker`, `killfeed`, `killcam`), gardées en KVP `gf_ui:prefs` sur le poste, exports `GetPrefs` et `SetPref`, événement local `gf_ui:prefsChanged` ([ADR 0020](adr/0020-preferences-affichage-sur-le-poste.md)) | `html/` (page `ui_page`), `layers.lua` et `prefs.lua` (modules purs), `client.lua` |
 | `gf_inventory` | armes possédées et équipées par joueur, casier, accessoires | `accessories.lua`, `server.lua` ; dépend de `oxmysql`, `gf_db`, `gf_core` et `gf_weapons` |
-| `gf_lobby` | lobby : création de personnage, profil Cfx.re (photo, pseudo), escouade, invitations, file d'attente, vote de la map d'Attaque, onglets du haut (Inventaire, Caisses, Boutique, Pass de combat, Leaderboard) et icônes Amis / Paramètres (panneau SON, AFFICHAGE, COMMANDES, VISEUR : préférences lues et réglées par `gf_ui`, touches lues dans le jeu) | `config_serveur.lua` (serveur), `config.lua`, `appearance_schema.lua` (partagés), `queue.lua`, `character_store.lua` + `characters.lua` (personnages en base), `cfx.lua` + `cfx_serveur.lua` (profil Cfx.re), `server.lua`, `appearance.lua`, `backdrop.lua`, `scene.lua`, `weather.lua` (météo et heure fixes, pluie masquée dans la scène), `client.lua`, `hub.lua` (onglets : casier, classement, amis, pass de combat, paramètres), `touches.lua` (module pur : liste des touches), `html/` (dont `js/parametres.js`), `data/` ; dépend de `oxmysql`, `gf_db` et `gf_core` ; appelle `gf_ui` (préférences) et `gf_menu` (viseur) en option |
+| `gf_lobby` | lobby : création de personnage, profil Cfx.re (photo, pseudo), escouade, invitations, file d'attente, vote de la map d'Attaque, onglets du haut (Inventaire, Caisses, Boutique, Pass de combat, Leaderboard) et icônes Amis / Paramètres (panneau SON, AFFICHAGE, COMMANDES, VISEUR : préférences lues et réglées par `gf_ui`, touches lues dans le jeu) | `config_serveur.lua` (serveur), `config.lua`, `appearance_schema.lua` (partagés), `@gf_db/visites.lua` et `etat.lua` (visites et UID), `escouade.lua`, `queue.lua`, `fichier.lua` et `lancement.lua`, `character_store.lua` + `characters.lua` (personnages en base), `cfx.lua` + `cfx_serveur.lua` (profil Cfx.re), `server.lua`, `appearance.lua`, `backdrop.lua`, `scene.lua`, `weather.lua` (météo et heure fixes, pluie masquée dans la scène), `client.lua`, `hub.lua` (onglets : casier, classement, amis, pass de combat, paramètres), `touches.lua` (module pur : liste des touches), `html/` (dont `js/parametres.js`), `data/` ; dépend de `oxmysql`, `gf_db` et `gf_core` ; appelle `gf_ui` (préférences) et `gf_menu` (viseur) en option |
 | `gf_discord` | accès au serveur réservé aux membres du serveur Discord : à la connexion (`playerConnecting`, report), l'identifiant `discord:` est vérifié auprès de l'API Discord avec le jeton du bot ; refus avec le lien d'invitation, accès laissé ouvert si Discord est en panne, admins exemptés ; coupé sans jeton ni serveur configurés. Voir [`discord.md`](discord.md) | `acces.lua` (module pur, `tests/lua/discord_acces_test.lua`), `server.lua` |
-| `gf_maps` | éditeur de maps en jeu (`/editor`), liste (`/maps`), stockage `data/maps.json` ; caméra orbitale (cap et inclinaison) dans le module pur `camera.lua`, réglages dans `config.lua` | `html/`, `config.lua`, `camera.lua`, `server.lua`, `client.lua` |
+| `gf_maps` | éditeur de maps en jeu (`/editor`), liste (`/maps`), stockage `data/maps.json` ; caméra orbitale (cap et inclinaison) dans le module pur `camera.lua`, réglages dans `config.lua` | `html/`, `config.lua`, `camera.lua`, `validation.lua`, `server.lua`, `client.lua` |
 | `gf_attack` | mode Attaque de zone : deux équipes, manches en 3 phases (choix des armes, placement, combat), voitures, spectateur sur les alliés | `config_serveur.lua` (serveur), `config.lua`, `chrono.lua`, `rules.lua`, `server.lua`, `client.lua` |
-| `gf_redzone` | mode Redzone : 100 joueurs au plus, zone libre, prise de véhicule, voiture et corps retirés à la mort, podium | `config_serveur.lua` (serveur), `config.lua`, `regles.lua` (règle de dégâts partagée serveur / client), `tableau.lua` (qui reçoit le tableau des scores et quand, module pur), `server.lua`, `client.lua` |
+| `gf_redzone` | Zone libre pour 100 joueurs au plus, véhicules, réapparition et podium | `config_serveur.lua`, `config.lua`, `regles.lua` (dégâts partagés entre serveur et client), `tableau.lua` (classement et diffusion), `apparitions.lua` (équipement et retour en jeu), `server.lua`, `client.lua` |
 | `gf_nuketown` | Carte de Domination, à recharger uniquement sans joueur connecté | `stream/` |
 | `gf_domination` | Domination sur Nuketown, instance par match, trois drapeaux et score côté serveur | `config.lua`, `rules.lua`, `server.lua`, `client.lua` |
-| `gf_audit` | audit sans sanction des soins, de la vie, de l'armure, des déplacements et des indices de visée | `config.lua`, `audit.lua`, `position.lua`, `server.lua` (+ `@gf_core/validation.lua`, `@gf_core/state_guard.lua`) ; dépend de `gf_core` |
+| `gf_audit` | audit sans sanction des soins, de la vie, de l'armure, des déplacements et des indices de visée | `config.lua`, `audit.lua`, `position.lua`, `server.lua` (+ `@gf_db/visites.lua`, `@gf_core/validation.lua`, `@gf_core/state_guard.lua`) ; dépend de `gf_core` |
 | `gf_stats` | statistiques persistantes (MariaDB via `oxmysql`), export `GetPlayerStats` ; classement par victoires en attaque de zone et liste d'amis du lobby ; trèfles (monnaie du jeu, multiplicateur selon le temps de jeu, caisses) | `server.lua`, `social.lua`, `economie.lua` (règles pures), `trefles.lua` (débit et crédit de trèfles exportés : `GagnerTrefles`, `DepenserTrefles`) |
 | `gf_pass` | pass de combat saisonnier (mois civil, ADR 0014) : XP d'éliminations et de parties (`gf:modeKill`, `gf:matchEnded`), 30 paliers, piste gratuite et piste premium (5 000 trèfles), récompenses trèfles, armes et véhicules remises par `gf_stats` et `gf_inventory` | `config.lua`, `regles.lua` (règles pures), `server.lua` ; dépend de `gf_db`, `gf_stats` et `oxmysql` |
 | `gf_menu` | menu pause NUI (Échap) remplaçant le frontend natif : profil, règlement, Discord, déconnexion, crosshair personnalisé, ouvrable aussi depuis Paramètres > VISEUR du lobby (`gf_menu:openCrosshair`) | `html/` (page `ui_page`), `config.lua` (client), `config_serveur.lua` et `menu_state.lua` (serveur), `server.lua`, `client.lua`, `crosshair.lua` + `crosshair_regles.lua` (crosshair en jeu, profils en KVP) ; dépend de `gf_core`, `gf_stats` et `gf_ui` (calques) |
 | `gf_admin` | panneau d'administration : joueurs, parties, outils ; ouverture par F10 ou depuis le menu Échap, données via `gf_admin:requestData`, actions réussies journalisées dans `gf_admin_log` | `html/` (page `ui_page`), `commands.lua` (liste blanche des commandes, partagé), `config.lua` (serveur), `@oxmysql/lib/MySQL.lua`, `audit.lua` (`LogAction`), `server.lua`, `client.lua` ; dépend de `gf_core`, `gf_db` et `oxmysql` |
-| `gf_screen` | écran en direct des joueurs pour les admins (`screen <id>`), flux VP8 relayé à l'admin autorisé, [transport](adr/0024-ecran-admin-direct.md) et [reprise du direct](adr/0027-fluidite-ecran-admin.md) | `config_serveur.lua` (serveur), `config.lua` et `flux.lua` partagés, `server.lua`, `client.lua`, `html/` (capture et lecture WebCodecs), dépend de `gf_core`, `gf_admin` et `gf_ui` pour le calque de l'observateur |
+| `gf_screen` | écran en direct des joueurs pour les admins (`screen <uid>`), flux VP8 relayé à l'admin autorisé, [transport](adr/0024-ecran-admin-direct.md) et [reprise du direct](adr/0027-fluidite-ecran-admin.md) | `config_serveur.lua` (serveur), `config.lua` et `flux.lua` partagés, `server.lua`, `client.lua`, `html/` (capture et lecture WebCodecs), dépend de `gf_core`, `gf_admin` et `gf_ui` pour le calque de l'observateur |
 | `gf_loadscreen` | écran de chargement SOL PVP : fond du toit Vinewood, logo dont le trèfle sort du O et se pose sur le L, barre reliée aux événements de chargement de FiveM (100 % = jeu chargé, connexion en cours), musique avec ESPACE pour couper et curseur de volume à course progressive ; reste affiché jusqu'au spawn (`loadscreen_manual_shutdown`, fermé par `gf_core` et `gf_lobby`) | `html/` (page `loadscreen`), `html/js/chargement.js` (logique pure testée), `html/music/theme.mp3` ; aucune dépendance |
 | `gf_testbridge` | passerelle de test NUI en développement uniquement. La commande console `gf_bridge` pilote les pages via leurs commandes ou un aperçu local pour `gf_screen` et rapporte les calques. Démarrage réservé à `gf_dev_testbridge="true"`, hors de `server.cfg` | `guard.lua` (garde du convar), `protocol.lua` (pages, commandes, ligne de rapport), `server.lua`, `client.lua`, dépend de `gf_ui` |
 
@@ -272,9 +273,19 @@ Fichier unique, versionné, écrit par l'éditeur en jeu. Structure :
 }
 ```
 
-Les tests vérifient que les rayons sont positifs, qu'une zone d'attaque a au
-moins trois sommets, que chaque map a un nom et que les identifiants sont
-uniques. Une map créée en jeu peut donc être commitée telle quelle.
+Les noms sont limités à 40 points de code Unicode et chaque identifiant
+est unique. Le serveur valide les coordonnées à la saisie et à la lecture
+du fichier. Le contour d'Attaque doit être un polygone simple de 3 à 64
+sommets, de surface non nulle dans le plan XY. Les anciennes Redzones sans
+garage utilisent leurs points d'apparition.
+
+`gf_maps`, `gf_vehicles` et `gf_thumbs` chargent le module serveur
+`@gf_core/stockage.lua` pour vérifier l'écriture avant de publier une
+modification. En cas de fichier JSON illisible, corriger la copie du volume
+puis recharger la ressource. L'index de `gf_thumbs` ne retient que les PNG
+dont la structure et les sommes de contrôle sont valides. Une réponse
+antérieure à `gf_thumbs:updated` ne peut plus remettre une photo obsolète
+en cache. Voir [ADR 0030](adr/0030-ecriture-ressources.md).
 
 Tant qu'aucune map n'est cochée pour un mode, les zones de secours des
 `config_serveur.lua` sont utilisées.

@@ -5,6 +5,9 @@
   ],
   "consomme": [
     "gf_core:Peut",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_ui:GetHudState",
     "gf_ui:GetPrefs",
     "gf_ui:PopLayer",
@@ -14,6 +17,7 @@
   "ecoute": [
     "gf:playerKilled",
     "gf_core:spawned",
+    "gf_db:sessionRouverte",
     "gf_ui:beforeLoadout",
     "gf_ui:hudMessage",
     "gf_ui:prefsChanged"
@@ -29,7 +33,9 @@
       "gf_core",
       "gf_ui"
     ],
-    "optionnelles": []
+    "optionnelles": [
+      "gf_db"
+    ]
   },
   "dette": []
 }

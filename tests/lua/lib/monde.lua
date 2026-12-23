@@ -169,9 +169,9 @@ function M.nouveau(ressources, options)
         end
         env.GetPlayerName = function(src)
             local j = monde.joueurs[src]
-            return j and j.present and ('Joueur%d'):format(src) or nil
+            return j and j.present and (j.nom or ('Joueur%d'):format(src)) or nil
         end
-        env.GetPlayerIdentifiers = function() return {} end
+        env.GetPlayerIdentifiers = options.identifiants or function() return {} end
         env.GetPlayerLastMsg = function() return 0 end -- connexion active sans retard
         -- Base vide : les rôles et les bans ne sont pas testés ici.
         env.MySQL = { single = { await = function() end }, query = { await = function() return {} end } }
@@ -286,9 +286,23 @@ function M.nouveau(ressources, options)
 
     -- ------------------------------------------------------------ chargement
     for _, ressource in ipairs(ressources) do exportes[ressource] = {} end
+    local comptes = dofile(racine() .. '/tests/lua/lib/visites.lua')({
+        uid = function(src) return src + 88000 end,
+        route = function(uid) return uid - 88000 end,
+        jeton = function(src) return tostring(monde.joueurs[src]) end,
+    })
+    exportes.gf_db = {
+        Session = function(src) return comptes:Session(src) end,
+        Route = function(uid) return comptes:Route(uid) end,
+        MemeSession = function(...) return comptes:MemeSession(...) end,
+    }
     for nom, liste in pairs(options.exports or {}) do exportes[nom] = liste end
     for _, ressource in ipairs(ressources) do
         local env = nouvelEnv(ressource)
+        -- Une ressource peut recevoir une base ou une horloge d'essai
+        -- sans changer les autres ressources du même serveur.
+        local specifiques = options.globals and options.globals[ressource]
+        for nom, valeur in pairs(specifiques or {}) do env[nom] = valeur end
         local scripts = scriptsServeur(ressource)
         local config = 'config.lua'
         for _, nom in ipairs(scripts) do

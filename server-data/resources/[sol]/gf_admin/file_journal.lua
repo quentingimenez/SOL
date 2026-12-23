@@ -40,7 +40,10 @@ end
 --- ligne reste en tête pour une reprise ultérieure.
 function Journal:vider(envoi)
     while #self.entrees > 0 do
-        if not envoi(self.entrees[1]) then return end
-        table.remove(self.entrees, 1)
+        local premiere = self.entrees[1]
+        if not envoi(premiere) then return end
+        -- L'attente SQL laisse entrer de nouvelles actions. En cas de
+        -- saturation, l'ancienne tête peut déjà avoir quitté la file.
+        if self.entrees[1] == premiere then table.remove(self.entrees, 1) end
     end
 end

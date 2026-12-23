@@ -13,7 +13,7 @@ local coloris = { WEAPON_SCARH = { famille = 'scar' } }
 local function lobby()
     local lectures, journal = {}, {}
     local sb = F.sandbox({
-        resource = 'gf_lobby',
+        resource = 'gf_lobby', source = 65535,
         exports = {
             gf_thumbs = { Get = function(_, famille, noms)
                 lectures[#lectures + 1] = { famille, noms }
@@ -87,6 +87,38 @@ do
     T.equal(#sb.threads, 1, 'aucun fil supplémentaire une fois le casier fermé')
     T.equal(#lectures, 0, 'aucune lecture après fermeture')
     T.equal(#sb.nuiMessages, 0, 'aucun casier après fermeture')
+end
+
+do
+    local sb, lectures = lobby()
+    lectures.weapons = function()
+        sb:nuiCall('hubLockerClosed', {})
+        sb:nuiCall('hubLocker', {})
+    end
+    sb:casier(complet)
+    T.equal(#sb.nuiMessages, 0, 'la réouverture ne reprend pas une lecture abandonnée')
+    sb:casier(complet)
+    T.deepEqual(sb.nuiMessages, { message(complet, photos, garage, coloris) },
+        'la nouvelle ouverture reçoit ses propres photos')
+    sb:emit('gf_thumbs:updated', 'weapons', scar.name)
+    sb:casier(complet)
+    T.deepEqual(sb.nuiMessages[#sb.nuiMessages], message(complet, photos, {}),
+        'une arme photographiée à nouveau retrouve sa vignette')
+    sb:emit('gf_thumbs:updated', 'vehicles', voiture.model)
+    sb:casier(complet)
+    T.deepEqual(sb.nuiMessages[#sb.nuiMessages], message(complet, {}, garage),
+        'seule la vignette du véhicule est renouvelée')
+end
+
+do
+    local sb, lectures = lobby()
+    lectures.vehicles = function() sb:emit('gf_thumbs:updated', 'weapons', scar.name) end
+    sb:casier(complet)
+    T.deepEqual(sb.nuiMessages[1], message(complet, {}, garage, coloris),
+        'aucune ancienne arme affichée après la lecture du garage')
+    sb:casier(complet)
+    T.deepEqual(sb.nuiMessages[2], message(complet, photos, {}),
+        'seule la photo remplacée reste à envoyer')
 end
 
 for _, moment in ipairs({ 'avant', 'weapons', 'vehicles' }) do

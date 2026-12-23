@@ -32,10 +32,12 @@ local function serveur()
         globals = {
             os = { time = function() return 1700000000 end },
             GetPlayerName = function(id) return noms[id] end,
+            GetResourceState = function() return 'started' end,
             -- Convar absente : la valeur par défaut, comme FXServer sans server.cfg.
             GetConvar = function(_, defaut) return defaut end,
         },
         exports = {
+            gf_db = dofile('tests/lua/lib/visites.lua')(),
             gf_core = { IsAdmin = function() return false end },
         },
     })
@@ -44,6 +46,7 @@ local function serveur()
     sb:load(RESSOURCE .. 'parts.lua')
     sb:load(RESSOURCE .. 'debit.lua')
     sb:load(RESSOURCE .. 'store.lua')
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
     sb:load(RESSOURCE .. 'server.lua')
     sb.noms = noms
     return sb

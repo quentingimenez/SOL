@@ -14,12 +14,12 @@ local core = setmetatable({
 local sb = F.sandbox({
     resource='gf_attack',
     exports={
-        gf_core=core,
+        gf_core=core, gf_db=require('visites')(),
         gf_maps={GetActiveMaps=function() calls=calls+1 return {} end},
     },
     globals={
         vector3=function(x,y,z) return {x=x,y=y,z=z} end,
-        RegisterCommand=noop, Wait=coroutine.yield,
+        RegisterCommand=noop, Wait=coroutine.yield, GetResourceState=function() return 'started' end,
         GetPlayerName=tostring, GetPlayerPed=function() return 0 end,
         SetPlayerRoutingBucket=function(id,bucket) buckets[id]=bucket end,
         SetRoutingBucketPopulationEnabled=noop,
@@ -36,7 +36,7 @@ local sb = F.sandbox({
     },
 })
 sb.env.GetGameTimer = function() timers=timers+1 return sb.now end
-for _,name in ipairs({'config','config_serveur','chrono','rules','server'}) do
+for _,name in ipairs({'config','config_serveur','chrono','rules','../gf_db/participants','visites','bilan','livraisons','server'}) do
     sb:load(base..name..'.lua')
 end
 local tick = coroutine.wrap(sb.threads[1])
@@ -58,10 +58,10 @@ sb:advance(1000)
 tick()
 local selectSorts=sorts
 local selectSweeps=sweeps
--- Les rangs sont croissants par id, même si les joueurs arrivent dans l'ordre inverse.
+-- Seul l'ordre d'arrivée donne le rang. Les adresses de transport décroissent ici.
 for i=1,2 do
     local counts={A=0,B=0}
-    for id=i*100,i*100+19 do
+    for id=i*100+19,i*100,-1 do
         local t=teams[id]
         local cfg, pos=sb.env.Config, assert(spawns[id])
         local center=cfg.Zones[i].center
@@ -122,6 +122,29 @@ for _,event in ipairs(sb.sent) do
     end
 end
 assert(eliminated==2 and count==40)
+-- Seul un attaquant vivant peut suspendre le chrono de son monde.
+local attaquant,defenseur
+for id=102,119 do
+    if teams[id]=='A' then attaquant=id else defenseur=id end
+end
+local function pause(dedans)
+    sb.env.GetPlayerPed=function(id) return id==dedans and id or 0 end
+    sb.env.GetEntityCoords=function() return sb.env.Config.Zones[1].center end
+    sb.sent={}
+    sb:advance(1000)
+    tick()
+    local pauses=0
+    for _,e in ipairs(sb.sent) do
+        if e.nom=='gf_ui:hud' and e.args[1].subtitle:find('Chrono en pause',1,true) then
+            assert(e.cible>=100 and e.cible<120)
+            pauses=pauses+1
+        end
+    end
+    return pauses
+end
+assert(pause(attaquant)==20,'tous les joueurs de cette instance voient la pause')
+assert(pause(defenseur)==0,'aucune pause pour le défenseur')
+assert(pause(teams[100]=='A' and 100 or 101)==0,'aucune pause pour le joueur éliminé')
 print(('Attaque, 2 × 20 joueurs : horloge à vide %d, cartes %d, parcours global %d, tris des équipes %d, vues HUD %d')
     :format(idle,reservations,selectSweeps,selectSorts,unique))
 assert(idle==0 and reservations==2 and selectSweeps==1 and selectSorts==0 and unique==4)

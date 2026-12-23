@@ -15,6 +15,9 @@ dependencies {
 
 server_scripts {
     '@oxmysql/lib/MySQL.lua',
+    '@gf_db/participants.lua',
     'journal.lua',
+    'reprise.lua',
+    'ecriture.lua',
     'server.lua',
 }

@@ -30,8 +30,10 @@ local function client()
     -- Les attentes (fondu, chargement du modèle) rendent la main sans durer : au-delà
     -- d'un budget, une erreur coupe la boucle.
     local synchrone, attentes = false, 0
+    local api = {}
     local env = setmetatable({
         Config = {},
+        exports = function(nom, fn) api[nom] = fn end,
         LocalPlayer = { state = {} },
         joaat = function(nom) return #tostring(nom) end,
         CrashMarker = { new = function() return marqueur end },
@@ -56,7 +58,7 @@ local function client()
     assert(loadfile(dossier .. 'config.lua', 't', env))()
     assert(loadfile(dossier .. 'client.lua', 't', env))()
     synchrone = true
-    return { handlers = handlers, appels = appels, etat = etat }
+    return { handlers = handlers, appels = appels, etat = etat, env = env, api = api, marqueur = marqueur }
 end
 
 local function degat(c, valeur) c.handlers['gf_core:degat'](valeur) end
@@ -121,4 +123,29 @@ do
     T.equal(#c.appels, 0, 'valeur invalide : aucun dégât')
 end
 
-T.finish('gf_core client : dégât rendu')
+-- Les deux demandes du moteur, lors du spawn et via GiveModeVehicle,
+-- doivent être libérées, y compris si le délai expire en cours de chargement.
+for _, charge in ipairs({ false, true }) do
+    local c = client()
+    local demandes, finies, creees, termines, horloge = {}, {}, 0, 0, 0
+    c.marqueur.begin = function() end
+    c.marqueur.finish = function() termines = termines + 1 end
+    c.env.GetGameTimer = function() horloge = horloge + 1000 return horloge end
+    c.env.RequestModel = function(hash) demandes[#demandes + 1] = hash end
+    c.env.SetModelAsNoLongerNeeded = function(hash) finies[#finies + 1] = hash end
+    c.env.IsModelInCdimage = function() return true end
+    c.env.IsModelAVehicle = function() return true end
+    c.env.GlobalState = {}
+    c.env.HasModelLoaded = function() return charge end
+    c.env.CreateVehicle = function() creees = creees + 1 return 0 end
+    c.handlers['gf_core:spawn']({ x = 0, y = 0, z = 0, spectator = true })
+    c.api.GiveModeVehicle('modele_test', 1, 2, 3)
+    T.equal(#demandes, 2, 'deux demandes de modèle')
+    T.equal(#finies, 2, 'les deux demandes sont libérées')
+    T.equal(finies[1], demandes[1], 'même modèle de joueur')
+    T.equal(finies[2], demandes[2], 'même modèle de véhicule')
+    T.equal(creees, charge and 1 or 0, 'aucune création sans chargement')
+    T.equal(termines, 1, 'un seul retrait du marqueur de chargement')
+end
+
+T.finish('gf_core client : dégât rendu et modèles libérés')

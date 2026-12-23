@@ -61,7 +61,8 @@ bibliothèque standard, `flock`, les outils GNU usuels, `tar`, `gzip` et
 Les volumes de production s'appellent **`sol-prod-txdata`** (comptes txAdmin),
 **`sol-prod-dbdata`** (base MariaDB), **`sol-prod-maps`** (`maps.json`),
 **`sol-prod-characters`** (ancien fichier des personnages, importé en base), **`sol-prod-thumbs`** (photos des menus,
-`/thumbs`), **`sol-prod-vehicles`** (véhicule de base et customs) et
+`/thumbs`), **`sol-prod-vehicles`** (véhicule de base et customs),
+**`sol-prod-journal`** (reprise des parties) et
 **`sol-prod-discordbot`** (état des tickets et concours du bot). Ils
 sont distincts de ceux du développement (`sol_txdata`, `sol_dbdata`) : lancer
 le mauvais fichier Compose ne peut donc pas écrire dans l'autre environnement.
@@ -95,9 +96,9 @@ Pour revenir au digest compatible, utiliser
 `bash scripts/deployer.sh --force --rollback`. Un changement d'image conserve
 les volumes. En cas d'échec, suivre le [guide d'incident](runbooks/incident.md).
 
-Sur **Unraid**, monte séparément les cinq dossiers persistants de FXServer
-`gf_maps/data`, `gf_lobby/data`, `gf_thumbs/thumbs`, `gf_vehicles/custom`
-et `txData`. Monter tout `server-data` masquerait les
+Sur **Unraid**, monte séparément les six dossiers persistants de FXServer
+`gf_maps/data`, `gf_lobby/data`, `gf_thumbs/thumbs`, `gf_vehicles/custom`,
+`gf_journal/reprise` et `txData`. Monter tout `server-data` masquerait les
 ressources de l'image et figerait le badge du lobby. Suis le
 [guide de déploiement Unraid](runbooks/deploiement-unraid.md) pour la migration.
 
@@ -130,11 +131,13 @@ bash scripts/sauvegarder.sh
 
 Le script publie `backups/<horodatage>/` après contrôle des archives
 `base.sql.gz` (dump MariaDB), `txdata.tar.gz` (txAdmin), `maps.tar.gz` (cartes)
-et `jeu.tar.gz` (anciens personnages, photos et véhicules).
+et `jeu.tar.gz` (anciens personnages, photos, véhicules et reprise du journal).
 Avec `TXADMIN=false` dans le conteneur et un volume vierge, le lot indique
 `txadmin=non` et omet `txdata.tar.gz`. Les comptes existants sont toujours
 sauvegardés, même si le panneau est désactivé.
-Si le bot tourne, une lecture de son fichier d'état atomique produit aussi `discordbot.tar.gz`.
+Le journal est copié avant le dump SQL. Si un lot a été validé entre les deux,
+sa clé empêche un doublon lors de la reprise. Si le bot tourne,
+une lecture de son fichier d'état atomique produit aussi `discordbot.tar.gz`.
 Le lot contient `format-sol-v2` et `manifeste.sha256`. Il utilise la surcouche
 prod et exige `IMAGE_REF`. Une tentative à la même seconde échoue sans
 réécrire le lot existant.

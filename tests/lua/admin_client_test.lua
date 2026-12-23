@@ -35,6 +35,7 @@ local function panneau()
             GetResourceState = function() return 'stopped' end,
         },
     })
+    sb:load(DOSSIER .. 'demandes.lua')
     sb:load(DOSSIER .. 'client.lua')
     sb.commandes = commandes
     return sb
@@ -42,7 +43,12 @@ end
 
 -- Ouvre le panneau avec les données du serveur, rend les données vues par la NUI.
 local function ouvrir(sb, donnees)
-    sb:emit('gf_admin:data', donnees)
+    local demande = sb.sent[#sb.sent]
+    if not demande or demande.nom ~= 'gf_admin:requestData' then
+        sb:emit('gf_admin:open')
+        demande = table.remove(sb.sent)
+    end
+    sb:emit('gf_admin:data', donnees, demande.args[1])
     sb:runThread(#sb.threads)
     for i = #sb.nuiMessages, 1, -1 do
         if sb.nuiMessages[i].type == 'data' then return sb.nuiMessages[i].data end
@@ -55,7 +61,7 @@ for _, mode in ipairs({ 'attack', 'redzone', 'domination' }) do
     sb.env.TerrassePrete = false
     sb:emit('gf_core:modeChanged', mode)
     sb.commandes.admin()
-    sb:emit('gf_admin:proposerService')
+    sb:emit('gf_admin:proposerService', sb.sent[#sb.sent].args[1])
     egal(sb.focus[1], true, mode .. ' : confirmation')
     sb:nuiCall('service', { entrer = true })
     egal(sb.focus[1], false, mode .. ' : retour au jeu')
@@ -142,6 +148,147 @@ for evenement, type_nui in pairs({ panelBansData = 'bansData', panelJournalData 
     egal(sb.nuiMessages[1].type, type_nui, evenement .. ' : type')
     sb:emit('gf_admin:' .. evenement, 'pas une table')
     egal(#sb.nuiMessages, 1, evenement .. ' : valeur mal formée ignorée')
+end
+
+-- Les démarrages, positions et arrêts viennent uniquement du serveur.
+-- Deux vues successives peuvent concerner le même personnage réseau.
+do
+    local sb = panneau()
+    local env, suivi, mouvements, visible = sb.env, {}, {}, true
+    local function oui() return true end
+    for _, nom in ipairs({ 'PlayerId', 'GetEntityHeading', 'GetEntityCollisionDisabled', 'IsEntityPositionFrozen',
+        'GetPlayerInvincible', 'SetEntityVisible', 'SetEntityCollision', 'FreezeEntityPosition',
+        'SetEntityInvincible', 'SetPlayerInvincible', 'DoScreenFadeIn', 'DoScreenFadeOut', 'RequestCollisionAtCoord',
+        'SetEntityHeading', 'SetTextFont', 'SetTextScale', 'SetTextColour', 'SetTextCentre', 'SetTextOutline',
+        'BeginTextCommandDisplayText', 'AddTextComponentSubstringPlayerName', 'EndTextCommandDisplayText' }) do
+        env[nom] = function() return false end
+    end
+    env.Wait = coroutine.yield
+    env.PlayerPedId = function() return 7 end
+    env.GetActivePlayers = function() return { 0, 2 } end
+    env.GetPlayerPed = function(i) return i + 7 end
+    env.GetPlayerFromServerId = function() error('une route ne désigne pas le personnage') end
+    env.DoesEntityExist = function(ped) return ped == 7 or (ped == 9 and visible) end
+    env.NetworkGetNetworkIdFromEntity = function(ped) return 300 + ped end
+    env.IsEntityVisible, env.NetworkGetEntityIsNetworked = oui, oui
+    env.GetEntityCoords = function() return { x = 1, y = 2, z = 3 } end
+    env.NetworkSetInSpectatorMode = function(actif, ped) suivi[#suivi + 1] = actif and ped or false end
+    env.SetEntityCoords = function(_, x) mouvements[#mouvements + 1] = x end
+    local function vue(reference, x)
+        return { reference = reference, target = 70002, reseau = 309, x = x or 5, y = 7, z = 8, name = 'Bob' }
+    end
+    env.source = 4
+    env.TriggerEvent('gf_admin:spectateStart', vue(1))
+    sb:emit('gf_admin:spectateStart', vue(nil))
+    egal(#suivi, 0, 'démarrage local ou sans référence refusé')
+    sb:emit('gf_admin:spectateStart', vue(2))
+    egal(suivi[1], 9, 'seul le personnage désigné par le serveur est suivi')
+    sb:emit('gf_admin:spectateStop', 1)
+    env.source = 4
+    env.TriggerEvent('gf_admin:spectateStop', 2)
+    egal(#suivi, 1, 'arrêts ancien et local ignorés')
+    visible = false
+    sb:emit('gf_admin:spectatePos', vue(2, 22))
+    sb:emit('gf_admin:spectatePos', vue(1, 23))
+    env.source = 4
+    env.TriggerEvent('gf_admin:spectatePos', vue(2, 24))
+    local fil = coroutine.create(sb.threads[#sb.threads])
+    assert(coroutine.resume(fil))
+    sb:advance(500)
+    assert(coroutine.resume(fil))
+    egal(mouvements[#mouvements], 22, 'seules les coordonnées de la bonne vue sont utilisées')
+    env.GetPlayerPed = function(i) return i == 2 and 12 or 7 end
+    env.DoesEntityExist = function(ped) return ped == 7 or ped == 12 end
+    env.NetworkGetNetworkIdFromEntity = function() return 309 end
+    env.GetActivePlayers = function() return { 2 } end
+    sb:advance(500)
+    assert(coroutine.resume(fil))
+    egal(suivi[#suivi] == 12, false, 'un numéro réseau réattribué ne suffit pas pour observer un nouveau personnage')
+    sb:emit('gf_admin:spectatePos', vue(2, 25))
+    sb:advance(500)
+    assert(coroutine.resume(fil))
+    egal(suivi[#suivi], 12, 'une nouvelle position confirmée permet de suivre le personnage réapparu')
+    local position = #mouvements
+    local etats, joueur = {}, {}
+    for _, nom in ipairs({ 'SetEntityVisible', 'SetEntityCollision', 'FreezeEntityPosition',
+        'SetEntityInvincible', 'SetEntityHeading' }) do
+        env[nom] = function() etats[#etats + 1] = nom end
+    end
+    env.SetPlayerInvincible = function(_, actif) joueur[#joueur + 1] = actif end
+    sb:emit('gf_core:spawned')
+    egal(#mouvements, position, 'ne pas déplacer le personnage qui vient de réapparaître')
+    egal(#etats, 0, 'le mode vient de définir le nouvel état du personnage')
+    egal(joueur[1], false, 'fin de la protection du joueur en observation')
+    egal(suivi[#suivi], false, 'fin à la réapparition')
+    egal(sb.sent[1].nom, 'gf_admin:spectateEnded', 'le serveur est averti')
+    egal(sb.sent[1].args[1], 2, 'fin de la vue exacte')
+    env.PlayerPedId = function() return 0 end
+    sb:emit('gf_admin:spectateStart', vue(3))
+    egal(sb.sent[2].args[1], 3, 'personnage indisponible au départ, restaurer le monde')
+end
+
+do
+    local sb = panneau()
+    ouvrir(sb, {})
+    sb:advance(1000)
+    sb:nuiCall('refresh', {})
+    local numero = sb.sent[#sb.sent].args[1]
+    verifier(type(numero) == 'number' and numero > 0, 'les demandes F10 ont une référence')
+    sb:nuiCall('close', {})
+    sb:emit('gf_admin:data', { players = {} }, numero)
+    sb:emit('gf_admin:proposerService', numero)
+    egal(sb.focus[1], false, 'fermeture pendant les droits, aucune réouverture')
+    sb:advance(500)
+    sb.commandes.admin()
+    local actuelle = sb.sent[#sb.sent].args[1]
+    verifier(actuelle ~= numero, 'la demande suivante est distincte')
+    sb:emit('gf_admin:data', { players = {} }, actuelle)
+    local ancien = #sb.threads
+    sb:emit('gf_admin:data', { players = {} }, numero)
+    egal(#sb.threads, ancien, 'une ancienne réponse est ignorée')
+    sb:nuiCall('close', {})
+    sb:advance(500)
+    sb.commandes.admin()
+    ouvrir(sb, { players = { { uid = 71 } } })
+    local n = #sb.nuiMessages
+    sb:runThread(ancien)
+    egal(#sb.nuiMessages, n, 'pas de données ou de photos de l’ouverture précédente')
+    sb:nuiCall('close', {})
+    sb:nuiCall('refresh', {})
+    sb:advance(1000)
+    egal(#sb.sent, 3, 'un rafraîchissement du panneau fermé est ignoré')
+end
+
+for _, famille in ipairs({ 'weapons', 'vehicles' }) do
+    local sb = panneau()
+    sb.env.GetResourceState = function() return 'started' end
+    local n
+    sb.env.exports.gf_thumbs = { Get = function(_, cle)
+        if cle == famille then
+            sb:nuiCall('close', {})
+            sb:advance(500)
+            sb.commandes.admin()
+            sb:emit('gf_admin:data', { players = {} }, sb.sent[#sb.sent].args[1])
+            n = #sb.nuiMessages
+        end
+        return { photo = 'ancienne' }
+    end }
+    ouvrir(sb, { weapons = { { name = 'arme' } }, vehicles = { { model = 'sol' } } })
+    egal(#sb.nuiMessages, n, 'fermeture pendant les photos ' .. famille)
+end
+
+do
+    local sb = panneau()
+    ouvrir(sb, {})
+    for _ = 1, 5 do sb:nuiCall('refresh', {}) end
+    sb:advance(499)
+    egal(#sb.sent, 0, 'rafraîchissements regroupés')
+    sb:advance(1)
+    egal(#sb.sent, 1, 'une seule demande à 500 ms')
+    sb:nuiCall('refresh', {})
+    sb:nuiCall('close', {})
+    sb:advance(500)
+    egal(#sb.sent, 1, 'le rappel est annulé à la fermeture')
 end
 
 print(('Panneau admin, côté client : %d test(s) réussi(s), 0 échec(s)'):format(ok))

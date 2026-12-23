@@ -419,6 +419,7 @@ class GabaritUnraid(unittest.TestCase):
                 "/opt/fivem/server-data/resources/[sol]/gf_lobby/data",
                 "/opt/fivem/server-data/resources/[sol]/gf_thumbs/thumbs",
                 "/opt/fivem/server-data/resources/[sol]/gf_vehicles/custom",
+                "/opt/fivem/server-data/resources/[sol]/gf_journal/reprise",
                 "/opt/fivem/server-data/resources/carspack",
                 "/opt/fivem/txData",
             },
@@ -468,6 +469,61 @@ class GabaritUnraid(unittest.TestCase):
                 self.assertEqual([x for x in commande if x.startswith("http:")], [
                     "http://127.0.0.1:30120/dynamic.json", "http://127.0.0.1:30120/gf_db/sante",
                 ])
+
+    def test_journal_unraid_exige_une_source_concordante_ou_un_volume_neuf(self) -> None:
+        exiger(self, "bash", bash())
+        guide = lire(RACINE / "docs" / "runbooks" / "deploiement-unraid.md")
+        partie = guide.split("2. Crée les dossiers", 1)[1].split("3. Édite le conteneur", 1)[0]
+        fonction = partie[partie.index("copier_famille()"):partie.index("copier_famille maps")]
+        commande = (
+            'set -euo pipefail\nracine="$PWD"\nancien="$racine/server-data/resources"\n'
+            'chown() { test "$*" = "-R 10001:10001 $racine/journal"; }\n'
+            + fonction + "\ncopier_famille journal gf_journal/reprise"
+        )
+        with tempfile.TemporaryDirectory() as temporaire:
+            racine = Path(temporaire)
+
+            def copier():
+                return subprocess.run(
+                    [bash(), "-c", commande], check=False, cwd=racine, capture_output=True, text=True, timeout=10,
+                )
+
+            self.assertEqual(copier().returncode, 0)
+            cible = racine / "journal" / "a.json"
+            cible.write_text("autre base")
+            self.assertNotEqual(copier().returncode, 0, "une ancienne reprise orpheline doit bloquer la migration")
+            origine = racine / "server-data" / "resources" / "[sol]" / "gf_journal" / "reprise"
+            origine.mkdir(parents=True)
+            source = origine / "a.json"
+            source.write_text("base active")
+            self.assertNotEqual(copier().returncode, 0)
+            self.assertEqual(cible.read_text(), "autre base")
+            cible.rename(racine / "a-preserver.json")
+            self.assertEqual(copier().returncode, 0)
+            self.assertEqual(cible.read_text(), "base active")
+            self.assertEqual(copier().returncode, 0)
+            autre = racine / "server-data" / "resources" / "[gunfight]" / "gf_journal" / "reprise"
+            autre.mkdir(parents=True)
+            source.rename(autre / "a.json")
+            cible.rename(racine / "a-sauvegarder.json")
+            self.assertNotEqual(copier().returncode, 0, "l'ancien chemin diffère de la source active vide")
+            self.assertFalse(cible.exists(), "présélection des sources avant écriture")
+
+    def test_journal_persistant_et_retour_compatible(self) -> None:
+        volume = self.configs()["/opt/fivem/server-data/resources/[sol]/gf_journal/reprise"]
+        self.assertEqual(volume.text, "/mnt/user/appdata/sol/journal")
+        self.assertEqual(volume.get("Mode"), "rw")
+        self.assertEqual(volume.get("Required"), "true")
+        guide = lire(RACINE / "docs" / "runbooks" / "deploiement-unraid.md")
+        self.assertNotIn("version 1)", guide)
+        self.assertIn("gf_db/sante", guide)
+        self.assertIn("mariadb-dump --single-transaction", guide)
+        self.assertLess(guide.index("mariadb-dump --single-transaction"), guide.index("3. Édite le conteneur"))
+        self.assertIn("journal", guide[guide.index("2. Crée les dossiers"):guide.index("3. Édite le conteneur")])
+        secours = guide.split("## Retour arrière")[1].split("## Dépannage")[0]
+        self.assertIn("Cfx", secours)
+        self.assertIn("restauration.md", secours)
+        self.assertIn("même sauvegarde", secours)
 
     def test_amorcage_des_maps_et_heritage(self) -> None:
         racine = self.racine()

@@ -5,7 +5,9 @@ secrets/
 .git
 server-data/secrets.cfg
 server-data/cache/
+server-data/txData/
 server-data/resources/*/gf_lobby/data/characters.json
+server-data/resources/*/gf_journal/reprise/*.json
 server-data/resources/*/**/*.sol.tmp
 # Pack de voitures hors Git (ADR 0009) : monté en production, jamais dans l'image.
 server-data/resources/carspack/
@@ -16,6 +18,11 @@ server-data/resources/carspack/
 README.md
 server-data/.replxx_history
 backups/
+restauration/
+**/.tmp-ops-*/
+**/*.age
+**/*.sql.gz
+**/*.tar.gz
 # Archives, lots Escrow et téléchargements incomplets hors distribution.
 **/*.zip
 **/*.rar

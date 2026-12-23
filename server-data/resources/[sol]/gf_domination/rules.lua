@@ -57,20 +57,9 @@ function Dom.teams(groups)
     end
     local half=math.floor(total/2)
     while not sets[half] do half=half-1 end
-    -- Un groupe trop grand pour un match équitable doit être réparti.
-    -- Conserver les groupes déjà placés et compléter avec un seul autre.
+    -- Un écart inévitable est préférable à la séparation d'une escouade.
     local out={}
     for _,g in ipairs(groups) do for _,id in ipairs(g) do out[id]=2 end end
     for _,id in ipairs(sets[half]) do out[id]=1 end
-    local missing=math.floor(total/2)-half
-    if missing>0 then
-        for _,group in ipairs(groups) do
-            if out[group[1]]==2 and #group>=missing then
-                for i=1,missing do out[group[i]]=1 end
-                half=half+missing
-                break
-            end
-        end
-    end
     return out,half
 end

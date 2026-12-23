@@ -41,18 +41,31 @@ end)
 -- Horloge client au moment de la demande d'heure, nil si aucune demande
 -- n'attend de réponse. Sert à corriger l'heure de la moitié de l'aller-retour.
 local heureDemandee = nil
+local uidPublic, referenceHeure = nil, 0
+
+local function envoyerIdentite()
+    SendNUIMessage({ action = 'identite', nom = GetPlayerName(PlayerId()), id = uidPublic })
+end
 
 -- Demande l'heure du serveur : la réponse arrive par gf_killcam:heure.
 local function demanderHeure()
-    heureDemandee = GetGameTimer()
-    TriggerServerEvent('gf_killcam:heure')
+    local maintenant = GetGameTimer()
+    -- Une reprise très rapide peut encore recevoir la première réponse.
+    if heureDemandee and maintenant >= heureDemandee and maintenant - heureDemandee < 5000 then return end
+    heureDemandee = maintenant
+    referenceHeure = referenceHeure % 2147483647 + 1
+    TriggerServerEvent('gf_killcam:heure', referenceHeure)
 end
 
 -- Réponse du serveur (heure UTC en millisecondes) : ignorée si elle n'est pas
 -- un nombre fini strictement positif, ou si aucune demande n'est en attente.
-RegisterNetEvent('gf_killcam:heure', function(epochMs)
+RegisterNetEvent('gf_killcam:heure', function(epochMs, uid, reference)
+    if tonumber(source) ~= 65535 or reference ~= referenceHeure then return end
+    if type(uid) ~= 'number' or not math.tointeger(uid) or uid < 1 or uid > 4294967295 then return end
     if type(epochMs) ~= 'number' or epochMs ~= epochMs or epochMs <= 0 or epochMs == math.huge then return end
     if heureDemandee == nil then return end
+    uidPublic = uid
+    envoyerIdentite()
     local rtt = GetGameTimer() - heureDemandee
     SendNUIMessage({ action = 'horloge', epochMs = epochMs + math.floor(rtt / 2) })
     heureDemandee = nil
@@ -104,11 +117,7 @@ end
 -- La page dispose ainsi de tout ce qu'il faut pour dessiner l'image dès le
 -- premier instant de la capture.
 local function preparerCapture()
-    SendNUIMessage({
-        action = 'identite',
-        nom = GetPlayerName(PlayerId()),
-        id = GetPlayerServerId(PlayerId()),
-    })
+    envoyerIdentite()
 
     local ok, etat = pcall(function() return exports.gf_ui:GetHudState() end)
     if not ok or type(etat) ~= 'table' then etat = {} end

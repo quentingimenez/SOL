@@ -38,7 +38,7 @@ end })
 local env
 env = setmetatable({
     -- exports(nom, fn) déclare un export ; exports.res lit ceux des autres.
-    exports = setmetatable({ gf_core = core }, {
+    exports = setmetatable({ gf_core = core, gf_db = dofile('tests/lua/lib/visites.lua')() }, {
         __call = function(_, name, fn) api[name] = fn end,
         __index = function()
             return setmetatable({}, { __index = function() return function() end end })
@@ -62,7 +62,7 @@ env = setmetatable({
         voitures[veh] = nil
     end,
     GetPlayerPed = function() return 0 end, -- aucun attaquant dans la zone
-    GetResourceState = function() return 'missing' end,
+    GetResourceState = function(nom) return nom == 'gf_db' and 'started' or 'missing' end,
     GetCurrentResourceName = function() return 'gf_attack' end,
     SetTimeout = function() end,
     -- La boucle de tic du serveur tourne en coroutine : Wait rend la main.
@@ -80,7 +80,7 @@ env = setmetatable({
     return function() end
 end })
 
-for _, f in ipairs({ 'gf_attack/config.lua', 'gf_attack/config_serveur.lua', 'gf_attack/chrono.lua', 'gf_attack/rules.lua', 'gf_attack/server.lua' }) do
+for _, f in ipairs({ 'gf_attack/config.lua', 'gf_attack/config_serveur.lua', 'gf_attack/chrono.lua', 'gf_attack/rules.lua', 'gf_db/participants.lua', 'gf_attack/bilan.lua', 'gf_attack/visites.lua', 'gf_attack/livraisons.lua', 'gf_attack/server.lua' }) do
     assert(loadfile(base .. f, 't', env))()
 end
 

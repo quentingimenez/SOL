@@ -4,6 +4,7 @@ local F = require('fivem')
 local T = require('assert')
 local base = 'server-data/resources/[sol]/'
 local sb = F.sandbox({ resource = 'gf_screen', globals = {
+    GetInvokingResource = function() return 'gf_testbridge' end,
     ExecuteCommand = function() error('pas de commande screen sur un joueur') end,
     SetNuiFocusKeepInput = function(v) assert(not v) end,
 } })

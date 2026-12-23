@@ -40,13 +40,14 @@ local function serveur()
     for id, nom in pairs(NOMS) do noms[id] = nom end
     local admins = { [4] = true }
     -- Convars posées par le test (nom -> chaîne) ; une convar absente rend sa valeur par défaut.
-    local convars = {}
+    local convars, visites = {}, {}
 
     local sb = F.sandbox({
         resource = 'gf_killcam',
         globals = {
             os = { time = function() return 1700000000 end },
             GetPlayerName = function(id) return noms[id] end,
+            GetResourceState = function() return 'started' end,
             GetConvar = function(nom, defaut)
                 if convars[nom] == nil then return defaut end
                 return convars[nom]
@@ -61,6 +62,9 @@ local function serveur()
             end,
         },
         exports = {
+            gf_db = dofile('tests/lua/lib/visites.lua')({
+                uid = function(id) return 3500 + id end, jeton = function(id) return visites[id] end,
+            }),
             gf_core = {
                 -- Appelée par exports.gf_core:Peut(src, 'killcams') : self en premier.
                 Peut = function(_, id, action) return action == 'killcams' and admins[id] == true end,
@@ -72,8 +76,10 @@ local function serveur()
     sb:load(RESSOURCE .. 'parts.lua')
     sb:load(RESSOURCE .. 'debit.lua')
     sb:load(RESSOURCE .. 'store.lua')
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
     sb:load(RESSOURCE .. 'server.lua')
 
+    sb.visites = visites
     sb.noms = noms
     sb.admins = admins
     sb.convars = convars
@@ -391,7 +397,7 @@ do
     T.equal(premier[1] and premier[1].args[4], 2, 'relais : total transmis')
     T.equal(premier[1] and premier[1].args[5], donnees(100), 'relais : données inchangées')
     T.deepEqual(premier[1] and premier[1].args[6], {
-        durationMs = 8000, killerName = 'Tueur', killerId = 2, victimName = 'Victime', victimId = 1,
+        durationMs = 8000, killerName = 'Tueur', killerId = 3502, victimName = 'Victime', victimId = 3501,
         weapon = 24, mode = 'attack', killedAt = BASE_HEURE + t0, admin = false,
     }, 'relais : meta du morceau 1, sans identifiant')
     morceau(sb, 2, ticket, 2, 2, donnees(50))
@@ -719,7 +725,7 @@ do
     T.equal(recus[1] and recus[1].args[4], 3, 'admin : total transmis')
     T.equal(recus[1] and recus[1].args[1], DEBIT, 'admin : débit ForwardBps')
     T.deepEqual(recus[1] and recus[1].args[6], {
-        durationMs = 8000, killerName = 'Tueur', killerId = 2, victimName = 'Victime', victimId = 1,
+        durationMs = 8000, killerName = 'Tueur', killerId = 3502, victimName = 'Victime', victimId = 3501,
         weapon = 24, mode = 'attack', killedAt = BASE_HEURE, admin = true,
     }, 'admin : meta du morceau 1 avec admin = vrai')
     T.equal(recus[2] and recus[2].args[6], nil, 'admin : pas de meta hors morceau 1')
@@ -860,22 +866,30 @@ end
 do
     local sb = serveur()
     sb:advance(1234)
+    for _, cle in ipairs({ 0, -7, '91', true, math.huge, 2147483648, 1.2 }) do
+        depuis(sb, 1, 'gf_killcam:heure', cle)
+    end
     depuis(sb, 1, 'gf_killcam:heure')
+    T.equal(#evenements(sb, 'gf_killcam:heure'), 0, 'référence horaire invalide ignorée')
+    depuis(sb, 1, 'gf_killcam:heure', 91)
     local heures = evenements(sb, 'gf_killcam:heure')
     T.equal(#heures, 1, 'heure : une réponse à la demande')
     T.equal(heures[1] and heures[1].args[1], BASE_HEURE + 1234, 'heure : base + GetGameTimer')
+    T.equal(heures[1] and heures[1].args[2], 3501, 'heure : UID public pour chaque incrustation')
+    T.equal(heures[1] and heures[1].args[3], 91, 'heure : référence de la demande')
+    T.equal(heures[1] and #heures[1].args, 3, 'heure : aucun compte ni jeton de visite')
     sb:advance(4999)
-    depuis(sb, 1, 'gf_killcam:heure')
+    depuis(sb, 1, 'gf_killcam:heure', 91)
     T.equal(#evenements(sb, 'gf_killcam:heure'), 1, 'heure : demande à 4999 ms refusée')
     sb:advance(1)
-    depuis(sb, 1, 'gf_killcam:heure')
+    depuis(sb, 1, 'gf_killcam:heure', 91)
     T.equal(#evenements(sb, 'gf_killcam:heure'), 2, 'heure : demande à 5000 ms acceptée')
 end
 
 do
     local sb = serveur()
     sb.env.Config.Video.Enabled = false
-    depuis(sb, 1, 'gf_killcam:heure')
+    depuis(sb, 1, 'gf_killcam:heure', 91)
     T.equal(#evenements(sb, 'gf_killcam:heure'), 0, 'heure : aucune réponse quand la vidéo est coupée')
 end
 
@@ -955,6 +969,81 @@ do
     T.equal(#annonces(sb, 1), 1, 'préférence : effacée au départ du joueur')
 end
 
+for _, id in ipairs({1, 2}) do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    sb.visites[id] = 'nouvelle'
+    envoyerClip(sb, t, { donnees(30) })
+    T.equal(#relais(sb, 1), 0, 'clip limité aux deux visites initiales')
+    T.equal(sb.provided.RemainingMs(1), 0, 'aucune attente issue d’une autre visite')
+    if id == 1 then T.equal(#abandons(sb, 1), 0, 'ne pas prévenir le remplaçant') end
+end
+
+do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    envoyerClip(sb, t, { donnees(PARTIE), 'fin' })
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 3)
+    T.equal(#relais(sb, 4), 1, 'début du visionnage admin')
+    sb.visites[4] = 'nouvelle'
+    sb:advance(PAUSE_PARTIE + 500)
+    T.equal(#relais(sb, 4), 1, 'aucune suite après reconnexion')
+    sb.env.exports.gf_core.Peut = function() sb.visites[4] = 'autre' return true end
+    depuis(sb, 4, 'gf_killcam:adminList')
+    T.equal(#evenements(sb, 'gf_killcam:adminList'), 0, 'aucun résultat après reconnexion')
+end
+
+-- Le redémarrage du registre n'est pas un départ. Le joueur peut avoir
+-- désactivé la lecture dans ses paramètres avant la coupure de la base.
+do
+    local sb = serveur()
+    depuis(sb, 1, 'gf_killcam:preference', false)
+    local compte = sb.env.exports.gf_db:Session(1)
+    sb.visites[1] = 'registre-renouvele'
+    sb:emit('gf_db:sessionRouverte', 1, compte, sb.visites[1])
+    tueEtDemande(sb)
+    T.equal(#annonces(sb, 1), 0, 'lecture toujours désactivée après redémarrage du registre')
+    sb.visites[1] = 'connexion-suivante'
+    sb:emit('gf_db:sessionRouverte', 1, compte, 'ancien')
+    tueEtDemande(sb)
+    T.equal(#annonces(sb, 1), 1, 'aucune reprise sur un signal périmé')
+end
+
+-- Ni la limitation, ni les préférences, ni la file d'envoi ne passent à
+-- une nouvelle visite lorsque FiveM réutilise la même adresse de transport.
+do
+    local sb = serveur()
+    depuis(sb, 1, 'gf_killcam:heure', 91)
+    depuis(sb, 1, 'gf_killcam:preference', false)
+    sb.visites[1] = 'autre-visite'
+    depuis(sb, 1, 'gf_killcam:heure', 91)
+    T.equal(#evenements(sb, 'gf_killcam:heure'), 2, 'nouvelle visite : demande immédiate')
+    tueEtDemande(sb)
+    T.equal(#annonces(sb, 1), 1, 'aucune préférence héritée après reconnexion')
+    local session = sb.env.exports.gf_db.Session
+    sb.env.exports.gf_db.Session = function() end
+    depuis(sb, 2, 'gf_killcam:heure', 91)
+    sb.env.exports.gf_db.Session = session
+    T.equal(#evenements(sb, 'gf_killcam:heure'), 2, 'aucune réponse sans session Cfx')
+end
+
+do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    envoyerClip(sb, t, { donnees(PARTIE), 'fin' })
+    depuis(sb, 4, 'gf_killcam:adminList')
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 3)
+    sb.visites[4] = 'visite-4-suivante'
+    depuis(sb, 4, 'gf_killcam:adminList')
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 4)
+    T.equal(#evenements(sb, 'gf_killcam:adminList'), 2, 'pas de quota hérité de l’ancienne visite')
+    T.equal(#relais(sb, 4), 2, 'nouvelle lecture immédiate possible')
+    sb:advance(PAUSE_PARTIE + 500)
+    local morceaux = relais(sb, 4)
+    T.equal(#morceaux, 3, 'une seule suite après le renouvellement')
+    T.equal(morceaux[3] and morceaux[3].args[7], 4, 'seul le nouvel envoi se poursuit')
+end
+
 -- ---------------------------------------------------------------- export et vie privée
 do
     local sb = serveur()
@@ -963,5 +1052,85 @@ end
 
 T.equal(IDENTIFIANTS.lus, 0, 'vie privée : aucune licence ni IP lue par la ressource')
 
+
+-- Réutilisation de la route avant le signal du moteur. L'ancien départ ne
+-- doit pas clore le ticket de la nouvelle victime ni celui du nouveau tueur.
+for _, id in ipairs({ 1, 2 }) do
+    for _, premiere in ipairs({ false, true }) do
+        local sb = serveur()
+        if premiere then
+            local base, session = sb.env.exports.gf_db, sb.env.exports.gf_db.Session
+            function base:Session(route)
+                local compte, jeton, uid = session(self, route)
+                return compte, jeton, uid, route == id
+            end
+        else
+            depuis(sb, id, 'gf_killcam:heure', 31)
+        end
+        sb.visites[id] = 'nouvelle'
+        local ticket = tueEtDemande(sb)
+        assert(ticket and sb.provided.RemainingMs(1) > 0)
+        sb.sent = {}
+        playerDropped(sb, id)
+        sb:advance(1)
+        T.check(sb.provided.RemainingMs(1) > 0, 'attente de la victime maintenue ' .. id)
+        envoyerClip(sb, ticket, { donnees(30) })
+        T.equal(#abandons(sb, 1), 0, 'aucune annulation tardive ' .. id)
+        T.equal(#relais(sb, 1), 1, 'nouveau clip préservé ' .. id)
+        T.check(sb.provided.RemainingMs(1) > 0, 'la lecture du premier clip reste ouverte')
+        depuis(sb, 1, 'gf_killcam:viewing', ticket, false)
+        T.equal(sb.provided.RemainingMs(1), 0, 'la victime ferme le premier clip')
+        sb.sent = {}
+        local suivant = tueEtDemande(sb)
+        playerDropped(sb, id)
+        sb.visites[id] = 'autre'
+        sb:advance(1)
+        T.equal(#abandons(sb, 1), id == 2 and 1 or 0, 'vrai départ du tueur ou de la victime ' .. id)
+        envoyerClip(sb, suivant, { donnees(30) })
+        T.equal(#relais(sb, 1), 0, 'aucune livraison à une nouvelle visite ' .. id)
+        T.equal(sb.provided.RemainingMs(1), 0, 'fin de l’attente précédente ' .. id)
+    end
+end
+
+do
+    local sb = serveur()
+    depuis(sb, 1, 'gf_killcam:heure', 31)
+    sb.visites[1] = 'suite'
+    depuis(sb, 1, 'gf_killcam:heure', 32)
+    depuis(sb, 1, 'gf_killcam:preference', false)
+    playerDropped(sb, 1)
+    sb:advance(1)
+    depuis(sb, 1, 'gf_killcam:heure', 33)
+    tueEtDemande(sb)
+    T.equal(#evenements(sb, 'gf_killcam:heure'), 2, 'délai préservé pour la nouvelle horloge')
+    T.equal(#annonces(sb, 1), 0, 'préférence conservée malgré le départ de l’ancien occupant')
+end
+
+do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    envoyerClip(sb, t, { donnees(PARTIE), 'fin' })
+    depuis(sb, 4, 'gf_killcam:heure', 40)
+    sb.visites[4] = 'admin suivant'
+    depuis(sb, 4, 'gf_killcam:adminWatch', t, 3)
+    playerDropped(sb, 4)
+    sb:advance(1)
+    sb:advance(PAUSE_PARTIE + 500)
+    T.equal(#relais(sb, 4), 2, 'la lecture du nouvel administrateur continue')
+end
+
+for _, signal in ipairs({'visite', 'réouverture'}) do
+    local sb = serveur()
+    local t = tueEtDemande(sb)
+    local compte = sb.env.exports.gf_db:Session(2)
+    sb.visites[2] = 'autre'
+    if signal == 'visite' then depuis(sb, 2, 'gf_killcam:heure', 12)
+    else sb:emit('gf_db:sessionRouverte', 2, compte, 'autre') end
+    T.equal(sb.provided.RemainingMs(1), 0, 'la victime ne reste pas bloquée, ' .. signal)
+    T.equal(#abandons(sb, 1), 1, 'le tueur précédent est parti, ' .. signal)
+    envoyerClip(sb, t, { donnees(30) })
+    T.equal(#abandons(sb, 1), 1, 'un seul abandon par ticket, ' .. signal)
+    T.equal(#relais(sb, 1), 0, 'aucun transfert de l’ancienne vidéo')
+end
 
 T.finish('killcam serveur')

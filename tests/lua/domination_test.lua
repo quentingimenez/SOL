@@ -19,8 +19,10 @@ for _,p in ipairs(Dom.flags) do assert(not Dom.procheCloture(p)) end
 for _,p in ipairs(Dom.bases) do assert(not Dom.procheCloture(p)) end
 local teams,n=Dom.teams({{1,2,3,4},{5,6,7},{8,9,10},{11,12}})
 assert(n==6 and teams[1]==teams[4] and teams[5]==teams[10])
-local _,balanced=Dom.teams({{1,2,3,4,5,6},{7,8,9,10,11,12},{13,14,15,16,17,18}})
-assert(balanced==9)
+local entiers,balanced=Dom.teams({{1,2,3,4,5,6},{7,8,9,10,11,12},{13,14,15,16,17,18}})
+-- Trois groupes de six ne permettent que 6 contre 12 sans scinder une escouade.
+assert(balanced==6)
+for i=1,18 do assert(entiers[i]==entiers[1+6*((i-1)//6)]) end
 for i,base in ipairs(Dom.bases) do
     local flag=Dom.flags[i==1 and 1 or 3]
     assert(math.abs(base.x-flag.x)-0.8>Dom.radius)

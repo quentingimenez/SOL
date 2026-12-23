@@ -1,5 +1,7 @@
 # ADR 0017 — Personnages du lobby en base
 
+> L’[ADR 0033](0033-compte-cfx.md) remplace les dispositions relatives à la clé de compte et à l’admission pendant l’import des personnages.
+
 - **Statut** : proposé
 - **Date** : 2026-12-02
 - **Décideurs** : à valider par Warden696
@@ -36,13 +38,23 @@ le créateur à tort.
 
 **Écriture.** Seule la ligne du joueur est écrite, sans bloquer le serveur. Une
 seule écriture à la fois par joueur. **Le personnage n'est affiché et la réponse
-envoyée qu'après la confirmation de la base.** Sans réponse dans
-`Config.CharacterStore.queryTimeoutMs` (5 s) ou en cas d'erreur, la demande est
-annoncée « non enregistrée » et n'est pas rejouée.
+envoyée qu'après la relecture de la révision et de son contenu.** Le délai
+`Config.CharacterStore.queryTimeoutMs` (5 s) vaut pour chaque requête. En cas
+d'erreur ou de dépassement, la demande est annoncée « non enregistrée » et
+n'est pas rejouée.
 
 **Révision.** Chaque ligne porte un numéro : 0 = venue du fichier, 1 et plus =
 écrite en jeu. Une ligne n'est jamais remplacée par un numéro plus petit ou égal :
-une réponse en retard ne peut rien écraser.
+une réponse en retard ne peut rien écraser. Le serveur distingue la dernière
+révision demandée de la dernière révision effectivement lue. La requête SQL
+ne peut modifier une ligne qui a avancé depuis cette lecture. Cette protection
+vaut aussi quand des refus ont laissé des trous dans les numéros.
+
+Une requête acceptée peut avoir laissé la ligne intacte. Si la relecture montre
+qu'une autre écriture a occupé le numéro demandé ou un numéro intermédiaire,
+seul le lobby actif peut soumettre le choix courant une fois de plus, en
+tenant compte de la valeur relue. Une seconde collision ou une révision déjà
+plus récente provoque un refus. Le lobby en cours d'arrêt ne relance rien.
 
 **Import.** Au premier démarrage, le fichier est lu une fois, écrit par lots de
 100, et chaque lot est relu pour vérification. La marque n'est posée qu'à la fin ;

@@ -159,7 +159,7 @@ function page(panneaux = [], horloge = Date) {
   const ids = {};
   for (const id of ['app', 'scene-fx', 'boot', 'lobby-chrome', 'creator-root', 'topbar-status',
     'profile-panel', 'build-badge', 'transition-overlay', 'transition-title', 'transition-subtitle',
-    'toasts', 'modes-bar', 'map-vote', 'boot-status', 'squad-panel', 'hub-topicons']) ids[id] = new Noeud('div');
+    'toasts', 'modes-bar', 'map-vote', 'boot-status', 'squad-panel', 'invite-root', 'hub-topicons']) ids[id] = new Noeud('div');
   ids.app.appendChild(ids['modes-bar']);
   const recus = [];
   const envois = [];
@@ -212,6 +212,56 @@ function page(panneaux = [], horloge = Date) {
     cliquer(n) { n.ecouteurs.click.forEach((fn) => fn({ target: n })); },
   };
 }
+
+test('deux invitations du même groupe restent distinctes malgré des clics et réponses en retard', async () => {
+  const p = page(['js/squad.js']);
+  const reponses = [], envois = [];
+  p.window.NUI.post = (nom, data) => {
+    envois.push({ nom, ...data });
+    return new Promise((resolve) => reponses.push(resolve));
+  };
+  p.message('state', etat());
+  const racine = p.ids['invite-root'];
+  const inviter = (inviteId) => p.message('invite', { partyId: 7, inviteId, expiresIn: 2000 });
+  inviter('offre-1');
+  const ancien = racine.trouver('invite-join');
+  const seconde = p.intervalles.at(-1).fn;
+  p.cliquer(ancien);
+  assert.deepEqual(envois.at(-1), { nom: 'respondInvite', partyId: 7, inviteId: 'offre-1', accept: true });
+  inviter('offre-2');
+  seconde();
+  p.cliquer(ancien);
+  assert.equal(envois.length, 1, 'ancien bouton ignoré');
+  const refus = racine.trouver('invite-decline');
+  assert.match(racine.trouver('invite-countdown').textContent, /2 s/);
+  p.cliquer(refus);
+  assert.deepEqual(envois.at(-1), { nom: 'respondInvite', partyId: 7, inviteId: 'offre-2', accept: false });
+  reponses[0]({ ok: true });
+  await Promise.resolve();
+  p.cliquer(refus);
+  assert.equal(envois.length, 2, 'ancienne réponse sans effet sur la nouvelle carte');
+  reponses[1]({ ok: true });
+  await Promise.resolve();
+  assert.equal(racine.trouver('invite-card'), null);
+  inviter(undefined);
+  assert.equal(racine.trouver('invite-card'), null, 'offre sans référence ignorée');
+});
+
+test('la date limite reste effective si le relais de la réponse tarde ou échoue', async () => {
+  const p = page(['js/squad.js']);
+  p.message('state', etat());
+  let confirmer;
+  p.window.NUI.post = () => new Promise((resolve) => { confirmer = resolve; });
+  const racine = p.ids['invite-root'];
+  p.message('invite', { partyId: 1, inviteId: 'a', expiresIn: 1000 });
+  p.cliquer(racine.trouver('invite-join'));
+  const timer = p.intervalles.at(-1);
+  assert.equal(typeof timer.fn, 'function');
+  timer.fn();
+  confirmer({ ok: false });
+  await Promise.resolve();
+  assert.equal(racine.trouver('invite-card'), null);
+});
 
 test('pas de construction du créateur ni de chargement des tatouages avant sa première ouverture', () => {
   const p = page(['js/creator.js']);
@@ -628,4 +678,44 @@ test('file.js est livré et chargé avant app.js', () => {
   assert.ok(index.indexOf('js/file.js') > 0);
   assert.ok(index.indexOf('js/file.js') < index.indexOf('js/app.js'));
   assert.ok(manifeste.includes("'html/js/file.js'"));
+});
+
+test('Domination et Attaque distinguent la taille de file et la capacité de partie', () => {
+  const p = page();
+  const s = etat();
+  Object.assign(s.modes[0], { queueMin: 20, queueMax: 30 });
+  s.modes.push({ id: 'domination', label: 'Domination', players: 0, available: true, queueMin: 12, queueMax: 20 });
+  p.message('state', s);
+  const [attack, , dom] = p.cartes();
+  for (const n of [0, 11, 12, 13, 19, 20, 21, 100]) {
+    const queue = file({ mode: 'attack', size: 4, attackSize: 4, dominationSize: n });
+    p.message('queue', { modes: {}, queue });
+    assert.equal(dom.trouver('mode-card-waiting').textContent, n + ' en file');
+    assert.equal(dom.trouver('mode-kind').textContent, '12–20 JOUEURS');
+    assert.equal(attack.trouver('mode-card-waiting').textContent, '4 en file');
+    assert.equal(attack.trouver('mode-kind').textContent, '20–30 JOUEURS');
+    assert.match(dom.attributs['aria-label'], /de 12 à 20 joueurs/);
+    assert.ok(dom.attributs['aria-label'].includes(n + ' en file'));
+  }
+  Object.assign(s.modes[2], { queueMin: 14, queueMax: 18 });
+  s.queue = file({ mode: 'attack', size: 2 });
+  p.message('state', s);
+  assert.equal(p.cartes()[2].trouver('mode-kind').textContent, '14–18 JOUEURS');
+  assert.equal(p.cartes()[2].trouver('mode-card-waiting').textContent, '0 en file');
+});
+
+test('la confirmation expirée explique le retour en file de toute l’escouade', () => {
+  const match = new Noeud('div');
+  const handlers = {};
+  let fermer;
+  vm.runInNewContext(fs.readFileSync(path.join(HTML, 'js', 'match.js'), 'utf8'), {
+    document: { getElementById: () => match, createElement: (tag) => new Noeud(tag) },
+    window: { addEventListener: (nom, fn) => { handlers[nom] = fn; } },
+    performance: { now: () => 0 },
+    clearInterval() {}, clearTimeout() {}, setTimeout(fn) { fermer = fn; },
+  });
+  handlers.message({ data: { type: 'matchPrompt', data: { phase: 'afk', mode: 'domination' } } });
+  assert.match(match.trouver('mm-hint').textContent, /escouade.*chef/i);
+  fermer();
+  assert.ok(match.classList.contains('hidden'));
 });

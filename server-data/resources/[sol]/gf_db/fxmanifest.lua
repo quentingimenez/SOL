@@ -15,4 +15,5 @@ server_scripts {
     'plan.lua',
     'migrations.lua',
     'server.lua',
+    'comptes.lua',
 }

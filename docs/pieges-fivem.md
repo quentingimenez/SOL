@@ -474,6 +474,20 @@ références Lua. Après une modification du manifeste, lancer `refresh`, puis
 `restart gf_admin` et `ensure gf_screen`. Contrôler le nom chargé dans le
 journal client et vérifier le rendu en entrant de nouveau sur la terrasse.
 
+## Arrêt d'une ressource avec des requêtes SQL en vol
+
+Une coroutine lancée par `onResourceStop` peut disparaître dès sa première
+attente. Sur FXServer de développement, après un arrêt de `gf_journal`
+avec 401 événements en attente, la copie locale contenait les 401 lignes
+et la table SQL n'en contenait encore aucune. La copie vérifiée doit donc
+précéder les appels asynchrones. Le lecteur de reprise retrouve les clés
+de transaction pour éviter les doublons ([ADR 0032](adr/0032-reprise-journal.md)).
+
+Un paquet RCON envoyé ne garantit pas l'arrêt. Contrôler la réponse de chaque
+commande de cycle et lire la copie avant le redémarrage. Pour tester une
+perte de réponse SQL, vérifier les identifiants de lot et l'ordre des lignes,
+en plus du total.
+
 ## Remplacer un fichier de ressource
 
 Essai du 22 décembre 2026 dans une ressource jetable de FXServer sous
@@ -491,3 +505,24 @@ Pour distinguer l'absence d'un fichier d'une lecture impossible, utiliser
 `io.readdir` sur le répertoire de la ressource et fermer le descripteur.
 Voir le [bac à sable FiveM](https://docs.fivem.net/docs/developers/sandbox/)
 et [la décision de stockage](adr/0030-ecriture-ressources.md).
+
+## Une miniature noire peut être un PNG valide
+
+Le 22 décembre 2026, deux séries du studio avec les mêmes 201 armes ont
+produit deux puis trois images noires, sur des armes différentes. La
+structure PNG et les contrôles d'intégrité étaient valides. Après
+décodage, tous les pixels d'opacité au moins égale à 64 avaient leurs trois
+composantes de couleur à zéro. Ce défaut a été observé aussi bien avec
+les modèles d'origine qu'avec les modèles de distribution.
+
+Avant l'encodage du canevas final, `gf_thumbs/html/capture.js` renvoie une
+erreur pour ce cas et pour une image vide. Le client refait la prise dans
+la limite des trois tentatives du studio. Le numéro de requête de chaque
+image et celui de son fond empêchent une ancienne réponse de remplacer
+la suivante. Une arme sombre avec des nuances reste admissible.
+
+Un message « modèle introuvable » peut aussi suivre l'expiration du délai
+de chargement. Vérifier les lignes `ResourceCacheDevice` du journal du client
+avant de modifier le modèle. Pendant ces essais, le premier chargement de
+la PMK14 a échoué sur deux téléchargements. La reprise isolée du même
+modèle sur le même serveur a réussi.

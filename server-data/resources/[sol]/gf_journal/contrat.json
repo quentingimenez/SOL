@@ -4,7 +4,10 @@
   "consomme": [
     "gf_core:GetMode",
     "gf_core:GetTeam",
-    "gf_db:Pret"
+    "gf_db:MemeSession",
+    "gf_db:Pret",
+    "gf_db:Route",
+    "gf_db:Session"
   ],
   "emet": [],
   "ecoute": [
@@ -17,9 +20,12 @@
     "gf:modeJoined",
     "gf:modeKill",
     "gf:modeLeft",
+    "gf:participationRetiree",
     "gf:phase",
     "gf:playerKilled",
-    "gf:roundEnded"
+    "gf:roundEnded",
+    "gf_attack:radioTeam",
+    "gf_db:sessionRouverte"
   ],
   "state_bags": {
     "ecrit": [],
@@ -30,9 +36,10 @@
       "gf_db",
       "oxmysql"
     ],
-    "optionnelles": []
+    "optionnelles": [
+      "gf_core",
+      "gf_db"
+    ]
   },
-  "dette": [
-    "dependance-cachee:gf_core"
-  ]
+  "dette": []
 }
