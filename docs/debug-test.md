@@ -329,7 +329,11 @@ pas été terminé : c'est attendu, pas une panne du jeu.
   commandes rcon du scénario et attend les lignes de journal prévues ; code 0
   si tout passe, 1 à la première étape en échec. Un scénario se décrit en
   JSON (`rcon`, `attendre`, `absent`, `pause`) ; le texte attendu se recopie
-  du code, jamais de mémoire.
+  du code, jamais de mémoire. Chaque commande attend une nouvelle ligne.
+  Le retour des lignes masquées par une lecture plus courte ou la fin d'une
+  ligne horodatée déjà consommée ne vaut pas confirmation. Une nouvelle ligne
+  distincte au même instant reste recevable. Pour `--journal-cmd`, conserver
+  les horodatages UTC et fournir un journal aussi complet que possible.
 - Erreurs de script dans le journal du serveur de développement :
   `docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --no-color fxserver > fx.log`
   (hors du dépôt), puis `bash scripts/verifier-journal-serveur.sh fx.log`.
@@ -446,10 +450,12 @@ python scripts/verifier_nui.py
   attend `[gf_testbridge] prêt (développement)`.
 - Il lance le client FiveM s'il ne tourne pas déjà
   (`FiveM.exe +connect 127.0.0.1:30120`), attend
-  `[gf_testbridge] client prêt id=…`, puis, pour chaque page (`gf_admin`,
-  `gf_maps`, `gf_menu`, `gf_screen`), il exécute `gf_bridge open <page>`,
-  attend `etat=ouvert`, capture le rendu, exécute `gf_bridge close <page>`,
-  attend `etat=ferme calques=0` puis reprend une capture. Pour `gf_screen`,
+  `[gf_testbridge] client prêt`, puis, pour chaque page (`gf_admin`,
+  `gf_maps`, `gf_menu`, `gf_screen`), il exécute `gf_bridge open <page> <requete>`.
+  Le rapport doit confirmer `etat=ouvert`, au moins un calque et la page
+  demandée au sommet. Le pilote capture le rendu, exécute
+  `gf_bridge close <page> <requete>` avec un nouvel identifiant, puis attend
+  `etat=ferme calques=0 sommet=aucun` avant la seconde capture. Pour `gf_screen`,
   il ouvre la visionneuse locale avec **Quitter** et sans flux vidéo.
   La [vérification du flux à deux](tests.md#direct-admin-à-deux-joueurs)
   complète ce contrôle de calque et de rendu.
@@ -459,6 +465,22 @@ python scripts/verifier_nui.py
   `%TEMP%\gf-nui\<horodatage>\` ; le dossier est refusé s'il est dans le dépôt.
 - Il lit le journal client (`scripts/journal_client.py`) et les nouvelles
   lignes du serveur : toute erreur `SCRIPT ERROR` est un échec.
+- Chaque ouverture et fermeture reçoit un UUID de 32 chiffres hexadécimaux
+  minuscules. Le client le renvoie et le serveur le journalise dans le champ
+  `requete`. Le pilote exige un rapport complet de cette demande dans le
+  délai imparti. Un refus ou un échec de la course reste bloquant même s'il
+  suit une confirmation. Pour un essai manuel, `gf_bridge open gf_menu`,
+  `gf_bridge status gf_menu` et `gf_bridge close gf_menu` fonctionnent toujours
+  sans identifiant.
+- Comme dans `scripts/scenario.py`, les attentes consomment dans l'ordre les
+  lignes horodatées du serveur. Les diagnostics de Docker Compose sont
+  séparés. Une lecture vide, tronquée ou un changement d'en-tête ne rendent
+  pas les anciennes réponses réutilisables. Les contrôles d'absence portent
+  sur toutes les lignes observées depuis le début de la course, y compris
+  avant une rotation.
+- Dès que le pilote a demandé le démarrage de la passerelle, il envoie
+  `stop gf_testbridge` en sortie, même après un incident ou si le journal
+  était vide au départ. Un arrêt refusé fait échouer le contrôle.
 - Il referme le client en fin de course **s'il l'a lancé** (`--garder-client`
   pour le laisser ouvert, `--sans-client` pour exiger un client déjà connecté,
   `--pages` pour restreindre la liste, `--seuil` pour le rendu).

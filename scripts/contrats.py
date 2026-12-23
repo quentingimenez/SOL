@@ -18,10 +18,9 @@ Codes de sortie : 0 si tout est conforme, 1 si des écarts ou des écritures
 impossibles sont constatés, 2 si une ressource ou un manifeste manque, si un
 contrat est absent/invalide en mode --doc ou si les arguments sont incorrects.
 
-Limite connue : l'extraction est lexicale. Un export appelé à travers une
-variable (`local inv = exports.gf_inventory` puis `inv:Fonction()`) n'est pas
-vu comme consommé ; seule la dépendance optionnelle (`GetResourceState`) l'est.
-Écrire `exports.gf_x:Fonction()` directement rend le lien vérifiable.
+L'extraction lexicale des consommations suit les alias locaux simples par
+fichier Lua. Les noms calculés, les alias indirects et les affectations
+conditionnelles nécessitent toujours une recherche complémentaire.
 
 Toutes les fonctions d'extraction sont pures et acceptent de petites chaînes
 Lua arbitraires : elles ne lisent aucun fichier et n'ont aucun effet de bord.
@@ -55,11 +54,15 @@ MOTIF_COMMENTAIRE_LIGNE = re.compile(r"--[^\n]*")
 
 CHAINE = r"""(['"])(.*?)\1"""
 MOTIF_EXPORT_FOURNI = re.compile(rf"\bexports\s*\(\s*{CHAINE}")
-MOTIF_EXPORT_DOT = re.compile(r"\bexports\s*\.\s*(gf_\w+)\s*\.\s*([A-Za-z_]\w*)")
-MOTIF_EXPORT_BRACKET = re.compile(
-    r"\bexports\s*\[\s*['\"](gf_\w+)['\"]\s*\]\s*:\s*([A-Za-z_]\w*)"
+JETON_LUA = re.compile(
+    r"""--\[(=*)\[.*?\]\1\]|--[^\n]*|\[(=*)\[.*?\]\2\]"""
+    r"""|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`"""
+    r"""|0[xX](?:[\da-fA-F]+(?:\.[\da-fA-F]*)?|\.[\da-fA-F]+)(?:[pP][+-]?\d+)?"""
+    r"""|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"""
+    r"""|[a-zA-Z_]\w*|==|~=|<=|>=|<<|>>|//|\.\.\.?|\S""",
+    re.DOTALL,
 )
-MOTIF_EXPORT_COLON = re.compile(r"\bexports\s*\.\s*(gf_\w+)\s*:\s*([A-Za-z_]\w*)")
+IDENTIFIANT = re.compile(r"[a-zA-Z_]\w*")
 
 MOTIF_EMETTEUR = re.compile(
     rf"\b(?:TriggerEvent|TriggerServerEvent|TriggerClientEvent)\s*\(\s*{CHAINE}"
@@ -113,22 +116,185 @@ def extraire_exports(texte: str) -> list[str]:
     return _trier(trouve.group(2) for trouve in MOTIF_EXPORT_FOURNI.finditer(propre))
 
 
-def extraire_consommes(texte: str, ressource: str) -> list[str]:
-    """Exports consommés chez d'autres ressources, notés `'gf_x:Nom'`.
+def _ressource_export(jetons: list[str], i: int) -> tuple[str | None, int]:
+    """Lit exports.gf_x ou exports['gf_x'] et renvoie la position suivante."""
+    if jetons[i] == "exports":
+        if jetons[i + 1] == "." and re.fullmatch(NOM_RESSOURCE, jetons[i + 2]):
+            return jetons[i + 2], i + 3
+        if jetons[i + 1] == "[" and jetons[i + 3] == "]":
+            nom = jetons[i + 2]
+            if nom.startswith(("'", '"')) and re.fullmatch(NOM_RESSOURCE, nom[1:-1]):
+                return nom[1:-1], i + 4
+    return None, i
 
-    Trois formes prises en charge : `exports.gf_x:Nom`, `exports.gf_x.Nom` et
-    `exports['gf_x']:Nom`. La ressource courante est exclue. Les alias locaux
-    (`local core = exports.gf_x`) ne sont pas résolus : hors spécification.
-    Liste triée sans doublon.
+
+def _fin_expression(jetons: list[str], debut: int, fin: int) -> int:
+    """Délimite une expression simple sans confondre deux instructions sur la même ligne."""
+    niveau = 0
+    blocs_fonction = 0
+    operande_attendu = True
+    for i in range(debut, fin):
+        mot = jetons[i]
+        # Une fonction anonyme peut elle-même contenir des listes de valeurs.
+        # Ne reprendre la liste extérieure qu'après son dernier « end ».
+        if blocs_fonction:
+            if mot in ("function", "do", "if"):
+                blocs_fonction += 1
+            elif mot == "end":
+                blocs_fonction -= 1
+        elif mot in ("(", "[", "{"):
+            niveau += 1
+        elif niveau:
+            if mot in (")", "]", "}"):
+                niveau -= 1
+                operande_attendu = False
+        elif operande_attendu:
+            if mot == "function":
+                blocs_fonction = 1
+            operande_attendu = mot in ("not", "-", "~", "#")
+        elif mot.startswith(("'", '"', "[")):
+            # En Lua, tostring "texte" et tostring [[texte]] sont des appels.
+            operande_attendu = False
+        elif mot in (".", ":", "and", "or", "==", "~=", "<=", ">=", "<", ">", "..",
+                     "+", "-", "*", "/", "//", "%", "^", "&", "|", "~", "<<", ">>"):
+            operande_attendu = True
+        else:
+            return i
+    return fin
+
+
+def _noms_declares(jetons: list[str], i: int, *, locaux: bool) -> tuple[list[str], int]:
+    """Liste de noms simples, avec les éventuels attributs de Lua 5.4."""
+    noms = []
+    while IDENTIFIANT.fullmatch(jetons[i]):
+        noms.append(jetons[i])
+        i += 1
+        if locaux and jetons[i:i + 3] in (["<", "const", ">"], ["<", "close", ">"]):
+            i += 3
+        if jetons[i] != ",":
+            break
+        i += 1
+    return noms, i
+
+
+def _destinations(jetons: list[str], i: int, fin: int) -> tuple[dict[int, str], int]:
+    """Un champ prend une place à gauche du « = » sans réaffecter le nom du tableau."""
+    noms: dict[int, str] = {}
+    rang = 0
+    while IDENTIFIANT.fullmatch(jetons[i]):
+        if jetons[i + 1] in (".", "[", ":", "("):
+            # La destination peut aussi être le champ du résultat d'un appel.
+            i = _fin_expression(jetons, i, fin)
+        else:
+            noms[rang] = jetons[i]
+            i += 1
+        if jetons[i] != ",":
+            break
+        i += 1
+        rang += 1
+    return noms, i
+
+
+def extraire_consommes(texte: str, ressource: str) -> list[str]:
+    """Accès directs et alias locaux simples dans un seul fichier Lua.
+
+    Chaque portée associe les noms locaux à leur ressource, ou à None si le
+    nom masque un alias. Une chaîne forme un seul jeton, même avec du Lua dedans.
     """
-    propre = sans_commentaires(texte)
-    trouves: list[str] = []
-    for motif in (MOTIF_EXPORT_COLON, MOTIF_EXPORT_DOT, MOTIF_EXPORT_BRACKET):
-        for trouve in motif.finditer(propre):
-            cible, nom = trouve.group(1), trouve.group(2)
-            if cible != ressource:
-                trouves.append(f"{cible}:{nom}")
-    return _trier(trouves)
+    if "exports" not in texte:
+        return []
+    jetons = [m[0] for m in JETON_LUA.finditer(texte) if not m[0].startswith("--")]
+    fin = len(jetons)
+    jetons.extend([""] * 10)  # lecture anticipée, y compris pour un extrait tronqué
+    portees: list[dict[str, str | None]] = [{}]
+    trouves: set[str] = set()
+    boucle: dict[str, None] = {}
+    changements: dict[int, list[tuple[dict[str, str | None], str, str | None]]] = {}
+    fins_repeat: set[int] = set()
+
+    def portee_de(nom: str) -> dict[str, str | None] | None:
+        return next((p for p in reversed(portees) if nom in p), None)
+
+    def affecter(noms: dict[int, str], debut: int, *, locaux: bool) -> None:
+        # Tous les noms gardent leur ancienne valeur pendant l'évaluation de
+        # toutes les expressions, même celles en surnombre à droite du « = ».
+        valeurs = []
+        while True:
+            apres = _fin_expression(jetons, debut, fin)
+            alias, suite = _ressource_export(jetons, debut)
+            valeurs.append(alias if suite == apres and portee_de("exports") is None else None)
+            if jetons[apres] != ",":
+                break
+            debut = apres + 1
+        for rang, nom in noms.items():
+            destination = portees[-1] if locaux else portee_de(nom)
+            if destination is not None:
+                alias = valeurs[rang] if rang < len(valeurs) else None
+                changements.setdefault(apres, []).append((destination, nom, alias))
+
+    accolades = 0
+    i = 0
+    while i < fin:
+        for destination, nom, alias in changements.pop(i, ()):
+            destination[nom] = alias
+        if i in fins_repeat and len(portees) > 1:
+            portees.pop()
+        mot = jetons[i]
+        if mot in ("end", "else", "elseif") and len(portees) > 1:
+            portees.pop()
+        if mot in ("then", "else", "repeat"):
+            portees.append({})
+        elif mot == "until":
+            fins_repeat.add(_fin_expression(jetons, i + 1, fin))
+        elif mot == "do":
+            portees.append(boucle)
+            boucle = {}
+        elif mot == "function":
+            # Ne pas confondre la déclaration function t:nom(c) avec un appel.
+            parametres: dict[str, str | None] = {}
+            while i < fin and jetons[i] != "(":
+                if jetons[i] == ":":
+                    parametres["self"] = None
+                i += 1
+            while i < fin and jetons[i] != ")":
+                if IDENTIFIANT.fullmatch(jetons[i]):
+                    parametres[jetons[i]] = None
+                i += 1
+            portees.append(parametres)
+        elif mot == "local" and jetons[i + 1] == "function":
+            portees[-1][jetons[i + 2]] = None  # le corps peut déjà se rappeler
+        elif mot in ("local", "for"):
+            destination = boucle if mot == "for" else portees[-1]
+            noms, j = _noms_declares(jetons, i + 1, locaux=mot == "local")
+            if mot == "local" and jetons[j] == "=":
+                affecter(dict(enumerate(noms)), j + 1, locaux=True)
+            else:
+                destination.update(dict.fromkeys(noms))
+            i = j  # « for c = ... » ne réaffecte pas l'alias extérieur
+            continue
+        elif mot == "{":
+            accolades += 1
+        elif mot == "}":
+            accolades -= 1
+        elif IDENTIFIANT.fullmatch(mot) and jetons[i - 1] not in (".", ":"):
+            # Une clé dans { core = ... } ne réaffecte pas la variable core.
+            champ = accolades and jetons[i - 1] in ("{", ",", ";")
+            if not champ and jetons[i - 1] != "," and jetons[i + 1] in (",", "=", ".", "[", ":", "("):
+                cibles, j = _destinations(jetons, i, fin)
+                if cibles and jetons[j] == "=":
+                    # Les indices des champs peuvent eux-mêmes appeler des exports.
+                    affecter(cibles, j + 1, locaux=False)
+            portee = portee_de(mot)
+            if portee is None and mot == "exports":
+                cible, j = _ressource_export(jetons, i)
+            elif portee is not None:
+                cible, j = portee[mot], i + 1
+            else:
+                cible = None
+            if cible and cible != ressource and jetons[j] in (":", ".") and IDENTIFIANT.fullmatch(jetons[j + 1]):
+                trouves.add(f"{cible}:{jetons[j + 1]}")
+        i += 1
+    return sorted(trouves)
 
 
 def _est_evenement_concerne(nom: str, ressource: str) -> bool:
@@ -263,12 +429,45 @@ def lire_ressources(racine: Path) -> list[str]:
     return ressources
 
 
+def _scripts_importes(texte: str) -> set[str]:
+    """Scripts SOL littéraux exécutés dans cette ressource, hors fichiers distribués."""
+    jetons = [m.group() for m in JETON_LUA.finditer(texte) if not m.group().startswith("--")]
+    chemins = set()
+    for i, jeton in enumerate(jetons):
+        if not re.fullmatch(r"(?:server|client|shared)_scripts?", jeton):
+            continue
+        j = i + 1
+        if jetons[j:j + 1] == ["("]:
+            j += 1
+        bloc = jetons[j:j + 1] == ["{"]
+        if bloc:
+            j += 1
+        while j < len(jetons) and jetons[j] != "}":
+            valeur = jetons[j]
+            if valeur[0] in "'\"" and valeur[1:].startswith("@gf_") and valeur[1:-1].endswith(".lua"):
+                chemins.add(valeur[2:-1])
+            if not bloc:
+                break
+            j += 1
+    return chemins
+
+
 def _fichiers_lua(dossier: Path) -> list[Path]:
-    """Fichiers `*.lua` d'un dossier, récursivement, triés (jamais de `.js`)."""
-    return sorted(
-        (fichier for fichier in dossier.rglob("*.lua") if fichier.is_file()),
-        key=lambda fichier: fichier.relative_to(dossier).as_posix(),
-    )
+    """Conserver les portées de fichiers et attribuer les imports à leur appelant."""
+    fichiers = {f for f in dossier.rglob("*.lua") if f.is_file()}
+    manifeste = dossier / "fxmanifest.lua"
+    if manifeste.is_file():
+        for chemin in sorted(_scripts_importes(manifeste.read_text(encoding="utf-8", errors="replace"))):
+            cible, _, reste = chemin.partition("/")
+            if not re.fullmatch(NOM_RESSOURCE, cible) or any(
+                p in ("", ".", "..") or "\\" in p or ":" in p for p in reste.split("/")
+            ):
+                raise OSError(f"Chemin de script SOL invalide dans {manifeste} ({chemin})")
+            module = dossier.parent / chemin
+            if not module.is_file() or not module.resolve().is_relative_to(dossier.parent.resolve() / cible):
+                raise OSError(f"Script SOL absent ou hors ressource dans {manifeste} ({chemin})")
+            fichiers.add(module)
+    return sorted(fichiers, key=lambda fichier: fichier.relative_to(dossier.parent).as_posix())
 
 
 def extraire_contrat(racine: Path, ressource: str) -> dict:
@@ -297,7 +496,7 @@ def extraire_contrat(racine: Path, ressource: str) -> dict:
     return {
         "ressource": ressource,
         "exports": extraire_exports(code),
-        "consomme": extraire_consommes(code, ressource),
+        "consomme": _trier(c for texte in textes for c in extraire_consommes(texte, ressource)),
         "emet": extraire_evenements_emis(code, ressource),
         "ecoute": extraire_evenements_ecoutes(code, ressource),
         "state_bags": extraire_state_bags(code),
@@ -628,7 +827,12 @@ def verifier(racine: Path | None = None) -> list[str]:
             for evenement in extraits[ressource]["emet"]:
                 if not evenement.startswith("gf:") and ":" in evenement:
                     cible = evenement.split(":", 1)[0]
-                    if evenement not in _handlers_locaux(base, cible):
+                    try:
+                        handlers = _handlers_locaux(base, cible)
+                    except OSError as erreur:
+                        messages.append(f"{cible} : lecture des événements impossible ({erreur}).")
+                        continue
+                    if evenement not in handlers:
                         messages.append(
                             f"{ressource} : émet {evenement} mais {cible} "
                             "n'a aucun handler pour cet événement."

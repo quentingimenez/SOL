@@ -10,9 +10,9 @@ Un scénario est un fichier JSON ``{"nom": "...", "etapes": [...]}`` où chaque
 * ``{"absent": "texte"}`` : échoue si le texte est apparu depuis le début ;
 * ``{"pause": secondes}`` : attend un nombre de secondes.
 
-Le journal n'est lu qu'à partir du nombre de lignes présentes au lancement du
-scénario : les lignes anciennes ne comptent pas. Celui-ci s'arrête à la
-première étape en échec.
+Chaque attente consomme les lignes dans l'ordre depuis la dernière commande.
+Les assertions d'absence portent sur toute la course, même après rotation du
+journal. Le scénario s'arrête à la première étape en échec.
 
 Codes de sortie : 0 scénario réussi, 1 étape en échec, 2 scénario invalide ou
 mot de passe rcon absent.
@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import os
 import subprocess
 import sys
@@ -47,6 +48,7 @@ COMMANDE_JOURNAL = [
     "docker-compose.dev.yml",
     "logs",
     "--no-color",
+    "--timestamps",
     "fxserver",
 ]
 INTERVALLE_JOURNAL = 0.5
@@ -66,6 +68,7 @@ def _charger_fivem_rcon():
 
 
 fivem_rcon = _charger_fivem_rcon()
+from journal_course import JournalCourse  # noqa: E402
 
 
 class ScenarioInvalide(Exception):
@@ -116,21 +119,23 @@ def valider_scenario(donnees: object) -> None:
 
 
 def _est_un_delai(valeur: object) -> bool:
-    return isinstance(valeur, (int, float)) and not isinstance(valeur, bool) and valeur >= 0
+    return isinstance(valeur, (int, float)) and not isinstance(valeur, bool) and 0 <= valeur < math.inf
 
 
 def _lire_journal_commandes() -> list[str]:
     """Lit le journal fxserver et renvoie ses lignes (texte, utf-8 tolérant)."""
     resultat = subprocess.run(
         COMMANDE_JOURNAL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,  # avertissements de Compose, parfois horodatés à chaque lecture
         check=False,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
-    sortie = (resultat.stdout or "") + (resultat.stderr or "")
-    return sortie.splitlines()
+    if resultat.returncode:
+        raise OSError(f"lecture Docker impossible (code {resultat.returncode})")
+    return (resultat.stdout or "").splitlines()
 
 
 def executer_scenario(
@@ -148,9 +153,8 @@ def executer_scenario(
     valider_scenario(scenario)
     print(f"Scénario : {scenario['nom']}")
 
-    nombre_initial = 0
     try:
-        nombre_initial = len(lire_journal())
+        journal = JournalCourse(lire_journal())
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"échec lecture journal initiale : {exc}")
         return 1
@@ -159,6 +163,7 @@ def executer_scenario(
         titre = f"étape {index}/{len(scenario['etapes'])}"
         if "rcon" in etape:
             try:
+                journal.avant_commande(lire_journal())
                 reponse = envoyer_rcon(etape["rcon"])
             except Exception as exc:  # un callable injecté peut lever n'importe quoi
                 print(f"{titre} rcon {etape['rcon']!r} : échec — {exc}")
@@ -179,12 +184,15 @@ def executer_scenario(
             trouve = False
             while True:
                 try:
-                    lignes = lire_journal()[nombre_initial:]
+                    lignes = lire_journal()
+                    # Un délai nul demande une lecture unique sans attente.
+                    if delai > 0 and time.monotonic() > echeance:
+                        break
+                    trouve = any(texte in ligne for ligne in journal.suivantes(lignes))
                 except (OSError, subprocess.SubprocessError, ValueError) as exc:
                     print(f"{titre} attendre {texte!r} : échec — journal illisible : {exc}")
                     return 1
-                if any(texte in ligne for ligne in lignes):
-                    trouve = True
+                if trouve:
                     break
                 if time.monotonic() >= echeance:
                     break
@@ -196,11 +204,11 @@ def executer_scenario(
         elif "absent" in etape:
             texte = etape["absent"]
             try:
-                lignes = lire_journal()[nombre_initial:]
+                journal.actualiser(lire_journal())
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 print(f"{titre} absent {texte!r} : échec — journal illisible : {exc}")
                 return 1
-            if any(texte in ligne for ligne in lignes):
+            if any(texte in ligne for ligne in journal.historique):
                 print(f"{titre} absent {texte!r} : échec — texte présent dans le journal")
                 return 1
             print(f"{titre} absent {texte!r} : ok")
@@ -265,13 +273,16 @@ def main(argv: list[str] | None = None) -> int:
             resultat = subprocess.run(
                 commandes,
                 shell=True,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 check=False,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
             )
-            return ((resultat.stdout or "") + (resultat.stderr or "")).splitlines()
+            if resultat.returncode:
+                raise OSError(f"commande de journal en échec (code {resultat.returncode})")
+            return (resultat.stdout or "").splitlines()
 
     return executer_scenario(
         scenario,

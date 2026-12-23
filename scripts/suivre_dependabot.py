@@ -43,7 +43,7 @@ CONCLUSIONS_ROUGES = {
 }
 CONCLUSIONS_VERTES = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 ETATS_ROUGES = {"FAILURE", "ERROR"}
-RANGS_MONTEE = {"majeure": 4, "mineure": 3, "correctif": 2, "digest": 1, "inconnue": 0}
+RANGS_MONTEE = {"majeure": 4, "mineure": 3, "correctif": 2, "digest": 1}
 
 
 def _nettoyer_version(jeton: str) -> str:
@@ -57,9 +57,12 @@ def _composants(jeton: str) -> list[int] | None:
     if texte[:1] in ("v", "V"):
         texte = texte[1:]
     morceaux = texte.split(".")
-    if not morceaux or any(not morceau.isdigit() for morceau in morceaux):
+    if any(not morceau.isdecimal() for morceau in morceaux):
         return None
-    return [int(morceau) for morceau in morceaux]
+    try:
+        return [int(morceau) for morceau in morceaux]
+    except ValueError:
+        return None
 
 
 def _type_d_une_paire(avant: str, apres: str) -> str:
@@ -85,12 +88,12 @@ def _type_d_une_paire(avant: str, apres: str) -> str:
 
 
 def type_de_montee(titre: str) -> str:
-    """Montée annoncée par le titre ; la plus forte si plusieurs paires."""
+    """Un groupe avec une version inconnue exige toujours une décision."""
     montees = [
         _type_d_une_paire(avant, apres)
         for avant, apres in PAIRE_DE_VERSIONS.findall(titre or "")
     ]
-    if not montees:
+    if not montees or "inconnue" in montees:
         return "inconnue"
     return max(montees, key=lambda montee: RANGS_MONTEE[montee])
 

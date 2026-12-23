@@ -65,6 +65,189 @@ class FauxJournal:
 
 
 class ExecutionScenario(unittest.TestCase):
+    def jouer(self, reponses: list[list[str]], etapes: list[dict], rotation: bool = False) -> int:
+        journal = FauxJournal(["ancienne confirmation", "ancienne erreur"])
+        def envoyer(commande: str) -> str:
+            if rotation:
+                journal.lignes.clear()
+            journal.lignes.extend(reponses.pop(0))
+            return "ok"
+
+        with redirect_stdout(io.StringIO()):
+            return scenario.executer_scenario({"nom": "curseur", "etapes": etapes}, envoyer, journal)
+
+    def test_chaque_commande_doit_obtenir_sa_confirmation(self) -> None:
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, attente]
+        self.assertEqual(1, self.jouer([["confirmation", "confirmation"], []], etapes))
+        self.assertEqual(0, self.jouer([["confirmation"], ["confirmation"]], etapes))
+
+    def test_completion_et_reapparition_apres_lecture_courte(self) -> None:
+        c = "fxserver-1 | 2026-12-22T12:30:45.123456789Z confirmation"
+        c2 = c.replace("fxserver-1", "fxserver")
+        ancien = "fxserver-1 | 2026-12-22T12:30:44Z ancien"
+        renomme = ancien.replace("fxserver-1", "fxserver")
+        h = "en-tete"
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, attente]
+        for apres_a, avant_b, apres_b, code in (
+            ([c], [c], [c + " terminee"], 1),
+            ([c], [c], [c, c + " terminee"], 0),
+            ([c], [c], [c2 + " terminee"], 1),
+            ([c], [c], [c2, c2 + " terminee"], 0),
+            ([ancien, c], [renomme], [renomme, c + " terminee"], 1),
+            ([ancien, c], [renomme.replace("44Z", "44.000Z")], [renomme, c2 + " terminee"], 1),
+            ([ancien, c], [renomme], [renomme, c2, c2 + " terminee"], 0),
+            ([h, "confirmation"], [h], [h, "confirmation"], 1),
+            ([h, "confirmation"], [h], [h, "confirmation", "confirmation"], 0),
+            ([h, "confirmation", "fin"], [h], [h, "confirmation", "fin"], 1),
+        ):
+            journal = iter([[], [], apres_a, avant_b, apres_b])
+            with self.subTest(lignes=apres_b), redirect_stdout(io.StringIO()):
+                self.assertEqual(code, scenario.executer_scenario(
+                    {"nom": "lecture courte", "etapes": etapes}, lambda _: "ok", journal.__next__,
+                ))
+
+    def test_erreur_ajoutee_a_la_derniere_confirmation_reste_visible(self) -> None:
+        c = "fxserver-1 | 2026-12-22T12:30:45.123456789Z confirmation"
+        etapes = [{"rcon": "A"}, {"attendre": "confirmation", "delai": 0}, {"rcon": "B"}, {"absent": "erreur"}]
+        self.assertEqual(1, self.jouer([[c], [c + " erreur"]], etapes, rotation=True))
+
+    def test_les_attentes_consomment_les_lignes_dans_l_ordre(self) -> None:
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, attente]
+        self.assertEqual(1, self.jouer([["confirmation"]], etapes))
+        self.assertEqual(0, self.jouer([["confirmation", "confirmation"]], etapes))
+        etapes[-1] = {"attendre": "suite", "delai": 0}
+        self.assertEqual(1, self.jouer([["suite", "confirmation"]], etapes))
+        self.assertEqual(0, self.jouer([["confirmation", "suite"]], etapes))
+
+    def test_rotation_et_absence_sur_toute_la_course(self) -> None:
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, {"absent": "erreur"}]
+        self.assertEqual(0, self.jouer([["confirmation"], ["suite"]], etapes, rotation=True))
+        self.assertEqual(1, self.jouer([["erreur", "confirmation"], ["suite"]], etapes, rotation=True))
+        self.assertEqual(1, self.jouer([["erreur", "confirmation"], ["suite"]], etapes))
+
+    def test_rotation_partielle_ne_rejoue_pas_les_lignes_retenues(self) -> None:
+        journal = FauxJournal(["début", "confirmation", "autre", "confirmation"])
+        def envoyer(commande: str) -> str:
+            journal.lignes[:] = ["confirmation", "autre", "confirmation", "nouveau"]
+            return "OK"
+
+        scenario_test = {"nom": "rotation", "etapes": [
+            {"rcon": "test"}, {"attendre": "nouveau", "delai": 0}, {"absent": "confirmation"},
+        ]}
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(0, scenario.executer_scenario(scenario_test, envoyer, journal))
+
+    def test_une_derniere_ligne_partielle_ne_rejoue_pas_les_precedentes(self) -> None:
+        confirmation = "fxserver-1 | 2026-12-22T12:30:45.123456789Z confirmation"
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, attente]
+        for suite in ([confirmation], [confirmation, "ligne terminée"]):
+            with self.subTest(suite=suite):
+                self.assertEqual(1, self.jouer([[confirmation, "ligne"], suite], etapes, rotation=True))
+
+    def test_une_confirmation_reapparue_apres_une_lecture_vide_reste_ancienne(self) -> None:
+        confirmation = "fxserver-1 | 2026-12-22T12:30:45.123456789Z confirmation"
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, {"rcon": "C"}, attente]
+        self.assertEqual(1, self.jouer([[confirmation], [], [confirmation]], etapes, rotation=True))
+        suivante = confirmation.replace("45.", "46.")
+        self.assertEqual(0, self.jouer([[confirmation], [], [confirmation, suivante]], etapes, rotation=True))
+
+    def test_une_ligne_horodatee_en_double_ne_valide_pas_la_commande_suivante(self) -> None:
+        confirmation = "fxserver-1 | 2026-12-22T12:30:45.123456789Z confirmation"
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, attente]
+        self.assertEqual(1, self.jouer([[confirmation], [confirmation]], etapes))
+        suivante = confirmation.replace("6789Z", "6790Z")
+        self.assertEqual(0, self.jouer([[confirmation], [suivante]], etapes))
+        meme_instant = confirmation + " B"
+        self.assertEqual(0, self.jouer([[confirmation], [meme_instant]], etapes))
+        autre_prefixe = confirmation.replace("fxserver-1", "fxserver")
+        self.assertEqual(1, self.jouer([[confirmation], [autre_prefixe]], etapes))
+        self.assertEqual(1, self.jouer([[confirmation, confirmation]], [{"rcon": "A"}, attente, attente]))
+
+    def test_une_ligne_ancienne_lue_en_retard_peut_signaler_une_erreur_sans_confirmer(self) -> None:
+        depart = "fxserver-1 | 2026-12-22T12:30:45.123456789Z début"
+        ancienne = "fxserver-1 | 2026-12-22T12:30:45.123456788Z erreur confirmation"
+        etapes = [{"rcon": "A"}, {"rcon": "B"}]
+        for controle in ({"attendre": "confirmation", "delai": 0}, {"absent": "erreur"}):
+            with self.subTest(controle=controle):
+                self.assertEqual(1, self.jouer([[depart], [ancienne]], [*etapes, controle]))
+
+    def test_relecture_partielle_sans_horodatage_ne_confirme_pas_a_nouveau(self) -> None:
+        attente = {"attendre": "confirmation", "delai": 0}
+        etapes = [{"rcon": "A"}, attente, {"rcon": "B"}, attente]
+        self.assertEqual(1, self.jouer([["confirmation", "fin"], ["confirmation"]], etapes, rotation=True))
+        self.assertEqual(1, self.jouer([["confirmation", "fin"], ["nouvel en-tête", "confirmation"]],
+                                       etapes, rotation=True))
+        self.assertEqual(0, self.jouer([["confirmation", "fin"], ["confirmation"]], etapes))
+
+    def test_une_lecture_longue_ne_valide_pas_une_confirmation_hors_delai(self) -> None:
+        temps = 0
+        journal = FauxJournal()
+
+        def lire():
+            nonlocal temps
+            temps += 2
+            return journal()
+
+        donnees = {"nom": "lecture lente", "etapes": [{"rcon": "A"}, {"attendre": "suite", "delai": 1}]}
+        with mock.patch.object(scenario.time, "monotonic", lambda: temps), redirect_stdout(io.StringIO()):
+            code = scenario.executer_scenario(donnees, FauxRcon(journal, ["suite"]), lire)
+        self.assertEqual(code, 1)
+
+    def test_diagnostics_docker_exclus_des_confirmations(self) -> None:
+        with mock.patch.object(scenario.subprocess, "run", return_value=mock.Mock(
+            returncode=0, stdout="ok\nSCRIPT ERROR\n", stderr="time=123 level=warning confirmation\n"
+        )) as lire:
+            self.assertEqual(["ok", "SCRIPT ERROR"], scenario._lire_journal_commandes())
+        self.assertEqual(lire.call_args.kwargs.get("stderr"), scenario.subprocess.PIPE)
+        self.assertIn("--timestamps", lire.call_args.args[0])
+
+    def test_ligne_intercalee_avant_une_confirmation_conservee_dans_l_historique(self) -> None:
+        reponses = [["confirmation"], ["erreur de la course", "confirmation", "suite"]]
+        etapes = [{"rcon": "A"}, {"attendre": "confirmation", "delai": 0}, {"rcon": "B"},
+                  {"attendre": "suite", "delai": 0}]
+        self.assertEqual(0, self.jouer(reponses.copy(), etapes, rotation=True))
+        self.assertEqual(1, self.jouer(reponses.copy(), [*etapes, {"absent": "erreur"}], rotation=True))
+        avant_la_commande = [*etapes[:-1], {"attendre": "erreur", "delai": 0}]
+        self.assertEqual(1, self.jouer(reponses.copy(), avant_la_commande, rotation=True))
+
+    def test_prefixe_variable_ne_rejoue_pas_une_confirmation(self) -> None:
+        for repetitions, nouvelle_ligne in ((1, False), (2, False), (1, True), (2, True)):
+            journal = FauxJournal(["avertissement 0"])
+            def envoyer(commande: str, repetitions=repetitions, nouvelle_ligne=nouvelle_ligne, journal=journal):
+                if commande == "A":
+                    journal.lignes[:] = ["avertissement 1"] + ["confirmation A"] * repetitions
+                else:
+                    journal.lignes[0] = "avertissement 2"
+                    if nouvelle_ligne:
+                        journal.ajouter("confirmation A")
+                return "OK"
+
+            confirmation = {"attendre": "confirmation A", "delai": 0}
+            test = {"nom": "préfixe variable", "etapes": [
+                {"rcon": "A"}, confirmation, {"rcon": "B"}, confirmation,
+            ]}
+            with self.subTest(n=repetitions, nouvelle=nouvelle_ligne), redirect_stdout(io.StringIO()):
+                self.assertEqual(int(not nouvelle_ligne), scenario.executer_scenario(test, envoyer, journal))
+
+    def test_echec_de_la_commande_de_journal_refuse(self) -> None:
+        with mock.patch.object(scenario.subprocess, "run", return_value=mock.Mock(
+            returncode=1, stdout="", stderr="indisponible"
+        )), redirect_stdout(io.StringIO()):
+            envoyer = mock.Mock(return_value="OK")
+            code = scenario.executer_scenario(
+                {"nom": "docker", "etapes": [{"rcon": "A"}]},
+                envoyer, scenario._lire_journal_commandes,
+            )
+        self.assertEqual(code, 1)
+        envoyer.assert_not_called()
+
     def test_scenario_nominal(self) -> None:
         journal = FauxJournal(["ligne ancienne SCRIPT ERROR"])
         rcon = FauxRcon(journal, ["[gf_attack] Lancement forcé : 3 joueur(s) de la file rejoignent la partie."])
@@ -190,6 +373,7 @@ class ValidationScenario(unittest.TestCase):
             {"nom": "x", "etapes": [{"rcon": 4}]},
             {"nom": "x", "etapes": [{"attendre": "x"}]},
             {"nom": "x", "etapes": [{"attendre": "x", "delai": "bientôt"}]},
+            {"nom": "x", "etapes": [{"attendre": "x", "delai": float("inf")}]},
             {"nom": "x", "etapes": [{"pause": -1}]},
             {"nom": "x", "etapes": ["rcon"]},
         ):

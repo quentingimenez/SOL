@@ -53,6 +53,19 @@ do
     T.check(evenements['gf_testbridge:rapport'] ~= nil, 'écoute du rapport')
     T.check(evenements['gf_testbridge:clientPret'] ~= nil, 'écoute du client prêt')
 
+    local n = #printed
+    sb.env.source = 23
+    local connectes = {}
+    sb.env.GetPlayers = function() return connectes end
+    for _, liste in ipairs({ {}, {'8'}, {'23', '25'} }) do
+        connectes = liste
+        evenements['gf_testbridge:clientPret'][1]()
+        T.equal(#printed, n, 'pas de signal sans le seul client attendu')
+    end
+    connectes = {'23'}
+    evenements['gf_testbridge:clientPret'][1]()
+    T.equal(printed[#printed], '[gf_testbridge] client prêt', 'aucun numéro de connexion dans le journal')
+
     evenements['gf_testbridge:rapport'][1]({
         page = 'gf_admin', action = 'status', etat = 'ferme', calques = 0, sommet = 'aucun',
     })
@@ -62,6 +75,50 @@ do
     local avant = #printed
     evenements['gf_testbridge:rapport'][1]({ page = 'gf_lobby' })
     T.equal(#printed, avant, 'rapport invalide ignoré')
+end
+
+-- Trajet complet de la console au client, puis du client au journal serveur.
+do
+    local connectes = { '7' }
+    local serveur, sorties, commandes = chargerServeur('true', {
+        GetPlayers = function() return connectes end,
+    })
+    local client = F.sandbox({ resource = 'gf_testbridge' })
+    client.env.exports.gf_ui = { GetLayers = function() return { count = 0 } end }
+    client:load(base .. 'protocol.lua')
+    client:load(base .. 'client.lua')
+    client.env.Wait = function() end
+    local requete = '0123456789abcdef0123456789abcdef'
+    local commande = commandes.gf_bridge.fn
+    commande(0, { 'close', 'gf_menu', requete })
+    local demande = serveur.sent[1]
+    T.equal(demande.nom, 'gf_testbridge:demande', 'demande transmise')
+    T.equal(demande.cible, 7, 'destinataire unique')
+    T.equal(demande.args[1].requete, requete, 'requête transmise au client')
+    client:emit(demande.nom, demande.args[1])
+    client:runThread(#client.threads)
+    local rapport = client.sent[1]
+    T.equal(rapport.nom, 'gf_testbridge:rapport', 'réponse au serveur')
+    T.equal(rapport.args[1].requete, requete, 'requête rendue par le client')
+    local journaliser = serveur.events[rapport.nom][1]
+    serveur.env.source = 7
+    journaliser(rapport.args[1])
+    T.equal(sorties[#sorties], '[gf_testbridge] page=gf_menu action=close etat=ferme calques=0 sommet=aucun requete='
+        .. requete, 'requête identifiable dans le journal')
+    local avant = #sorties
+    for _, liste in ipairs({ {}, { '8' }, { '7', '8' } }) do
+        connectes = liste
+        journaliser(rapport.args[1])
+        T.equal(#sorties, avant, 'aucun rapport sans le seul client attendu')
+    end
+    connectes = { '7' }
+    commande(0, { 'status', 'gf_admin' })
+    T.deepEqual(serveur.sent[2].args[1], { action = 'status', page = 'gf_admin' }, 'commande manuelle inchangée')
+    commande(0, { 'open', 'gf_menu', 'tronquée' })
+    T.equal(#serveur.sent, 2, 'aucune demande si la requête est invalide')
+    local fils = #client.threads
+    client:emit(demande.nom, { action = 'open', page = 'gf_menu', requete = 'tronquée' })
+    T.equal(#client.threads, fils, 'aucune ouverture pour une requête invalide')
 end
 
 -- whoami : identifiants du joueur unique, pour poser un principal admin local.

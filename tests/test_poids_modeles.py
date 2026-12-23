@@ -623,6 +623,10 @@ class AjoutArme(unittest.TestCase):
         self.assertEqual(0, code)
         # La limite de 4 Mo sur le disque (textures_lourdes) reste une règle à part.
         self.assertNotIn("forme 3D lourde", sortie)
+        self.assertIn("--accepter-textures-lourdes", sortie)
+        self.assertIn("refusé", sortie)
+        self.assertEqual(1, self.ajouter()[0])
+        self.assertEqual(0, self.ajouter("--accepter-textures-lourdes")[0])
 
     def test_modele_illisible_refuse(self) -> None:
         self.stream("w_ar_test.ydr", b"FXAP" + bytes(40))

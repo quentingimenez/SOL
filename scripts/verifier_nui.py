@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import math
 import os
 import re
 import shutil
@@ -28,6 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 RACINE = Path(__file__).resolve().parents[1]
 SCRIPTS = RACINE / "scripts"
@@ -43,7 +45,16 @@ ECART_CAPTURES = 5.5
 INTERVALLE_JOURNAL = 0.2
 LIGNE_PRET = "[gf_testbridge] prêt (développement)"
 LIGNE_DESACTIVE = "[gf_testbridge] désactivé"
-LIGNE_CLIENT = "[gf_testbridge] client prêt id="
+LIGNE_CLIENT = "[gf_testbridge] client prêt"
+COULEUR = re.compile(r"\x1b\[[0-9;]*m")
+# Format de gf_testbridge/protocol.lua. Les commandes manuelles sans
+# identifiant ne peuvent pas confirmer une requête du pilote.
+RAPPORT = re.compile(
+    r"\[gf_testbridge\] page=(?P<page>\w+) action=(?P<action>open|close|status) "
+    r"etat=(?P<etat>ouvert|ferme|echec|refus) calques=(?P<calques>0|[1-9]|[12][0-9]|3[0-2]) "
+    r"sommet=(?P<sommet>[\w-]+) requete=(?P<requete>[0-9a-f]{32})"
+    r'(?: detail="[^"]*")?'
+)
 MOTIFS_ERREUR = ("SCRIPT ERROR", "Error loading", "Failed to load")
 COMMANDE_JOURNAL = [
     "docker",
@@ -54,6 +65,7 @@ COMMANDE_JOURNAL = [
     "docker-compose.dev.yml",
     "logs",
     "--no-color",
+    "--timestamps",
     "fxserver",
 ]
 def _powershell() -> str:
@@ -79,20 +91,14 @@ COMMANDE_PROCESS = [
     "-Command",
     "[bool](Get-Process -Name 'FiveM*' -ErrorAction SilentlyContinue)",
 ]
-# FiveM refuse de démarrer hors de son propre dossier : -WorkingDirectory est
-# obligatoire, sinon le processus meurt avec « launched directly from the
-# shell or a web browser ».
+# Explorer lit le raccourci de façon asynchrone. La commande PowerShell
+# attend le premier processus avant de supprimer son fichier temporaire.
 COMMANDE_LANCEMENT = [
     POWERSHELL,
     "-NoProfile",
+    "-NonInteractive",
     "-Command",
-    (
-        "$exe = if ($env:GF_FIVEM_EXE) { $env:GF_FIVEM_EXE } "
-        "else { Join-Path $env:LOCALAPPDATA 'FiveM\\FiveM.exe' }; "
-        "Start-Process -FilePath $exe "
-        "-ArgumentList '+connect','127.0.0.1:30120' "
-        "-WorkingDirectory (Split-Path -Parent $exe)"
-    ),
+    (SCRIPTS / "lancer-client-nui.ps1").read_text(encoding="utf-8"),
 ]
 COMMANDE_FERMETURE = [
     POWERSHELL,
@@ -118,6 +124,7 @@ def _charger(nom: str, chemin: Path):
 fivem_rcon = _charger("fivem_rcon", SCRIPTS / "fivem_rcon.py")
 comparer_rendu = _charger("comparer_rendu", SCRIPTS / "comparer_rendu.py")
 journal_client = _charger("journal_client", SCRIPTS / "journal_client.py")
+from journal_course import JournalCourse  # noqa: E402
 
 
 class PrerequisManquant(Exception):
@@ -126,6 +133,20 @@ class PrerequisManquant(Exception):
 
 class ControleEchoue(Exception):
     """Contrôle NUI en échec : sortie 1."""
+
+
+@dataclass(frozen=True)
+class Requete:
+    page: str
+    action: str
+    identifiant: str = field(default_factory=lambda: uuid4().hex)
+
+    def confirmee(self, rapport: re.Match[str]) -> bool:
+        if (rapport["requete"], rapport["page"], rapport["action"]) != (self.identifiant, self.page, self.action):
+            return False
+        if self.action == "open":
+            return rapport["etat"] == "ouvert" and rapport["calques"] != "0" and rapport["sommet"] == self.page
+        return rapport["etat"] == "ferme" and rapport["calques"] == "0" and rapport["sommet"] == "aucun"
 
 
 @dataclass
@@ -144,7 +165,9 @@ class Verdict:
 class EtatCourse:
     """État mutable d'une seule course, jamais global."""
 
-    debut_journal: int = 0
+    journal: JournalCourse = field(default_factory=lambda: JournalCourse([]))
+    requetes: set[str] = field(default_factory=set)
+    demarrage_demande: bool = False
     debut_client: dict[str, tuple[int, int]] = field(default_factory=dict)
     client_lance: bool = False
     pages_ouvertes: list[str] = field(default_factory=list)
@@ -180,13 +203,16 @@ def _lire_journal_commandes() -> list[str]:
     """Lit le journal fxserver en utf-8 tolérant, ligne par ligne."""
     resultat = subprocess.run(
         COMMANDE_JOURNAL,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,  # seuls les journaux du serveur confirment les actions
         check=False,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
-    return ((resultat.stdout or "") + (resultat.stderr or "")).splitlines()
+    if resultat.returncode:
+        raise OSError(f"lecture du journal Docker impossible (code {resultat.returncode})")
+    return (resultat.stdout or "").splitlines()
 
 
 def _envoyer_rcon_reel(
@@ -216,11 +242,21 @@ def _client_actif() -> bool:
     resultat = subprocess.run(
         COMMANDE_PROCESS, capture_output=True, check=False, text=True
     )
-    return "True" in (resultat.stdout or "")
+    reponse = (resultat.stdout or "").strip()
+    if resultat.returncode or reponse not in ("True", "False"):
+        raise PrerequisManquant("Détection du client FiveM impossible.")
+    return reponse == "True"
 
 
-def _lancer_client() -> None:
-    subprocess.run(COMMANDE_LANCEMENT, capture_output=True, check=False, text=True)
+def _lancer_client() -> bool:
+    """Vrai seulement si le pilote a lui-même lancé le client."""
+    resultat = subprocess.run(
+        COMMANDE_LANCEMENT, capture_output=True, check=False, text=True, errors="replace"
+    )
+    reponse = (resultat.stdout or "").strip()
+    if resultat.returncode or reponse not in ("lance", "existant"):
+        raise PrerequisManquant("Lancement de FiveM impossible. Vérifie le chemin GF_FIVEM_EXE.")
+    return reponse == "lance"
 
 
 def _fermer_client() -> None:
@@ -375,23 +411,37 @@ class ContexteReel:
         return instant
 
 
+def _message_passerelle(ligne: str, etat: EtatCourse) -> tuple[str, re.Match[str] | None]:
+    """Isoler le message sans le préfixe du serveur et relever les échecs de cette course."""
+    _, balise, contenu = COULEUR.sub("", ligne).partition("[gf_testbridge] ")
+    message = (balise + contenu).rstrip()
+    if message.startswith(LIGNE_DESACTIVE):
+        raise PrerequisManquant("gf_testbridge est désactivé. Active la ressource en développement.")
+    rapport = RAPPORT.fullmatch(message)
+    if rapport and rapport["requete"] in etat.requetes and rapport["etat"] in ("refus", "echec"):
+        raise ControleEchoue(f"Rapport de la passerelle : {message}")
+    return message, rapport
+
+
 def _attendre(
-    texte: str, contexte, etat: EtatCourse, delai: float, indice: str
+    attendu: str | Requete, contexte, etat: EtatCourse, delai: float, indice: str
 ) -> None:
-    """Attend une ligne du journal apparue depuis le début de la course."""
+    """Consomme une confirmation de la commande courante."""
     echeance = time.monotonic() + delai
-    while True:
-        lignes = contexte.lire_journal()[etat.debut_journal :]
-        for ligne in lignes:
-            if "etat=refus" in ligne or "etat=echec" in ligne:
-                raise ControleEchoue(f"Rapport de la passerelle : {ligne.strip()}")
-            if texte in ligne:
+    while time.monotonic() < echeance:
+        lignes = contexte.lire_journal()
+        if time.monotonic() > echeance:
+            break
+        for ligne in etat.journal.suivantes(lignes):
+            message, rapport = _message_passerelle(ligne, etat)
+            if isinstance(attendu, str):
+                if message == attendu:
+                    return
+            elif rapport and attendu.confirmee(rapport):
                 return
-        if time.monotonic() >= echeance:
-            raise PrerequisManquant(
-                f"Délai de {delai:g} s dépassé en attendant {texte!r}. {indice}"
-            )
         contexte.dormir(min(INTERVALLE_JOURNAL, max(0.0, echeance - time.monotonic())))
+    texte = attendu if isinstance(attendu, str) else f"{attendu.action} {attendu.page}"
+    raise PrerequisManquant(f"Délai de {delai:g} s dépassé en attendant {texte!r}. {indice}")
 
 
 def _commande(contexte, texte: str) -> None:
@@ -404,12 +454,11 @@ def _commande(contexte, texte: str) -> None:
         )
 
 
-def _ligne_open(page: str) -> str:
-    return f"[gf_testbridge] page={page} action=open etat=ouvert"
-
-
-def _ligne_close(page: str) -> str:
-    return f"[gf_testbridge] page={page} action=close etat=ferme calques=0"
+def _commande_page(contexte, etat: EtatCourse, action: str, page: str) -> Requete:
+    demande = Requete(page, action)
+    etat.requetes.add(demande.identifiant)
+    _commande(contexte, f"gf_bridge {action} {page} {demande.identifiant}")
+    return demande
 
 
 def _test_page(
@@ -417,10 +466,10 @@ def _test_page(
 ) -> Verdict:
     """Ouvre, capture, ferme, capture et compare une page."""
     verdict = Verdict(page=page)
+    etat.journal.avant_commande(contexte.lire_journal())
     etat.pages_ouvertes.append(page)
-    _commande(contexte, f"gf_bridge open {page}")
     _attendre(
-        _ligne_open(page),
+        _commande_page(contexte, etat, "open", page),
         contexte,
         etat,
         options["delai"],
@@ -435,9 +484,9 @@ def _test_page(
             "et que la capture n'est pas trop proche de la précédente (5 s minimum)."
         )
 
-    _commande(contexte, f"gf_bridge close {page}")
+    etat.journal.avant_commande(contexte.lire_journal())
     _attendre(
-        _ligne_close(page),
+        _commande_page(contexte, etat, "close", page),
         contexte,
         etat,
         options["delai"],
@@ -469,22 +518,21 @@ def _test_page(
 
 def _nettoyer(contexte, options: dict, etat: EtatCourse) -> None:
     """Ferme les pages encore ouvertes, la passerelle et le client lancé ici."""
-    if not etat.debut_journal and not etat.pages_ouvertes and not etat.client_lance:
-        return
     for page in list(etat.pages_ouvertes):
         try:
-            _commande(contexte, f"gf_bridge close {page}")
-        except PrerequisManquant:
-            pass
-    try:
-        _commande(contexte, "stop gf_testbridge")
-    except PrerequisManquant:
-        pass
+            _commande_page(contexte, etat, "close", page)
+        except Exception as exc:  # conserver le diagnostic et poursuivre les autres fermetures
+            etat.erreurs.append(f"fermeture de {page} impossible : {exc}")
+    if etat.demarrage_demande:
+        try:
+            _commande(contexte, "stop gf_testbridge")
+        except Exception as exc:
+            etat.erreurs.append(f"arrêt de gf_testbridge impossible : {exc}")
     if etat.client_lance and not options["garder_client"]:
         try:
             contexte.fermer_client()
-        except OSError as exc:
-            print(f"fermeture du client impossible : {exc}", file=sys.stderr)
+        except Exception as exc:
+            etat.erreurs.append(f"fermeture du client impossible : {exc}")
 
 
 def _resume(etat: EtatCourse, dossier: Path) -> None:
@@ -517,32 +565,18 @@ def executer(
         dossier = valider_sortie(sortie, options.get("racine", RACINE))
         valider_pages(pages)
         dossier.mkdir(parents=True, exist_ok=True)
-        etat.debut_journal = len(contexte.lire_journal())
+        etat.journal = JournalCourse(contexte.lire_journal())
         etat.debut_client = (
             contexte.instant_client()
             if hasattr(contexte, "instant_client")
             else _instant_client()
         )
         _commande(contexte, "stop gf_testbridge")
+        etat.journal.avant_commande(contexte.lire_journal())
+        # La commande peut démarrer la passerelle même si sa réponse se perd.
+        etat.demarrage_demande = True
         _commande(contexte, "ensure gf_testbridge")
-
-        echeance = time.monotonic() + options["delai"]
-        while True:
-            lignes = contexte.lire_journal()[etat.debut_journal :]
-            if any(LIGNE_DESACTIVE in ligne for ligne in lignes):
-                raise PrerequisManquant(
-                    "gf_testbridge est désactivé : active la ressource dans la "
-                    "configuration de développement avant de relancer le pilote."
-                )
-            if any(LIGNE_PRET in ligne for ligne in lignes):
-                break
-            if time.monotonic() >= echeance:
-                raise PrerequisManquant(
-                    f"Délai de {options['delai']:g} s dépassé : ligne "
-                    f"{LIGNE_PRET!r} absente du journal. Vérifie le chargement "
-                    "de gf_testbridge."
-                )
-            contexte.dormir(INTERVALLE_JOURNAL)
+        _attendre(LIGNE_PRET, contexte, etat, options["delai"], "Vérifie le chargement de gf_testbridge.")
 
         if not contexte.client_actif():
             if options["sans_client"]:
@@ -550,11 +584,8 @@ def executer(
                     "Aucun client FiveM détecté et --sans-client est actif : "
                     "lance le client puis relance le pilote sans --sans-client."
                 )
-            contexte.lancer_client()
-            etat.client_lance = True
-            # Start-Process ne dit pas si le client a survécu : FiveM peut
-            # refuser un lancement indirect (« This application should be
-            # launched directly from the shell or a web browser »).
+            # Un autre lancement peut survenir entre détection et ouverture.
+            etat.client_lance = contexte.lancer_client()
             demarre = False
             for _ in range(10):
                 if contexte.client_actif():
@@ -581,14 +612,14 @@ def executer(
             verdict = _test_page(page, contexte, options, etat, dossier)
             etat.verdicts.append(verdict)
 
-        lignes = contexte.lire_journal()[etat.debut_journal :]
-        for ligne in lignes:
+        etat.journal.actualiser(contexte.lire_journal())
+        for ligne in etat.journal.historique:
+            # Un refus peut suivre la première confirmation, pendant une capture.
+            _message_passerelle(ligne, etat)
             if any(motif in ligne for motif in MOTIFS_ERREUR):
                 etat.erreurs.append(f"serveur : {ligne.strip()}")
         for ligne in contexte.erreurs_client():
             etat.erreurs.append(f"client : {ligne}")
-        if etat.erreurs:
-            code = 1
     except PrerequisManquant as exc:
         print(f"Prérequis manquant : {exc}", file=sys.stderr)
         code = 2
@@ -601,7 +632,7 @@ def executer(
     finally:
         _nettoyer(contexte, options, etat)
         _resume(etat, dossier)
-    return code
+    return code or int(bool(etat.erreurs))
 
 
 class _Analyseur(argparse.ArgumentParser):
@@ -639,10 +670,10 @@ def main(argv: list[str] | None = None) -> int:
     analyseur.add_argument("--verbeux", action="store_true")
     args = analyseur.parse_args(argv)
 
-    if args.seuil < 0 or args.seuil > 1:
+    if not 0 <= args.seuil <= 1:
         print("Erreur : --seuil doit être compris entre 0 et 1.", file=sys.stderr)
         return 2
-    if args.delai <= 0:
+    if not math.isfinite(args.delai) or args.delai <= 0:
         print("Erreur : --delai doit être strictement positif.", file=sys.stderr)
         return 2
     try:

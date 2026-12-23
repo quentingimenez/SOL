@@ -8,6 +8,21 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - GetPublicProfile
   - LogAction
 - Exports consommés
+  - gf_core:Bannir
+  - gf_core:BannirHorsLigne
+  - gf_core:Debannir
+  - gf_core:DefinirRole
+  - gf_core:Freeze
+  - gf_core:GetMode
+  - gf_core:GetTeam
+  - gf_core:GetWeaponCatalog
+  - gf_core:ListerBans
+  - gf_core:Notify
+  - gf_core:Peut
+  - gf_core:PeutAvertir
+  - gf_core:Roles
+  - gf_core:SetMode
+  - gf_core:Spawn
   - gf_db:Pret
   - gf_inventory:GiveVehicleToLocker
   - gf_inventory:GiveWeaponToLocker
@@ -63,7 +78,22 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - StartTestRound
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:BuildWeaponList
+  - gf_core:DeleteVehicle
+  - gf_core:Freeze
+  - gf_core:GetMode
+  - gf_core:GetOwnedWeapons
+  - gf_core:GetSelectionSettings
+  - gf_core:GetTeam
+  - gf_core:GiveWeapons
+  - gf_core:Notify
+  - gf_core:Peut
   - gf_core:RegisterMode
+  - gf_core:ResolveSelection
+  - gf_core:SetMode
+  - gf_core:SetProtected
+  - gf_core:SetTeam
+  - gf_core:Spawn
   - gf_lobby:ForceLaunchQueue
   - gf_lobby:GetCfxProfile
   - gf_maps:GetActiveMaps
@@ -222,6 +252,7 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_vehicles
 - Dette
   - cycle:gf_admin
+  - cycle:gf_vehicles
 
 ## gf_db
 
@@ -272,7 +303,15 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - AllowDamage
   - PrepareMatch
 - Exports consommés
-  - Aucun.
+  - gf_core:BuildWeaponList
+  - gf_core:GetMode
+  - gf_core:Peut
+  - gf_core:RegisterMode
+  - gf_core:ResolveSelection
+  - gf_core:SetMode
+  - gf_core:SetTeam
+  - gf_core:Spawn
+  - gf_core:UpdateWeapons
 - Événements émis
   - gf:matchEnded
   - gf:modeKill
@@ -305,6 +344,13 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - GiveWeaponToLocker
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:GetMode
+  - gf_core:GetOwnedWeapons
+  - gf_core:GetWeaponCatalog
+  - gf_core:Notify
+  - gf_core:OwnsWeapon
+  - gf_core:Peut
+  - gf_core:ResolveSelection
   - gf_db:Pret
   - gf_lobby:RestoreLobbyWorld
   - gf_redzone:CanChangeWeapons
@@ -510,6 +556,9 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - GetMaps
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:Notify
+  - gf_core:Peut
+  - gf_core:SetMode
   - gf_ui:PopLayer
   - gf_ui:PushLayer
 - Événements émis
@@ -633,10 +682,20 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - CasierAutorise
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:BuildWeaponList
   - gf_core:DeleteModeVehicle
+  - gf_core:GetEquippedWeapons
+  - gf_core:GetMode
   - gf_core:GetModeVehicle
+  - gf_core:GetSelectionSettings
   - gf_core:GiveModeVehicle
+  - gf_core:Notify
+  - gf_core:Peut
   - gf_core:RegisterMode
+  - gf_core:ResolveSelection
+  - gf_core:SetMode
+  - gf_core:SetProtected
+  - gf_core:Spawn
   - gf_core:UpdateWeapons
   - gf_killcam:RemainingMs
   - gf_maps:GetActiveMaps
@@ -680,6 +739,8 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
 - Exports consommés
   - gf_admin:LogAction
   - gf_core:GetWeaponThumbList
+  - gf_core:Notify
+  - gf_core:Peut
   - gf_ui:PopLayer
   - gf_ui:PushLayer
 - Événements émis
@@ -746,6 +807,8 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - Get
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:Notify
+  - gf_core:Peut
   - gf_vehicles:ApplyCustom
 - Événements émis
   - Aucun.
@@ -800,6 +863,8 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - SanitizeCustom
 - Exports consommés
   - gf_admin:LogAction
+  - gf_core:Notify
+  - gf_core:Peut
   - gf_thumbs:Get
   - gf_ui:PopLayer
   - gf_ui:PushLayer
@@ -824,7 +889,9 @@ Ce document est généré par `python scripts/contrats.py --doc` : il ne se modi
   - gf_thumbs
 - Dette
   - cycle:gf_admin
+  - cycle:gf_core
   - cycle:gf_thumbs
+  - dependance-cachee:gf_core
 
 ## gf_weapons
 

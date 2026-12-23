@@ -22,7 +22,26 @@ sur le poste de développement avec Docker.
 | Sécurité et modèle de menaces | En place dans la suite, Gitleaks, `DistributionClient`, essais de préparation et de [comparaison avec un export privé](protection-addons.md), y compris les fichiers de travail présents dans les deux copies et les données de jeu manquantes ou modifiées. Tout fichier fourni au joueur est considéré comme copiable. `lua5.4 tests/lua/screen_server_test.lua` vérifie les droits, la cible et les paquets tardifs ou mal formés. Pour les clips, `lua5.4 tests/lua/killcam_server_test.lua` couvre les droits et les changements de connexion, `node --test tests/js/killcam_lecteur.test.js` vérifie les limites vidéo avant décodage |
 | Performance et charge | `lua5.4 tests/lua/net_guard_test.lua` simule 20 000 demandes de création réparties entre huit joueurs et contrôle les plafonds et la reprise. `lua5.4 tests/lua/screen_flux_test.lua` vérifie le budget du direct avec le débit de la killcam sur 1 991 limites de réception et le coût inchangé en fragments des 130 496 tailles de lots possibles. Le test `node --test tests/js/screen_direct.test.js` rejoue les arrivées de lots en désordre et mesure les pauses. La suite exécute aussi `node --test tests/js/killcam_performance.test.js` sur un WebM de 2 Mo et `lua5.4 tests/lua/killcam_server_test.lua` avec 300 identifiants, 150 tickets et un fichier partagé. La capacité du serveur réel reste à mesurer |
 | Intégration | En place dans la suite, `lua5.4 tests/lua/screen_client_test.lua` relie deux clients Lua et le serveur pendant 60 secondes simulées. La pile d'interfaces est couverte par `lua5.4 tests/lua/screen_calque_test.lua` et les transitions du lobby par `lua5.4 tests/lua/lobby_scene_test.lua`. Sur le serveur du smoke, `docker compose logs fxserver` doit confirmer que gf_db a mis le schéma à jour |
-| Régression visuelle | Sur Windows avec FiveM, `python scripts/verifier_nui.py`. Avec un client de test déjà ouvert, `python scripts/verifier_nui.py --sans-client` prend aussi des captures. Les captures peuvent produire un clignotement noir sur le poste |
+| Régression visuelle | Sur Windows avec FiveM, `python scripts/verifier_nui.py`. Avec un client de test déjà ouvert, `python scripts/verifier_nui.py --sans-client` prend aussi des captures. Les captures peuvent produire un clignotement noir sur le poste. Le test `python3 -B -m unittest tests.test_verifier_nui` simule le client. Sur Windows, `pwsh -NoProfile -File tests/windows/lancement-nui.ps1` vérifie le raccourci temporaire avec un lanceur simulé. |
+
+## Import des modèles et contrôles de développement
+
+La suite `python3 -B -m unittest discover -s tests` couvre les cas suivants.
+
+- `test_imports_modeles.py` et `test_installer_carspack.py` font échouer
+  la préparation, le renommage ou la relecture. L’ancien modèle doit rester
+  utilisable même si une source change ou si un fichier installé disparaît.
+- `test_contrats.py` vérifie les alias locaux, les affectations groupées et
+  les champs de tableaux utilisés avec des exports dans un même fichier Lua.
+- `test_scenario.py` et `test_verifier_nui.py` simulent des réponses
+  tardives, un journal tronqué et une rotation des journaux. Le pilote
+  exige la réponse complète à sa propre commande. Les commandes libres
+  sans identifiant restent tributaires de la chronologie du journal.
+
+`lua5.4 tests/lua/testbridge_protocol_test.lua` et
+`lua5.4 tests/lua/testbridge_server_test.lua` vérifient le format des
+rapports et la restriction à un seul client. Le test Windows du tableau
+emploie un lanceur simulé. Les captures en jeu restent un essai distinct.
 
 ## Tests de performance inclus dans la suite
 

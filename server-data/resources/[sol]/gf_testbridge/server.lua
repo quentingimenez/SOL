@@ -49,23 +49,35 @@ RegisterCommand('gf_bridge', function(source, args)
         end
         return
     end
-    local page = args[2]
+    local page, requete = args[2], args[3]
     if not GfTestbridge.estPage(page) then
         print(('[gf_testbridge] page inconnue. Pages valides : %s')
             :format(table.concat(GfTestbridge.PAGES, ', ')))
         return
     end
+    if not GfTestbridge.requeteValide(requete) then
+        print('[gf_testbridge] identifiant de requête invalide')
+        return
+    end
     TriggerClientEvent('gf_testbridge:demande', tonumber(joueurs[1]), {
         page = page,
         action = action,
+        requete = requete,
     })
 end, true)
 
+local function clientUnique(src)
+    local joueurs = GetPlayers()
+    return #joueurs == 1 and tonumber(joueurs[1]) == tonumber(src)
+end
+
 RegisterNetEvent('gf_testbridge:clientPret', function()
-    print(('[gf_testbridge] client prêt id=%d'):format(source))
+    if not clientUnique(source) then return end
+    print('[gf_testbridge] client prêt')
 end)
 
 RegisterNetEvent('gf_testbridge:rapport', function(rapport)
+    if not clientUnique(source) then return end
     local ligne = GfTestbridge.ligne(rapport)
     if ligne then print(ligne) end
 end)

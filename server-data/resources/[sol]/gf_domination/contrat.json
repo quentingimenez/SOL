@@ -4,7 +4,17 @@
     "AllowDamage",
     "PrepareMatch"
   ],
-  "consomme": [],
+  "consomme": [
+    "gf_core:BuildWeaponList",
+    "gf_core:GetMode",
+    "gf_core:Peut",
+    "gf_core:RegisterMode",
+    "gf_core:ResolveSelection",
+    "gf_core:SetMode",
+    "gf_core:SetTeam",
+    "gf_core:Spawn",
+    "gf_core:UpdateWeapons"
+  ],
   "emet": [
     "gf:matchEnded",
     "gf:modeKill"

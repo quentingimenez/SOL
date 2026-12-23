@@ -533,6 +533,20 @@ class SuiviDependabot(unittest.TestCase):
         )
         self.assertEqual(suivre_dependabot.type_de_montee(titre), "majeure")
 
+    def test_decision_si_une_seule_paire_du_groupe_pose_question(self) -> None:
+        digest = "a from abcdef0123 to 0123abcdef"
+        for premiere, seconde, attendu in (
+            ("a from main to next", "b from 1.0.1 to 1.0.2", "inconnue"),
+            ("a from main to next", "b from 1 to 2", "inconnue"),
+            (digest, "b from 1 to 2", "majeure"),
+        ):
+            for a, b in ((premiere, seconde), (seconde, premiere)):
+                titre = f"bump {a} and {b}"
+                with self.subTest(titre=titre):
+                    pr = pr_dependabot(title=titre)
+                    self.assertEqual(suivre_dependabot.type_de_montee(titre), attendu)
+                    self.assertEqual(suivre_dependabot.action(pr, self.AUJOURDHUI)[0], "decider")
+
     def test_etat_checks_vert(self) -> None:
         rollup = [
             check_run("Qualité du dépôt"),
