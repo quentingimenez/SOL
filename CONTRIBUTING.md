@@ -181,7 +181,7 @@ Au-delà de ~400 lignes modifiées, découpe.
 - La branche est supprimée automatiquement après fusion.
 - Ne jamais forcer l'envoi (`git push --force`) sur `main`.
 - Si `main` casse malgré tout : on **annule** par une pull request de revert
-  (`git revert -m 1 <sha>`), puis on analyse tranquillement. On ne « répare »
+  (`git revert <sha>`), puis on analyse tranquillement. On ne « répare »
   pas `main` par un commit direct.
 
 ## 9. CI : ce qui est bloquant

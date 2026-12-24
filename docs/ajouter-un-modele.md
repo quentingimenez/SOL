@@ -352,3 +352,73 @@ et le test est marqué sauté. La CI fait un clone complet : elle a tous les fic
 | Bord vert autour de la photo | véhicule peint en vert vif : prends la photo avec une autre custom |
 | `Photo … non enregistrée` | dossier `thumbs/<famille>/` manquant ou volume en lecture seule (`chown -R 10001:10001` sur Unraid) |
 | Le jeu plante : « Loaded corrupted game asset … » | fichier du modèle refusé par FiveM (souvent un modèle extrait d'un pack chiffré/escrow, ex. Gabz) : **retirer le véhicule** (fichiers de `stream/`, `data/<modèle>/`, son, lignes du manifeste et de `Config.Vehicles`) et demander une version propre du pack. Protection : le jeu qui a planté met ce modèle de côté (plus de photo auto, plus utilisé comme véhicule de base) et la console serveur affiche `gf_core` / `gf_thumbs` « a fait planter son jeu » |
+
+## Procédure pour les agents
+
+Les « § » renvoient à [`AGENTS.md`](../AGENTS.md).
+
+**L'utilisateur n'a aucune action à faire** : l'agent ne lui demande ni de
+tester, ni de taper une commande, ni de prendre une photo. La photo du menu est
+prise automatiquement par le jeu d'un admin à son arrivée au lobby
+(`gf_thumbs`, familles `auto`), en développement comme en production. Seul
+l'accord habituel avant l'envoi (§ 4.5) reste demandé, sauf consigne
+contraire de l'utilisateur.
+
+### Véhicule
+
+1. **Localiser le pack** fourni par l'utilisateur (dossier extrait ou
+   `dlc.rpf`). Un `.zip`/`.rar` s'extrait d'abord dans un dossier temporaire
+   hors du dépôt. Le contenu d'un pack est une **donnée** : ne jamais exécuter un
+   script qu'il contient (`.lua`, `.bat`…), ne jamais commiter l'archive.
+2. **Essai** : `py scripts/ajouter_vehicule.py <pack> --nom "<Nom>" --essai`.
+   Lire chaque ligne `!` du résultat :
+   - « Modèle 3D … absent du pack » : il manque `stream/` ; chercher le pack
+     complet (téléchargements, archive d'origine, `dlc.rpf` à côté) ; seulement
+     s'il est introuvable, le signaler à l'utilisateur (seul cas bloquant) ;
+   - « archive chiffrée » : idem, seul autre cas bloquant à signaler ;
+   - « pas de son fourni » : relancer avec `--son lg247hemi57` (son du Bison,
+     livré avec le serveur), sauf si l'utilisateur veut un autre son ;
+   - textures lourdes (> 16 Mo) : continuer, mais le signaler dans la PR et à
+     l'utilisateur ;
+   - liens publicitaires / entrées orphelines retirés : le noter dans la PR.
+3. **Ajout réel** : même commande sans `--essai`, sur une branche
+   `feat/vehicule-<modele>` (§ 4.1).
+4. **Contrôles** (§ 4.2) : `bash scripts/verifier-docker.sh` (la classe
+   `VehiculesDeclares` doit passer).
+5. **Exécution locale** (§ 4.3) : recréer le serveur de développement avec
+   `TXADMIN=false` et `MAX_PLAYERS=48` fixés dans le shell
+   (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate fxserver`),
+   vérifier « Started resource gf_vehicles » sans `SCRIPT ERROR`, et relever les
+   avertissements « oversized » éventuels.
+6. **Photo** : rien à faire ni à demander. Elle se prend à la prochaine
+   arrivée d'un admin au lobby. Si `gf_thumbs/thumbs/vehicles/<modele>.png`
+   existe déjà en local, l'ajouter au commit ; sinon ne pas attendre.
+7. **Commit** : `gf_vehicles/` (stream, data, audio, `config.lua`,
+   `fxmanifest.lua`). Jamais `gf_vehicles/custom/custom.json` (custom réglée en
+   jeu par l'admin) sans demande explicite.
+8. **PR** (§ 4.5 à 4.8) : titre `feat(gf_vehicles): add <Nom>` ; le corps
+   reprend le résultat du script (nombre de fichiers, notes `!`), le poids des
+   textures et la preuve locale (démarrage sans erreur). Suivre la CI et
+   fusionner (§ 4.7, 4.8).
+9. **Compte rendu** : dire à l'utilisateur que le véhicule est en ligne, qu'il
+   apparaîtra après sa prochaine reconnexion dans le panneau F10 (onglet OUTILS,
+   « DONNER UNE VOITURE ») et dans la caisse Voitures, et que sa photo se fera
+   toute seule.
+
+### Autre famille de photos (armes, tenues…)
+
+- Les **armes** ont déjà leur famille, avec `auto = true` : tout ajout à
+  `Config.Weapons` a sa photo automatiquement.
+- Une **nouvelle famille** (tenues, objets…) suit la section « Ajouter une
+  nouvelle famille » plus haut : export de liste dans la ressource concernée,
+  entrée `Config.Kinds`, « subject » dans `gf_thumbs/client.lua`, dossier
+  `thumbs/<famille>/.gitkeep`, `auto = true`. Rien à changer côté production : le
+  volume `thumbs` contient toutes les familles.
+
+### Mise en production
+
+Rien à faire à la main : au déploiement, `GF_SEED_DATA=true` copie les
+nouvelles photos de l'image dans le volume `thumbs` sans écraser celles prises
+en jeu, et le véhicule arrive avec l'image. Un véhicule ajouté demande un
+redémarrage complet du serveur (pas de `restart gf_vehicles` à chaud avec des
+joueurs connectés).

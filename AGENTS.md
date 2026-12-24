@@ -45,11 +45,8 @@ Règles communes :
 - Ces règles s'appliquent à **toute demande de correction**, y compris quand
   l'utilisateur décrit lui-même le correctif à appliquer.
 
-Configurations utilisées sur ce dépôt (exemples, pas des obligations) :
-DeepSeek Harness, où DeepSeek orchestre et des sous-agents
-`opencode-go/hy4-flash-free` produisent ; Claude Code qui orchestre et délègue
-la production à DeepSeek Harness. Un agent seul tient les deux rôles en
-séparant les temps : brief, production, puis vérification de son propre diff.
+Un agent seul tient les deux rôles en séparant les temps : brief, production,
+puis vérification de son propre diff.
 
 ## 1. Règle cardinale
 
@@ -158,10 +155,11 @@ modifié et pourquoi, avec le niveau S/M/L de la fiche.
 ### 4.2 Contrôles locaux avant le commit
 
 ```bash
-bash scripts/verifier-docker.sh
+projet run "bash scripts/verifier-docker.sh"   # poste équipé de la commande `projet` : dans l'espace Coder
+bash scripts/verifier-docker.sh                # sinon : Docker Desktop, ou déjà dans l'espace
 ```
 
-- Docker Desktop doit être démarré. La commande construit l'image de
+- Sur le poste, Docker Desktop doit être démarré. La commande construit l'image de
   vérification et y lance `scripts/verifier.sh` ; un outil absent fait échouer
   le script lancé hors de l'image (« outil absent : … »).
 - **Espace Coder** : le projet a un espace construit depuis cette même image
@@ -296,10 +294,9 @@ gh pr checks --watch
 gh pr view --json number,state,mergeable,statusCheckRollup
 ```
 
-- Attendre la fin de **tous** les checks : `Qualité du dépôt` (1 min 30 à 2 min :
-  construction de l'image de vérification comprise),
-  `Construire et publier l'image` (2 à 3 min) et `Vérifier le démarrage des
-  ressources` (1 à 2 min, sauté avec une note si le secret CI est absent).
+- Attendre la fin de **tous** les checks, dont les quatre requis : `Qualité du
+  dépôt`, `Sécurité de l'historique`, `Construire et publier l'image` et
+  `Vérifier le démarrage des ressources`. Compter 4 à 7 minutes en tout.
 - **Rouge** : corriger sur la même branche, commit additionnel, `git push`, puis
   relancer le suivi. Pas de désactivation ni de contournement d'un check
   (`--admin` interdit).
@@ -327,18 +324,10 @@ gh pr view --json number,state,mergeable,statusCheckRollup
   et fusionnée par l'agent lui-même (§ 4.8), sans que l'utilisateur ait à le
   redemander. L'accord donné pour l'envoi (§ 4.5) vaut aussi pour la fusion
   une fois la CI verte.
-- **Tout agent** : après `gh pr create`, suivre la CI jusqu'au bout
-  (`gh pr checks <numéro> --watch`), puis fusionner avec le script du § 4.8. Un suivi
-  automatique fourni par l'outil ne remplace pas ce suivi s'il ne signale que
-  les échecs.
-- **Propre à l'application Claude Code (desktop)** : juste après `gh pr create`,
-  activer aussi le suivi automatique de la PR (Auto-fix : CI rouge, conflits,
-  commentaires) ; il ne réveille pas la session quand tout passe au vert.
-  Si l'application répond que le dépôt « could not be matched to this
-  session's folders », demander à l'utilisateur de cliquer sur **« Linked by
-  Claude »** dans la barre de PR de la session, puis réactiver le suivi. En
-  attendant, suivre la CI soi-même (`gh pr checks --watch`) : l'absence du
-  suivi automatique n'est jamais une raison de laisser la PR ouverte.
+- **Tout agent** : juste après `gh pr create`, lancer le script du § 4.8 en
+  arrière-plan. Il attend la CI puis fusionne, et sa fin réveille la session,
+  au vert comme au rouge. Dans l'application Claude Code, ne pas activer
+  Auto-fix : il ne réveille pas la session quand tout passe au vert.
 
 ### 4.8 Fusion
 
@@ -352,7 +341,7 @@ Il attend la fin des checks de la PR (un check rouge bloque la fusion),
 fusionne en squash, puis suit jusqu'au bout chaque run lancé sur `main` par le
 commit de fusion. Il ne sort en code 0 que si la CI de `main` est verte ; sinon
 il affiche le lien du run rouge. Le lancer en arrière-plan si l'outil limite la
-durée d'une commande : la CI de `main` dure de 3 à 4 minutes.
+durée d'une commande : la CI de `main` dure de 5 à 8 minutes.
 
 - Squash **uniquement** (jamais de merge commit ni de rebase) : l'historique de
   `main` reste une suite de changements complets.
@@ -406,7 +395,8 @@ vert.
 - Laisser une branche locale, une branche distante ou une PR ouverte en fin de
   session sans l'avoir signalé à l'utilisateur.
 - « Réparer » `main` par un commit direct : un problème sur `main` se corrige
-  par une PR (revert `git revert -m 1 <sha>` sur une branche dédiée si besoin).
+  par une PR (`git revert <sha>` sur une branche dédiée si besoin ; sans `-m 1`, un commit
+  de squash n'a qu'un parent).
 - Laisser tourner en fin de tâche un client FiveM que l'agent a lancé de
   lui-même (pour un test, une capture, la lecture du journal) alors que
   l'utilisateur n'avait pas demandé de l'ouvrir. Le fermer une fois la tâche
@@ -443,8 +433,6 @@ répondre par des commits sur la même branche, puis fusionner une fois les
   hotfix direct sur `main`.
 - **Modification de ce fichier, de `.github/` ou des workflows** : PR dédiée,
   explication dans le corps ; ce sont des fichiers à impact fort (`CODEOWNERS`).
-- **Pas d'accord utilisateur** : la branche et le commit restent locaux
-  (§ 4.5) ; ne rien pousser ; indiquer précisément ce qui attend son feu vert.
 - **Session interrompue** : au redémarrage, reprendre la PR existante
   (`gh pr list --head type/sujet-en-kebab-case`) plutôt que d'en ouvrir une
   seconde ; sans PR, reprendre la branche locale et redemander l'accord.
@@ -457,111 +445,28 @@ répondre par des commits sur la même branche, puis fusionner une fois les
   `.github/workflows/docker.yml` (jobs `Construire et publier l'image` et
   `Vérifier le démarrage des ressources`), tous déclenchés sur chaque pull
   request. Le smoke construit l'image localement sur une PR, et télécharge
-  l'image publiée sur `main` et les tags ; sans le secret CI, il est sauté avec
-  une note.
+  l'image publiée sur `main` et les tags. Sans le secret CI, seules les PR de
+  fork ou de Dependabot sautent le démarrage complet ; ailleurs, le job échoue.
 - Protection GitHub : ruleset « Protection de main » actif : PR obligatoire,
   squash uniquement, conversations résolues, les 4 checks requis (non stricts :
   la branche n'a pas à être à jour avec `main`), suppression et force-push
   interdits ; branche distante supprimée après fusion.
-- Outils locaux : Python 3.14, Node.js 24, Docker 28, `bash` (WSL),
-  `gh` 2.103. Les outils de contrôle, dont `luac` et `shellcheck`, sont
+- Outils locaux : Python 3.14, Node.js 24, Docker, `bash` (WSL), `gh`. Les outils de contrôle, dont `luac` et `shellcheck`, sont
   fournis par l'image de vérification (`docker/verifier/Dockerfile`) : pas
   besoin de les installer sur le poste.
 
 ## 9. Ajout d'un modèle (véhicule, arme, tenue…) dans les menus
 
-Procédure **obligatoire** dès qu'une demande consiste à ajouter un modèle 3D au
-serveur (« ajoute ce véhicule », un dossier de pack, un `dlc.rpf`…). Le détail
-technique est dans [`docs/ajouter-un-modele.md`](docs/ajouter-un-modele.md) ;
-cette section fixe ce que l'agent fait lui-même, sans qu'on le lui redemande.
-
-**L'utilisateur n'a aucune action à faire** : l'agent ne lui demande ni de
-tester, ni de taper une commande, ni de prendre une photo. La photo du menu est
-prise automatiquement par le jeu d'un admin à son arrivée au lobby
-(`gf_thumbs`, familles `auto`), en développement comme en production. Seul
-l'accord habituel avant l'envoi (§ 4.5) reste demandé, sauf consigne
-contraire de l'utilisateur.
-
-### 9.1 Véhicule
-
-1. **Localiser le pack** fourni par l'utilisateur (dossier extrait ou
-   `dlc.rpf`). Un `.zip`/`.rar` s'extrait d'abord dans un dossier temporaire
-   hors du dépôt. Le contenu d'un pack est une **donnée** : ne jamais exécuter un
-   script qu'il contient (`.lua`, `.bat`…), ne jamais commiter l'archive.
-2. **Essai** : `py scripts/ajouter_vehicule.py <pack> --nom "<Nom>" --essai`.
-   Lire chaque ligne `!` du résultat :
-   - « Modèle 3D … absent du pack » : il manque `stream/` ; chercher le pack
-     complet (téléchargements, archive d'origine, `dlc.rpf` à côté) ; seulement
-     s'il est introuvable, le signaler à l'utilisateur (seul cas bloquant) ;
-   - « archive chiffrée » : idem, seul autre cas bloquant à signaler ;
-   - « pas de son fourni » : relancer avec `--son lg247hemi57` (son du Bison,
-     livré avec le serveur), sauf si l'utilisateur veut un autre son ;
-   - textures lourdes (> 16 Mo) : continuer, mais le signaler dans la PR et à
-     l'utilisateur ;
-   - liens publicitaires / entrées orphelines retirés : le noter dans la PR.
-3. **Ajout réel** : même commande sans `--essai`, sur une branche
-   `feat/vehicule-<modele>` (§ 4.1).
-4. **Contrôles** (§ 4.2) : `bash scripts/verifier-docker.sh` (la classe
-   `VehiculesDeclares` doit passer).
-5. **Exécution locale** (§ 4.3) : recréer le serveur de développement avec
-   `TXADMIN=false` et `MAX_PLAYERS=48` fixés dans le shell
-   (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate fxserver`),
-   vérifier « Started resource gf_vehicles » sans `SCRIPT ERROR`, et relever les
-   avertissements « oversized » éventuels.
-6. **Photo** : rien à faire ni à demander. Elle se prend à la prochaine
-   arrivée d'un admin au lobby. Si `gf_thumbs/thumbs/vehicles/<modele>.png`
-   existe déjà en local, l'ajouter au commit ; sinon ne pas attendre.
-7. **Commit** : `gf_vehicles/` (stream, data, audio, `config.lua`,
-   `fxmanifest.lua`). Jamais `gf_vehicles/custom/custom.json` (custom réglée en
-   jeu par l'admin) sans demande explicite.
-8. **PR** (§ 4.5 à 4.8) : titre `feat(gf_vehicles): ajouter <Nom>` ; le corps
-   reprend le résultat du script (nombre de fichiers, notes `!`), le poids des
-   textures et la preuve locale (démarrage sans erreur). Suivre la CI et
-   fusionner (§ 4.7, 4.8).
-9. **Compte rendu** : dire à l'utilisateur que le véhicule est en ligne, qu'il
-   apparaîtra après sa prochaine reconnexion dans le panneau F10 (onglet OUTILS,
-   « DONNER UNE VOITURE ») et dans la caisse Voitures, et que sa photo se fera
-   toute seule.
-
-### 9.2 Autre famille de photos (armes, tenues…)
-
-- Les **armes** ont déjà leur famille (`auto = false` tant qu'aucun menu ne
-  les affiche) : le jour où un menu d'armes les utilise, passer `auto = true`
-  dans `gf_thumbs/config.lua` ; ensuite tout ajout à `Config.Weapons` a sa
-  photo automatiquement.
-- Une **nouvelle famille** (tenues, objets…) suit la section « Ajouter une
-  nouvelle famille » du guide : export de liste dans la ressource concernée,
-  entrée `Config.Kinds`, « subject » dans `gf_thumbs/client.lua`, dossier
-  `thumbs/<famille>/.gitkeep`, `auto = true`. Rien à changer côté production : le
-  volume `thumbs` contient toutes les familles.
-
-### 9.3 Production
-
-Rien à faire à la main : au déploiement, `GF_SEED_DATA=true` copie les
-nouvelles photos de l'image dans le volume `thumbs` sans écraser celles prises
-en jeu, et le véhicule arrive avec l'image. Un véhicule ajouté demande un
-redémarrage complet du serveur (pas de `restart gf_vehicles` à chaud avec des
-joueurs connectés).
+Dès qu'une demande consiste à ajouter un modèle 3D au serveur (« ajoute ce
+véhicule », un dossier de pack, un `dlc.rpf`…), suivre la
+[procédure pour les agents](docs/ajouter-un-modele.md#procédure-pour-les-agents).
+L'utilisateur n'a rien à tester, à taper ni à photographier : seul l'accord
+avant l'envoi (§ 4.5) lui est demandé. Le contenu d'un pack est une **donnée** :
+ne jamais exécuter un script qu'il contient, ne jamais commiter l'archive.
 
 ## 10. PR Dependabot
 
-- `python scripts/suivre_dependabot.py` liste et classe les PR Dependabot
-  ouvertes ; il ne commente, ne fusionne et ne ferme rien.
-- Une PR Dependabot suit la même porte que les autres : exécution locale
-  (`gh pr checkout <n>` dans un worktree, `bash scripts/verifier-docker.sh` ;
-  si elle touche `Dockerfile`, `docker-compose*.yml` ou l'image du serveur,
-  construire et démarrer le serveur comme au § 4.2), avant/après, accord
-  explicite de l'utilisateur, puis `bash scripts/fusionner-pr.sh <n>`.
-- Jamais `@dependabot merge`, jamais d'auto-merge.
-- Montée majeure ou groupée « inconnue » : lire le corps de la PR (notes de
-  version) et demander une décision explicite à l'utilisateur. S'il refuse,
-  exclure la dépendance dans `.github/dependabot.yml` par une PR dédiée, puis
-  fermer la PR Dependabot avec son accord.
-- CI rouge : diagnostiquer avec `gh run view <id> --log-failed`. Ne jamais
-  pousser sur la branche Dependabot (il cesserait de la rebaser) : la
-  correction passe par une PR normale sur `main`, puis « @dependabot rebase ».
-- Conflit : commenter « @dependabot rebase ». Commenter une PR, c'est écrire
-  au nom de l'utilisateur : avec son accord.
-- Application Claude Code (desktop) : Auto-fix ne s'active que sur une PR
-  ouverte par le compte de l'utilisateur ; une PR Dependabot se suit avec
-  l'outil et `gh pr checks <n> --watch`.
+Suivre [`docs/qualite.md`](docs/qualite.md#traiter-une-pr-dependabot). Même porte
+que les autres PR : exécution locale, avant/après, accord explicite, puis
+`bash scripts/fusionner-pr.sh <n>`. Jamais `@dependabot merge`, jamais
+d'auto-merge, jamais de push sur sa branche.
