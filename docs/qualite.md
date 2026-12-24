@@ -42,9 +42,10 @@ n'a lieu que si le secret `CFX_LICENSE_KEY` est disponible : il lance FXServer
 avec une vraie clé et vérifie que les ressources `gf_*` démarrent. Sur `main` et
 les tags, l'image publiée sur GHCR est tirée au lieu d'être reconstruite.
 
-Sans secret (PR d'un fork ou de Dependabot, secret non configuré), la
+Sur une PR de fork ou de Dependabot, sans accès au secret, la
 construction et le test statique continuent ; seul le démarrage complet est
-sauté, avec une note, sans échec. Les journaux `smoke.log` et
+sauté, avec une note, sans échec. Ailleurs, un secret absent fait échouer le
+job. Les journaux `smoke.log` et
 `smoke-static.log` sont publiés en artefact pendant 7 jours, y compris en cas
 d'échec, après vérification qu'ils ne contiennent pas la clé de licence.
 
@@ -332,9 +333,28 @@ les autres ; elle ne se fusionne que verte.
 La montée d'Ubuntu de l'image de vérification est exclue : elle reste sur
 24.04, le même système que le runner `ubuntu-24.04`, et seul son digest
 continue d'être mis à jour. Le suivi d'une PR Dependabot (exécution locale,
-accord de l'utilisateur, fusion) est décrit dans
-[`../AGENTS.md`](../AGENTS.md) § 10 ; `python scripts/suivre_dependabot.py`
+accord de l'utilisateur, fusion) est décrit plus bas ; `python scripts/suivre_dependabot.py`
 liste et classe les PR ouvertes sans rien modifier.
+
+### Traiter une PR Dependabot
+
+- `python scripts/suivre_dependabot.py` liste et classe les PR Dependabot
+  ouvertes ; il ne commente, ne fusionne et ne ferme rien.
+- Une PR Dependabot suit la même porte que les autres : exécution locale
+  (`gh pr checkout <n>` dans un worktree, `bash scripts/verifier-docker.sh` ;
+  si elle touche `Dockerfile`, `docker-compose*.yml` ou l'image du serveur,
+  construire et démarrer le serveur comme au [`AGENTS.md`](../AGENTS.md) § 4.2), avant/après, accord
+  explicite de l'utilisateur, puis `bash scripts/fusionner-pr.sh <n>`.
+- Jamais `@dependabot merge`, jamais d'auto-merge.
+- Montée majeure ou groupée « inconnue » : lire le corps de la PR (notes de
+  version) et demander une décision explicite à l'utilisateur. S'il refuse,
+  exclure la dépendance dans `.github/dependabot.yml` par une PR dédiée, puis
+  fermer la PR Dependabot avec son accord.
+- CI rouge : diagnostiquer avec `gh run view <id> --log-failed`. Ne jamais
+  pousser sur la branche Dependabot (il cesserait de la rebaser) : la
+  correction passe par une PR normale sur `main`, puis « @dependabot rebase ».
+- Conflit : commenter « @dependabot rebase ». Commenter une PR, c'est écrire
+  au nom de l'utilisateur : avec son accord.
 
 ### oxmysql vendorisé
 
@@ -418,7 +438,7 @@ serveur en ligne.
 gh secret set CFX_LICENSE_KEY
 ```
 
-Sans ce secret (PR d'un fork, PR de Dependabot, secret non configuré), le job
+Sans accès à ce secret (PR d'un fork ou de Dependabot), le job
 construit quand même l'image et exécute le test statique sans licence ; seul le
 démarrage complet est sauté, avec une note, et le job reste **vert** si les
 autres contrôles passent. La fusion n'est donc pas bloquée par une limite
