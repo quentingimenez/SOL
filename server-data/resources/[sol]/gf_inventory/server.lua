@@ -1,15 +1,39 @@
 -- Inventaire persistant : les choix et les attributions sont validés côté serveur.
 local core = exports.gf_core
-local cache, busy, lastAction = {}, {}, {}
+local V = GfVisites
 
-local function identifierOf(src)
-    for _, id in ipairs(GetPlayerIdentifiers(src)) do
-        if id:find('^license:') then return id end
+local function actuelle(src, entry)
+    if not entry or not GetPlayerName(src) then return false end
+    if entry.presente then return entry.src == src and entry.presente() end
+    local ok, present = pcall(function() return exports.gf_db:MemeSession(src, entry.id, entry.jeton) end)
+    return ok and present == true
+end
+
+local function casier(v)
+    if not v then return end
+    if not v.casier then
+        v.casier = { id = v.compte, jeton = v.jeton, uid = v.uid, src = v.route, presente = v.presente, vie = {} }
     end
+    return v.casier
+end
+
+local function visite(src)
+    return casier(V.lire(src))
+end
+
+local function parUid(uid)
+    return casier(V.chercher(uid))
+end
+
+local function enCache(src)
+    local v = visite(src)
+    return v and v.cache
 end
 
 local function ready()
-    return GetResourceState('gf_db') == 'started' and exports.gf_db:Pret()
+    if GetResourceState('gf_db') ~= 'started' then return false end
+    local ok, pret = pcall(function() return exports.gf_db:Pret() end)
+    return ok and pret == true
 end
 
 -- Coloris : débloquer une arme donne tous les coloris de sa famille (coloris.lua).
@@ -35,15 +59,17 @@ local function completerColoris(entry)
 end
 
 local function load(src)
-    local id = identifierOf(src)
-    if not id or not ready() then return nil end
-    local old = cache[src]
-    if old and old.id == id then return old end
+    local v = visite(src)
+    if not v or not ready() or not actuelle(src, v) then return nil end
+    if v.cache then return v.cache end
+    local id = v.id
     local rows = MySQL.query.await('SELECT weapon_id FROM gf_player_weapons WHERE identifier = ?', { id })
+    if not rows or not actuelle(src, v) then return end
     local selection = MySQL.single.await('SELECT slot1, slot2 FROM gf_player_loadout WHERE identifier = ?', { id })
+    if not actuelle(src, v) then return end
     local accessories = MySQL.query.await('SELECT weapon_id, selections FROM gf_weapon_accessories WHERE identifier = ?', { id })
-    if not GetPlayerName(src) or identifierOf(src) ~= id then return nil end
-    local entry = { id = id, obtained = {}, slots = {}, accessories = {} }
+    if not accessories or not actuelle(src, v) then return end
+    local entry = { id = id, jeton = v.jeton, uid = v.uid, obtained = {}, slots = {}, accessories = {} }
     for _, row in ipairs(rows or {}) do entry.obtained[row.weapon_id] = true end
     if selection then entry.slots = { selection.slot1, selection.slot2 } end
     for _, row in ipairs(accessories or {}) do
@@ -55,27 +81,49 @@ local function load(src)
     end
     -- Rattrapage : un coloris déjà possédé donne aussi les autres de sa famille.
     completerColoris(entry)
-    cache[src] = entry
-    return entry
+    if not actuelle(src, v) then return end
+    v.cache = v.cache or entry
+    return v.cache
 end
 
-local function withInventory(src, action)
-    if not GetPlayerName(src) or busy[src] then return end
+local function withInventory(src, action, lecture, vie)
+    local v = visite(src)
+    if not v or not GetPlayerName(src) then return end
+    vie = vie or v.vie
+    local cle = lecture and 'lecture' or 'ecriture'
     local now = GetGameTimer()
-    if lastAction[src] and now - lastAction[src] < 300 then return end
-    lastAction[src], busy[src] = now, true
-    local ok, err = pcall(function()
+    if v[cle] and now - v[cle] < 300 then return end
+    if v.busy then
+        -- Un premier clic pendant l'ouverture attend la fin de la lecture.
+        if v.busy == 'lecture' and not lecture and not v.suivante then
+            v.suivante = { action = action, vie = vie }
+        end
+        return
+    end
+    v[cle], v.busy = now, cle
+    local ok = pcall(function()
         local entry = load(src)
+        if not actuelle(src, v) then return end
         if not entry then
             core:Notify(src, 'Inventaire indisponible. Réessaie dans un instant.')
             return
         end
-        action(entry)
+        action(entry, function()
+            -- La sauvegarde reste due au compte. La remise immédiate ne
+            -- concerne que la vie où le joueur a effectué son choix.
+            if v.vie == vie and actuelle(src, v) then TriggerEvent('gf_inventory:selectionChanged', src) end
+        end)
     end)
-    busy[src] = nil
+    v.busy = nil
+    if not actuelle(src, v) then return end
     if not ok then
-        print(('[gf_inventory] erreur de base : %s'):format(tostring(err)))
-        if GetPlayerName(src) then core:Notify(src, 'Inventaire indisponible. Réessaie dans un instant.') end
+        print('[gf_inventory] erreur de base pendant la lecture du casier')
+        core:Notify(src, 'Inventaire indisponible. Réessaie dans un instant.')
+    end
+    if v.suivante then
+        local suite = v.suivante
+        v.suivante = nil
+        if actuelle(src, v) then withInventory(src, suite.action, false, suite.vie) end
     end
 end
 
@@ -103,10 +151,16 @@ local function lockerData(src, entry)
     return { weapons = weapons, slot1 = entry.slots[1], slot2 = entry.slots[2], vehicles = vehicles }
 end
 
+local function envoyerCasier(src, entry)
+    local donnees = lockerData(src, entry)
+    if actuelle(src, entry) then TriggerClientEvent('gf_inventory:locker', src, donnees) end
+end
+
 exports('GetWeaponAccessories', function(src, weaponId, weaponName)
-    local entry = cache[src]
+    local entry = enCache(src)
+    if not entry then return {}, {} end
     local catalog = catalogue(weaponName)
-    local selected = WeaponAccessories.validate(catalog, entry and entry.accessories[weaponId] or {}) or {}
+    local selected = WeaponAccessories.validate(catalog, entry.accessories[weaponId] or {}) or {}
     local remove, add = {}, {}
     for kind, group in pairs(catalog) do
         local value = selected[kind]
@@ -116,54 +170,38 @@ exports('GetWeaponAccessories', function(src, weaponId, weaponName)
             if value ~= '' then add[#add + 1] = value end
         end
     end
+    if not actuelle(src, entry) then return {}, {} end
     return remove, add
 end)
 
-local function adminData(src)
-    local list = core:GetWeaponCatalog()
-    local owned = {}
-    for _, weapon in ipairs(core:GetOwnedWeapons(src)) do owned[weapon.id] = true end
-    for _, weapon in ipairs(list) do weapon.owned = owned[weapon.id] == true end
-    return list
+local function actualiserCasier(compte, uid, armes)
+    local v = parUid(uid)
+    if not v or v.id ~= compte then return end
+    local src = v.src
+    local entry = load(src)
+    if not entry or entry.id ~= compte or not actuelle(src, entry) then return end
+    for _, arme in ipairs(armes) do entry.obtained[arme] = true end
+    entry.ordre = nil
+    completerColoris(entry)
 end
 
--- origin : 'admin' (commande, catalogue admin), 'crate' (caisse de trèfles),
--- 'pass' (récompense du pass de combat, gf_pass) ou 'boutique' (pack payé en
--- coins, gf_stats/boutique.lua). Toute autre valeur devient 'admin'.
-local ORIGINES = { admin = true, crate = true, pass = true, boutique = true }
+-- Le prix, les doublons et les coloris sont réglés ensemble dans gf_stats et gf_pass.
+-- Ne renvoyer que les identifiants tirés du catalogue du serveur.
+exports('ColorisArme', function(cle)
+    local armes = core:GetWeaponCatalog()
+    for _, arme in ipairs(armes) do
+        if arme.id == cle then return GFInventaireColoris.autres(armes, famillesColoris(), cle) end
+    end
+end)
 
-local function grantWeapon(target, weaponId, origin)
-    origin = ORIGINES[origin] and origin or 'admin'
-    if type(weaponId) ~= 'string' or #weaponId < 1 or #weaponId > 48 then return false, 'unknown' end
-    local chosen
-    for _, weapon in ipairs(core:GetWeaponCatalog()) do
-        if weapon.id == weaponId then chosen = weapon break end
-    end
-    if not chosen then return false, 'unknown' end
-    if not GetPlayerName(target) then return false, 'offline' end
-    local entry = load(target)
-    if not entry then return false, 'unavailable' end
-    if core:OwnsWeapon(target, weaponId) then return true, 'already', chosen end
-    MySQL.prepare.await('INSERT IGNORE INTO gf_player_weapons (identifier, weapon_id, origin) VALUES (?, ?, ?)',
-        { entry.id, weaponId, origin })
-    -- La ligne est écrite : la remise est acquise, même si le joueur est parti ou
-    -- a changé d'identifiant pendant l'écriture. Seul le cache du joueur encore
-    -- connecté avec cet identifiant est mis à jour. Une panne des coloris ne défait
-    -- pas la remise : le rattrapage de load les complète au prochain chargement.
-    if GetPlayerName(target) and identifierOf(target) == entry.id then
-        entry.obtained[weaponId], entry.ordre = true, nil
-        local okColoris, erreur = pcall(completerColoris, entry)
-        if not okColoris then
-            print(('[gf_inventory] coloris non complétés après une remise : %s'):format(tostring(erreur)))
-        end
-    end
-    return true, 'granted', chosen
-end
+-- Une transaction de caisse, boutique ou pass a confirmé une acquisition.
+-- Seul le cache du même compte est actualisé, même après reconnexion.
+exports('ActualiserCasier', actualiserCasier)
 
 -- Sans filtre, l'ordre et les chargeurs du catalogue restent inchangés.
 -- Pour valider un choix, le noyau n'a besoin que des identifiants candidats.
 exports('GetObtained', function(src, filtre)
-    local entry = cache[src]
+    local entry = enCache(src)
     if not entry then return {}, {} end
     if filtre then
         local ids, clips = {}, {}
@@ -189,14 +227,25 @@ exports('GetObtained', function(src, filtre)
     return table.move(entry.ordre, 1, #entry.ordre, 1, {}), clips
 end)
 
-exports('GetEquipped', function(src)
-    local entry = cache[src]
-    if not entry then return {} end
+-- Pendant une réouverture, la remise peut précéder la fin du même
+-- préchargement. Une consultation ordinaire garde la lecture immédiate.
+local function selectionPourMode(src)
+    local v = visite(src)
+    if not v or not actuelle(src, v) then return end
+    if not v.cache and not v.busy then withInventory(src, function() end, true) end
+    if actuelle(src, v) then return v.cache, not v.cache and v.busy ~= nil end
+end
+
+exports('GetEquipped', function(src, attendre)
+    local entry, enCours
+    if attendre then entry, enCours = selectionPourMode(src) else entry = enCache(src) end
+    if not entry then return {}, enCours end
     local result = {}
     for i = 1, 2 do
         local id = entry.slots[i]
         if id and core:OwnsWeapon(src, id) then result[#result + 1] = id end
     end
+    if not actuelle(src, entry) then return {} end
     return result
 end)
 
@@ -204,10 +253,11 @@ end)
 local MONDE_LOBBY = 0 -- monde du mode lobby (gf_core/config_serveur.lua), si gf_lobby ne répond pas
 
 local customs = GFInventaireCustom.new({
+    actuelle = actuelle,
     mode = function(src)
         local ok, mode = pcall(function() return core:GetMode(src) end)
         if ok then return mode end
-        print(('[gf_inventory] custom : mode de %d inconnu : %s'):format(src, tostring(mode)))
+        print('[gf_inventory] custom : gf_core arrêté ou mode indisponible')
     end,
     placer = function(src, monde)
         SetRoutingBucketPopulationEnabled(monde, false)
@@ -215,30 +265,33 @@ local customs = GFInventaireCustom.new({
         SetPlayerRoutingBucket(src, monde)
     end,
     -- gf_lobby connaît l'escouade actuelle du joueur, donc son monde.
-    replacer = function(src)
+    replacer = function(src, v)
         if GetResourceState('gf_lobby') == 'started' then
             local ok, fait = pcall(function() return exports.gf_lobby:RestoreLobbyWorld(src) end)
             if ok and fait then return end
-            if not ok then print(('[gf_inventory] custom : gf_lobby : %s'):format(tostring(fait))) end
+            if not ok then print('[gf_inventory] custom : gf_lobby en panne, retour au monde de base') end
         end
-        SetPlayerRoutingBucket(src, MONDE_LOBBY)
+        if actuelle(src, v) then SetPlayerRoutingBucket(src, MONDE_LOBBY) end
     end,
 })
 
 -- Refus journalisé, au plus une ligne par joueur et par minute.
 local refusCustom = {}
-local function journaliserRefusCustom(src)
-    if not RateLimit.autoriser(refusCustom, src, 1, 60000, GetGameTimer()) then return end
-    print(('[gf_inventory] customVehicle refusé pour %s (id %d) : hors du lobby')
-        :format(GetPlayerName(src) or '?', src))
+local function journaliserRefusCustom(src, entry)
+    if not RateLimit.autoriser(refusCustom, entry.jeton, 1, 60000, GetGameTimer()) then return end
+    print(('[gf_inventory] customVehicle refusé pour %s (UID %s) : hors du lobby')
+        :format(GetPlayerName(src) or '?', entry.uid))
 end
 
 local function preload(src)
+    local v = visite(src)
+    if not v then return end
     CreateThread(function()
         for _ = 1, 60 do
-            if not GetPlayerName(src) then return end
+            if not actuelle(src, v) then return end
             if ready() then
-                withInventory(src, function() end)
+                withInventory(src, function() end, true)
+                if not actuelle(src, v) then return end
                 -- Voiture équipée pour les modes (garage.lua) : état gf_vehicle.
                 if GFGarage and GFGarage.charger then GFGarage.charger(src) end
                 return
@@ -249,12 +302,23 @@ local function preload(src)
 end
 
 AddEventHandler('playerJoining', function() preload(source) end)
-AddEventHandler('playerDropped', function()
-    cache[source], busy[source], lastAction[source] = nil, nil, nil
-    if GFGarage and GFGarage.oublier then GFGarage.oublier(source) end
-    customs.oublier(source)
-    RateLimit.oublier(refusCustom, source)
+AddEventHandler('gf_db:sessionRouverte', function(src, id, jeton)
+    local v, avant = V.rouvrir(src, id, jeton)
+    if v then
+        if avant then RateLimit.oublier(refusCustom, avant.jeton) end
+        local annulee = customs.reouvrir(src, id, jeton)
+        if annulee and v.presente() then
+            TriggerClientEvent('gf_vehicles:annulerCustom', src, annulee)
+            core:Notify(src, 'Session renouvelée. Tu peux rouvrir le menu CUSTOM depuis le casier.')
+        end
+        if v.presente() then preload(src) end
+    end
 end)
+V.auRetrait(function(v)
+    RateLimit.oublier(refusCustom, v.jeton)
+    customs.oublier(v.route, v.jeton)
+end)
+AddEventHandler('playerDropped', function() V.depart(tonumber(source)) end)
 AddEventHandler('onResourceStart', function(res)
     if res ~= GetCurrentResourceName() then return end
     for _, id in ipairs(GetPlayers()) do preload(tonumber(id)) end
@@ -263,8 +327,8 @@ end)
 RegisterNetEvent('gf_inventory:requestLocker', function()
     local src = source
     withInventory(src, function(entry)
-        TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
-    end)
+        envoyerCasier(src, entry)
+    end, true)
 end)
 
 -- Onglet VOITURES : équiper une voiture du garage pour les modes (redzone,
@@ -282,12 +346,13 @@ RegisterNetEvent('gf_inventory:equipVehicle', function(modele)
     withInventory(src, function(entry)
         local ok, statut = false, 'unavailable'
         if GFGarage then ok, statut = GFGarage.equiper(src, modele) end
+        if statut == 'remplacee' or not actuelle(src, entry) then return end
         if ok then
             core:Notify(src, 'Voiture équipée : elle sera la tienne en redzone et en attaque.')
         else
             core:Notify(src, MESSAGES_VOITURE[statut] or MESSAGES_VOITURE.unavailable)
         end
-        TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
+        envoyerCasier(src, entry)
     end)
 end)
 
@@ -307,33 +372,42 @@ end
 RegisterNetEvent('gf_inventory:customVehicle', function(modele)
     local src = source
     if type(modele) ~= 'string' or #modele > 32 then return end
-    withInventory(src, function()
-        if not possedeVoiture(src, modele) then
+    withInventory(src, function(entry)
+        local possede = possedeVoiture(src, modele)
+        if not actuelle(src, entry) then return end
+        if not possede then
             core:Notify(src, MESSAGES_VOITURE.not_owned)
             return
         end
-        local enregistree = GFGarage.custom(src, modele)
+        local enregistree, lu = GFGarage.custom(src, modele)
+        if not actuelle(src, entry) then return end
+        if lu == false then return core:Notify(src, MESSAGES_VOITURE.unavailable) end
         -- Pendant les requêtes, le joueur a pu partir en match : le mode se
         -- vérifie ici, sans plus aucune attente avant l'ouverture.
-        if not customs.ouvrir(src, modele) then
-            if not GetPlayerName(src) then return end
-            journaliserRefusCustom(src)
+        local edition = customs.ouvrir(src, modele, entry)
+        if not actuelle(src, entry) then return end
+        if not edition then
+            journaliserRefusCustom(src, entry)
             core:Notify(src, 'La custom de voiture s’ouvre seulement au lobby.')
             return
         end
         TriggerClientEvent('gf_vehicles:openMenu', src, {
             joueur = true,
+            edition = edition,
             base = modele,
             customs = { [modele] = enregistree },
         })
     end)
 end)
 
-RegisterNetEvent('gf_inventory:saveVehicleCustom', function(modele, props)
+RegisterNetEvent('gf_inventory:saveVehicleCustom', function(modele, props, edition)
     local src = source
-    local ouvert = customs.modele(src)
+    local ouvert = customs.modele(src, edition)
     if not ouvert or modele ~= ouvert or type(props) ~= 'table' then return end
+    local v = visite(src)
+    if not v then return end
     local ok, statut = GFGarage.enregistrerCustom(src, modele, props)
+    if statut == 'remplacee' or not actuelle(src, v) then return end
     if ok then
         core:Notify(src, 'Custom enregistrée : elle s’applique à cette voiture en redzone et en attaque.')
     else
@@ -341,13 +415,23 @@ RegisterNetEvent('gf_inventory:saveVehicleCustom', function(modele, props)
     end
 end)
 
-RegisterNetEvent('gf_inventory:customClosed', function()
-    customs.fermer(source)
+RegisterNetEvent('gf_inventory:customClosed', function(edition)
+    customs.fermer(source, edition)
 end)
 
--- Entrée ou sortie d'un mode : gf_core place le joueur, la custom n'y touche plus.
-AddEventHandler('gf:modeLeft', function(src) customs.oublier(tonumber(src)) end)
-AddEventHandler('gf:modeJoined', function(src) customs.oublier(tonumber(src)) end)
+local function changerVie(src)
+    local v = V.contact(tonumber(src))
+    if v and v.casier then v.casier.vie = {} end
+end
+local function changerMode(src)
+    changerVie(src)
+    -- Le noyau place le joueur, la custom n'y touche plus.
+    customs.oublier(tonumber(src))
+end
+AddEventHandler('gf:modeLeft', changerMode)
+AddEventHandler('gf:modeJoined', changerMode)
+AddEventHandler('gf:playerKilled', changerVie)
+AddEventHandler('gf:spawned', changerVie)
 
 -- Ressource arrêtée pendant une custom : chaque joueur retrouve son monde.
 AddEventHandler('onResourceStop', function(res)
@@ -358,14 +442,16 @@ end)
 RegisterNetEvent('gf_inventory:equip', function(slot, weaponId)
     local src = source
     if (slot ~= 1 and slot ~= 2) or type(weaponId) ~= 'string' or #weaponId > 48 then return end
-    withInventory(src, function(entry)
+    withInventory(src, function(entry, appliquer)
         if not core:OwnsWeapon(src, weaponId) then return end
+        if not actuelle(src, entry) then return end
         if core:GetMode(src) == 'redzone' then
             local canChange = GetResourceState('gf_redzone') == 'started'
                 and exports.gf_redzone:CanChangeWeapons(src)
             if not canChange then
+                if not actuelle(src, entry) then return end
                 core:Notify(src, 'Sors de la zone de combat pour changer d’arme.')
-                TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
+                envoyerCasier(src, entry)
                 return
             end
         end
@@ -375,128 +461,54 @@ RegisterNetEvent('gf_inventory:equip', function(slot, weaponId)
             slots[other] = slots[slot]
         elseif next(famillesColoris()) ~= nil
             and GFInventaireColoris.memeFamille(core:GetWeaponCatalog(), famillesColoris(), slots[other], weaponId) then
+            if not actuelle(src, entry) then return end
             -- Une seule couleur d'une même arme à la fois : l'autre emplacement l'a déjà.
             core:Notify(src, ('Cette arme est déjà équipée dans une autre couleur en emplacement %d.'):format(other))
-            TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
+            envoyerCasier(src, entry)
             return
         end
+        if not actuelle(src, entry) then return end
         slots[slot] = weaponId
         MySQL.prepare.await('INSERT INTO gf_player_loadout (identifier, slot1, slot2) VALUES (?, ?, ?) '
             .. 'ON DUPLICATE KEY UPDATE slot1 = VALUES(slot1), slot2 = VALUES(slot2)',
             { entry.id, slots[1], slots[2] })
-        if not GetPlayerName(src) or identifierOf(src) ~= entry.id then return end
+        if not actuelle(src, entry) then return end
         entry.slots = slots
-        TriggerEvent('gf_inventory:selectionChanged', src)
-        TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
+        appliquer()
+        if actuelle(src, entry) then envoyerCasier(src, entry) end
     end)
 end)
 
 RegisterNetEvent('gf_inventory:setAccessories', function(weaponId, choices)
     local src = source
     if type(weaponId) ~= 'string' or #weaponId > 48 then return end
-    withInventory(src, function(entry)
+    withInventory(src, function(entry, appliquer)
         local weapon
         for _, item in ipairs(core:GetOwnedWeapons(src)) do if item.id == weaponId then weapon = item break end end
-        if not weapon then return end
+        if not weapon or not actuelle(src, entry) then return end
         if core:GetMode(src) == 'redzone' and (GetResourceState('gf_redzone') ~= 'started'
             or not exports.gf_redzone:CanChangeWeapons(src)) then
+            if not actuelle(src, entry) then return end
             core:Notify(src, 'Sors de la zone de combat pour modifier tes accessoires.')
-            TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
+            envoyerCasier(src, entry)
             return
         end
         local selected = WeaponAccessories.validate(catalogue(weapon.name), choices)
-        if not selected then return end
+        if not selected or not actuelle(src, entry) then return end
         MySQL.prepare.await('INSERT INTO gf_weapon_accessories (identifier, weapon_id, selections) VALUES (?, ?, ?) '
             .. 'ON DUPLICATE KEY UPDATE selections = VALUES(selections)', { entry.id, weaponId, json.encode({ version = 2, choices = selected }) })
-        if not GetPlayerName(src) or identifierOf(src) ~= entry.id then return end
+        if not actuelle(src, entry) then return end
         entry.accessories[weaponId] = selected
-        TriggerEvent('gf_inventory:selectionChanged', src)
+        appliquer()
+        if not actuelle(src, entry) then return end
         core:Notify(src, 'Accessoires enregistrés.')
-        TriggerClientEvent('gf_inventory:locker', src, lockerData(src, entry))
-        TriggerClientEvent('gf_inventory:accessoriesSaved', src, weaponId)
+        envoyerCasier(src, entry)
+        if actuelle(src, entry) then TriggerClientEvent('gf_inventory:accessoriesSaved', src, weaponId) end
     end)
 end)
 
-RegisterCommand('armes', function(src)
-    if src == 0 then return print('[gf_inventory] La commande /armes s’utilise en jeu.') end
-    if not core:Peut(src, 'don.arme') then return core:Notify(src, 'Réservé aux administrateurs.') end
-    withInventory(src, function()
-        TriggerClientEvent('gf_inventory:openAdmin', src, adminData(src))
-    end)
-end, false)
-
-RegisterNetEvent('gf_inventory:adminGive', function(weaponId)
-    local src = source
-    if type(weaponId) ~= 'string' or #weaponId > 48 or not core:Peut(src, 'don.arme') then return end
-    withInventory(src, function()
-        if not core:Peut(src, 'don.arme') then return end
-        local ok, status, chosen = grantWeapon(src, weaponId)
-        if not ok or (status ~= 'granted' and status ~= 'already') then return end
-        core:Notify(src, ('%s ajoutée à ton Casier.'):format(chosen.label))
-        TriggerClientEvent('gf_inventory:adminData', src, adminData(src))
-        if status == 'granted' then
-            if GetResourceState('gf_admin') == 'started' then
-                pcall(function() exports.gf_admin:LogAction(src, 'admin_give', src, 'arme=' .. weaponId) end)
-            end
-        end
-    end)
-end)
-
--- Pas de contrôle admin ici : cet export serveur est appelé par des ressources de confiance.
-exports('GiveWeaponToLocker', function(target, weaponId, origin)
-    local ok, result, status = pcall(grantWeapon, target, weaponId, origin)
-    if not ok then
-        print(('[gf_inventory] %s'):format(tostring(result)))
-        return false, 'error'
-    end
-    return result, status
-end)
-
-RegisterCommand('give', function(src, args)
-    local function reply(msg)
-        if src == 0 then print('[gf_inventory] ' .. msg) else core:Notify(src, msg) end
-    end
-    if src ~= 0 and not core:Peut(src, 'don.arme') then
-        reply('Réservé aux administrateurs.')
-        return
-    end
-    local target = tonumber(args[1])
-    local weaponId = args[2] and args[2]:lower()
-    if not target or not weaponId then
-        reply('Usage : give <id joueur> <arme> (ex. give 12 carbine).')
-        return
-    end
-    -- Nom lu avant la remise : la cible peut partir pendant l'écriture.
-    local nom = GetPlayerName(target) or args[1]
-    local ok, result, status, chosen = pcall(grantWeapon, target, weaponId)
-    if not ok then
-        print(('[gf_inventory] %s'):format(tostring(result)))
-        reply('Inventaire indisponible. Réessaie dans un instant.')
-        return
-    end
-    if status == 'unknown' then
-        reply(('Arme inconnue : %s (identifiant du catalogue, ex. carbine).'):format(weaponId))
-        return
-    end
-    if status == 'offline' then
-        reply(('Joueur %s introuvable.'):format(args[1]))
-        return
-    end
-    if status == 'unavailable' then
-        reply('Inventaire indisponible. Réessaie dans un instant.')
-        return
-    end
-    if status == 'already' then
-        reply(('%s possède déjà %s.'):format(nom, chosen.label))
-        return
-    end
-    reply(('%s ajoutée au Casier de %s.'):format(chosen.label, nom))
-    if GetPlayerName(target) then
-        core:Notify(target, ('%s ajoutée à ton Casier par un administrateur.'):format(chosen.label))
-    end
-    local auteur = src == 0 and 'console' or GetPlayerName(src)
-    print(('[gf_inventory] %s a donné %s à %s'):format(auteur, weaponId, nom))
-    if GetResourceState('gf_admin') == 'started' then
-        pcall(function() exports.gf_admin:LogAction(src, 'give', target, 'arme=' .. weaponId) end)
-    end
-end, false)
+-- Interface interne de dons.lua, chargée après ce fichier.
+GFInventaireServeur = {
+    visite = visite, actuelle = actuelle, parUid = parUid,
+    charger = load, avecInventaire = withInventory, actualiserCasier = actualiserCasier,
+}

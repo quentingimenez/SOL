@@ -103,3 +103,6 @@ mots.
 | [0028](0028-protection-addons.md) | limiter les fichiers transmis et refuser les armes sans attribution, sans bannissement automatique | accepté |
 | [0029](0029-ecran-fondateurs.md) | autoriser le direct entre deux fondateurs distincts | proposé |
 | [0030](0030-ecriture-ressources.md) | Vérifier les écritures des cartes, du véhicule et des photos | accepté |
+| [0031](0031-parties-escouades.md) | escouades intactes, équilibrage des équipes et parties de test | accepté |
+| [0032](0032-reprise-journal.md) | rattachement des parties et reprise du journal | accepté |
+| [0033](0033-compte-cfx.md) | compte Cfx.re unique, UID public et vérification de session | accepté |

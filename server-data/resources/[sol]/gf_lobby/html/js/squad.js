@@ -497,26 +497,24 @@
     }
   }
 
-  function respondInvite(accept) {
-    if (!currentInvite || inviteResponding) return;
+  function respondInvite(card, accept) {
+    if (!currentInvite || inviteCard !== card || inviteResponding) return;
     inviteResponding = true;
-    var data = { partyId: currentInvite.partyId, accept: accept };
-    clearInviteTimer();
-    var card = inviteCard;
+    var data = { partyId: currentInvite.partyId, inviteId: currentInvite.inviteId, accept: accept };
     var join = card && card.querySelector('.invite-join');
     var decline = card && card.querySelector('.invite-decline');
     if (join) join.disabled = true;
     if (decline) decline.disabled = true;
     Lobby.send('respondInvite', data).then(function (response) {
+      if (inviteCard !== card) return;
       inviteResponding = false;
       if (resultOk(response)) {
         /* Carte retirée seulement après confirmation : en cas d'erreur elle
            reste affichée avec ses boutons réactivés. */
-        if (card && card.parentNode) card.parentNode.removeChild(card);
-        if (inviteCard === card) {
-          inviteCard = null;
-          currentInvite = null;
-        }
+        clearInviteTimer();
+        if (card.parentNode) card.parentNode.removeChild(card);
+        inviteCard = null;
+        currentInvite = null;
         return;
       }
       if (join) join.disabled = false;
@@ -560,7 +558,7 @@
     join.setAttribute('aria-label', "Rejoindre l'escouade");
     join.appendChild(icon('check'));
     join.appendChild(el('span', '', 'Rejoindre'));
-    join.addEventListener('click', function () { respondInvite(true); });
+    join.addEventListener('click', function () { respondInvite(card, true); });
     actions.appendChild(join);
 
     var decline = el('button', 'btn ghost invite-decline');
@@ -568,7 +566,7 @@
     decline.setAttribute('aria-label', 'Refuser l\'invitation');
     decline.appendChild(icon('close'));
     decline.appendChild(el('span', '', 'Refuser'));
-    decline.addEventListener('click', function () { respondInvite(false); });
+    decline.addEventListener('click', function () { respondInvite(card, false); });
     actions.appendChild(decline);
     card.appendChild(actions);
 
@@ -577,6 +575,7 @@
     inviteCard = card;
 
     inviteTimer = window.setInterval(function () {
+      if (card !== inviteCard) return;
       inviteSeconds -= 1;
       if (inviteSeconds <= 0) {
         clearInviteTimer();
@@ -592,10 +591,12 @@
   }
 
   function showInvite(data) {
-    if (!data) return;
+    if (!data || typeof data.inviteId !== 'string' || !data.inviteId || data.inviteId.length > 64) return;
+    inviteResponding = false;
     var expires = Number(data.expiresIn);
     if (!isFinite(expires) || expires <= 0) expires = 30000;
     currentInvite = {
+      inviteId: data.inviteId,
       partyId: data.partyId,
       from: data.from || {},
       leader: data.leader || {},

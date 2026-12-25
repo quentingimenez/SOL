@@ -74,14 +74,14 @@
     var nom = texte(lire(source, 'nom'), 32);
     if (nom === '') nom = '?';
 
-    var id = nombreFini(lire(source, 'id'), 0);
-    if (!(id >= 0)) id = 0;
-    id = Math.floor(id);
+    var id = lire(source, 'id');
+    if (typeof id === 'string' && /^[1-9][0-9]{0,9}$/.test(id)) id = Number(id);
+    var confirme = Number.isSafeInteger(id) && id > 0 && id <= 4294967295;
 
     return [
       heureUtc(epochMs),
       dureeTplus(ecouleMs) + ' #' + pad(image, 6),
-      nom + ' [' + id + ']'
+      confirme ? nom + ' [' + id + ']' : nom
     ];
   }
 

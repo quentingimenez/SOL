@@ -130,7 +130,7 @@ local function nouveauServeur(intervalle)
         resource = 'gf_lobby',
         exports = { gf_core = core, gf_attack = attack, gf_db = B.gf_db },
         globals = {
-            MySQL = B.MySQL,
+            MySQL = B.nouvelleBase(),
             print = function() end,
             GetConvar = function(_, defaut) return defaut end,
             GetResourceState = function(nom)
@@ -159,6 +159,7 @@ local function nouveauServeur(intervalle)
     end
 
     sb:load(RESOURCE .. 'config.lua')
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
     sb:load(RESOURCE .. 'appearance_schema.lua')
     for _, nom in ipairs(scriptsServeur()) do
         if nom:sub(1, 1) ~= '@' then B.charger(sb, RESOURCE .. nom) end

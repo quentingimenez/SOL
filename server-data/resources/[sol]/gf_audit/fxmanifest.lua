@@ -11,6 +11,7 @@ version '1.0.0'
 dependency 'gf_core'
 
 server_scripts {
+    '@gf_db/visites.lua',
     '@gf_core/validation.lua',
     '@gf_core/state_guard.lua',
     'audit.lua',

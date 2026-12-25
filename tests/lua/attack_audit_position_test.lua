@@ -43,7 +43,7 @@ local function ouvrir(reglages, dansZone)
 
     local env
     env = setmetatable({
-        exports = setmetatable({ gf_core = core }, {
+        exports = setmetatable({ gf_core = core, gf_db = dofile('tests/lua/lib/visites.lua')() }, {
             __call = function() end,
             __index = function()
                 return setmetatable({}, { __index = function() return function() end end })
@@ -61,7 +61,7 @@ local function ouvrir(reglages, dansZone)
             if dansZone then return { x = 195.2, y = -933.8, z = 30.7 } end
             return { x = -5000.0, y = -5000.0, z = 30.0 }
         end,
-        GetResourceState = function() return 'missing' end,
+        GetResourceState = function(nom) return nom == 'gf_db' and 'started' or 'missing' end,
         GetCurrentResourceName = function() return 'gf_attack' end,
         SetTimeout = function(_, fn) s.timeouts[#s.timeouts + 1] = fn end,
         CreateThread = function(fn) s.fils[#s.fils + 1] = coroutine.create(fn) end,
@@ -80,7 +80,8 @@ local function ouvrir(reglages, dansZone)
 
     assert(loadfile(base .. 'gf_attack/config.lua', 't', env))()
     for _, f in ipairs(scriptsDuManifeste()) do
-        assert(loadfile(base .. 'gf_attack/' .. f, 't', env))()
+        local chemin = f:sub(1, 1) == '@' and f:sub(2) or 'gf_attack/' .. f
+    assert(loadfile(base .. chemin, 't', env))()
         if f == 'config_serveur.lua' then
             for cle, valeur in pairs(reglages or {}) do env.Config[cle] = valeur end
         end

@@ -130,7 +130,7 @@
   function findPlayer(key) {
     if (key === null) { return null; }
     for (var i = 0; i < state.players.length; i += 1) {
-      if (idKey(state.players[i].id) === key) { return state.players[i]; }
+      if (idKey(state.players[i].uid) === key) { return state.players[i]; }
     }
     return null;
   }
@@ -247,7 +247,7 @@
 
   function selectPlayer(player) {
     state.hasSelection = true;
-    state.selectedKey = idKey(player.id);
+    state.selectedKey = idKey(player.uid);
     state.selectedPlayer = player;
     renderPlayerList();
     renderDetail();
@@ -279,13 +279,13 @@
     row.type = 'button';
     row.className = 'player-row';
     row.setAttribute('role', 'option');
-    var selected = state.hasSelection && state.selectedKey !== null && state.selectedKey === idKey(player.id);
+    var selected = state.hasSelection && state.selectedKey !== null && state.selectedKey === idKey(player.uid);
     if (selected) { row.classList.add('is-selected'); }
     row.setAttribute('aria-selected', selected ? 'true' : 'false');
 
     var id = document.createElement('span');
     id.className = 'player-id';
-    id.dataset.session = player.id;
+    id.dataset.uid = player.uid;
     id.textContent = '#' + (player.uid || '\u2014');
 
     var name = document.createElement('span');
@@ -341,7 +341,7 @@
     refs.detailEmpty.classList.add('hidden');
     refs.detailBody.classList.remove('hidden');
     refs.detailName.textContent = player.name || '\u2014';
-    refs.detailId.dataset.session = player.id;
+    refs.detailId.dataset.uid = player.uid;
     refs.detailId.textContent = 'ID PERMANENT  #' + (player.uid || '\u2014');
     refs.detailAvatar.replaceChildren(window.Staff.photo(player));
     window.Staff.selection(player);
@@ -620,13 +620,13 @@
     });
 
     byId('release-guest').addEventListener('click', function () {
-      if (state.selectedPlayer) post('libererInvite', { id: state.selectedPlayer.id, uid: state.selectedPlayer.uid });
+      if (state.selectedPlayer) post('libererInvite', { uid: state.selectedPlayer.uid });
     });
     refs.resetChar.addEventListener('click', function () {
       var player = state.selectedPlayer;
       if (!state.hasSelection || !player) { return; }
-      var name = player.name || ('ID ' + player.id);
-      askConfirm('Reinitialiser le personnage de ' + name + ' ?', 'resetchar', [player.id], refs.resetChar);
+      var name = player.name || ('ID ' + player.uid);
+      askConfirm('Reinitialiser le personnage de ' + name + ' ?', 'resetchar', [player.uid], refs.resetChar);
     });
 
     var playerActionButtons = [
@@ -639,7 +639,7 @@
         action.node.addEventListener('click', function () {
           var player = state.selectedPlayer;
           if (!state.hasSelection || !player) { return; }
-          execute(action.node, action.command, [player.id]);
+          execute(action.node, action.command, [player.uid]);
         });
       })(playerActionButtons[a]);
     }
@@ -648,14 +648,14 @@
       var player = state.selectedPlayer;
       if (!state.hasSelection || !player) { return; }
       var preset = screenPreset(refs.screenQuality ? refs.screenQuality.value : '');
-      execute(refs.screenBtn, 'screen', [player.id, preset]);
+      execute(refs.screenBtn, 'screen', [player.uid, preset]);
     });
 
     refs.kickBtn.addEventListener('click', function () {
       var player = state.selectedPlayer;
       if (!state.hasSelection || !player) { return; }
-      var name = player.name || ('ID ' + player.id);
-      askConfirm('Expulser ' + name + ' ?', 'kick', [player.id], refs.kickBtn, true);
+      var name = player.name || ('ID ' + player.uid);
+      askConfirm('Expulser ' + name + ' ?', 'kick', [player.uid], refs.kickBtn, true);
     });
 
     refs.announceText.addEventListener('input', function () {
@@ -675,7 +675,7 @@
       if (!state.hasSelection || !state.hasWeaponSelection || !state.selectedWeapon) { return; }
       var player = state.selectedPlayer;
       var weapon = state.selectedWeapon;
-      execute(refs.giveBtn, 'give', [player.id, weapon.id]);
+      execute(refs.giveBtn, 'give', [player.uid, weapon.id]);
     });
 
     var runButtons = document.querySelectorAll('[data-run]');

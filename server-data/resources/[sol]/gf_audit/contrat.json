@@ -2,7 +2,11 @@
   "ressource": "gf_audit",
   "exports": [],
   "consomme": [
-    "gf_core:GetPlayersInMode"
+    "gf_core:GetMode",
+    "gf_core:GetPlayersInMode",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session"
   ],
   "emet": [
     "gf:anomalie"
@@ -17,7 +21,8 @@
     "gf:playerKilled",
     "gf:spawned",
     "gf:spectating",
-    "gf:teleported"
+    "gf:teleported",
+    "gf_db:sessionRouverte"
   ],
   "state_bags": {
     "ecrit": [],
@@ -27,7 +32,9 @@
     "dures": [
       "gf_core"
     ],
-    "optionnelles": []
+    "optionnelles": [
+      "gf_db"
+    ]
   },
   "dette": []
 }

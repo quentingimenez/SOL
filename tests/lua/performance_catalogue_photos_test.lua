@@ -15,9 +15,11 @@ env.GlobalState = setmetatable({}, { __index = function(_, cle)
 end })
 env.Config = { AutoCapture = false, Folder = 'thumbs' }
 env.GetResourceKvpString = function() end
+sb:load(root .. 'gf_thumbs/base64.lua')
+local png = assert(env.Base64.decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
 env.LoadResourceFile = function(_, fichier)
     fichiers = fichiers + 1
-    if fichier == 'thumbs/vehicles/LOCAL.png' then return 'PNG' end
+    if fichier == 'thumbs/vehicles/LOCAL.png' then return png end
 end
 env.promise = { new = function() return { resolve = function(self, v) self.rep = v end } end }
 env.Citizen.Await = function(p)
@@ -134,11 +136,22 @@ end
 premiere, suivante = requete({ 'EDITION' }), requete({ 'EDITION' })
 T.equal(premiere(), 300, 'demande avant mise à jour')
 T.equal(suivante(), 50, 'demande concurrente pendant mise à jour')
-premiere()
+photos, complet = premiere()
+T.check(not complet and photos.EDITION == nil, 'premier menu prévenu du transfert périmé')
 env.TriggerServerEvent = envoyer
 T.equal(suivante(), 300, 'photo redemandée après mise à jour pendant le transfert')
 photos = get('weapons', { 'ARME_2' })
 T.check(photos.ARME_2, 'les images en cache restent disponibles pendant une requête')
 photos, complet = suivante()
 T.check(complet and photos.EDITION == 'photo-EDITION', 'dernière photo dans le second menu')
+-- Pendant l’attente, même une photo déjà lue dans le cache peut changer.
+premiere = requete({ 'AUTRE' })
+suivante = requete({ 'AUTRE', 'ARME_2' })
+T.equal(premiere(), 300, 'requête parallèle avant nouvelle photo')
+T.equal(suivante(), 50, 'menu mixte en attente')
+sb:emit('gf_thumbs:updated', 'weapons', 'ARME_2')
+premiere()
+T.equal(suivante(), 300, 'la photo locale périmée est redemandée')
+photos, complet = suivante()
+T.check(complet and photos.ARME_2 == 'photo-ARME_2', 'aucune photo périmée malgré le cache partagé')
 T.finish('Catalogue des photos')

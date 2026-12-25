@@ -110,6 +110,7 @@ check('modeLabel : modes répertoriés', function()
     equal('DANS LE LOBBY', GFMenuState.modeLabel('lobby'), 'lobby')
     equal('ATTAQUE DE ZONE', GFMenuState.modeLabel('attack'), 'attack')
     equal('REDZONE', GFMenuState.modeLabel('redzone'), 'redzone')
+    equal('DOMINATION', GFMenuState.buildState({ mode = 'domination' }).me.modeLabel, 'domination')
 end)
 
 check('modeLabel : absence de mode', function()

@@ -13,17 +13,25 @@
     "gf_core:SetMode",
     "gf_core:SetTeam",
     "gf_core:Spawn",
-    "gf_core:UpdateWeapons"
+    "gf_core:UpdateWeapons",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session"
   ],
   "emet": [
+    "gf:matchAborted",
     "gf:matchEnded",
-    "gf:modeKill"
+    "gf:matchResults",
+    "gf:matchStarted",
+    "gf:modeKill",
+    "gf:participationRetiree"
   ],
   "ecoute": [
     "gf:modeJoined",
     "gf:modeLeft",
     "gf:playerKilled",
     "gf_core:modeChanged",
+    "gf_db:sessionRouverte",
     "gf_inventory:selectionChanged"
   ],
   "state_bags": {
@@ -35,7 +43,9 @@
       "gf_core",
       "gf_nuketown"
     ],
-    "optionnelles": []
+    "optionnelles": [
+      "gf_db"
+    ]
   },
   "dette": []
 }

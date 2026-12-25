@@ -4,8 +4,8 @@
 local root = os.getenv('GF_ROOT') or '.'
 local path = root .. '/server-data/resources/[sol]/gf_thumbs/'
 local handlers, exported, batches = {}, {}, {}
-local timeout, fail = nil, false
-local fichiers = { ['thumbs/weapons/LOCAL1.png'] = '_PNG' }
+local timeout, fail, perime = nil, false, false
+local fichiers = { ['thumbs/weapons/VIDE.png'] = '' }
 local stub = function() end
 local env = setmetatable({
     Config = { AutoCapture = false, Folder = 'thumbs' },
@@ -32,6 +32,10 @@ local env = setmetatable({
         if fail then return end
         local result = {}
         for _, id in ipairs(ids) do result[id] = 'photo-' .. id end
+        if perime then
+            handlers['gf_thumbs:updated'](kind, ids[1])
+            result[ids[1]]=perime=='remplacee' and 'ancienne' or nil
+        end
         handlers['gf_thumbs:data'](req, kind, result)
     end,
 }, { __index = _G })
@@ -40,6 +44,9 @@ assert(loadfile(root .. '/server-data/resources/[sol]/gf_core/crash_marker.lua',
 env.GetGameTimer = env.GetGameTimer or function() return 0 end
 env.GlobalState = env.GlobalState or {}
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_thumbs/index.lua', 't', env))()
+assert(loadfile(path .. 'base64.lua', 't', env))()
+fichiers['thumbs/weapons/LOCAL1.png']=assert(env.Base64.decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
+fichiers['thumbs/weapons/COUPE.png']=fichiers['thumbs/weapons/LOCAL1.png']:sub(1,21)
 assert(loadfile(path .. 'client.lua', 't', env))()
 local ids = {}
 for i = 1, 20 do ids[i] = tostring(i) end
@@ -59,4 +66,17 @@ assert(#batches == 0, 'photo locale servie sans requête')
 handlers['gf_thumbs:updated']('weapons', 'LOCAL1')
 local refaite = exported.Get('weapons', { 'LOCAL1' })
 assert(refaite.LOCAL1 == 'photo-LOCAL1' and #batches == 1, 'photo refaite demandée au serveur')
+local reparer=exported.Get('weapons',{'VIDE','COUPE'})
+assert(reparer.VIDE=='photo-VIDE' and reparer.COUPE=='photo-COUPE','fichiers absents du cache local s’ils sont illisibles')
+for _,nom in ipairs({'absente','remplacee'}) do
+    perime=nom
+    local images,termine=exported.Get('weapons',{nom,nom..'OK'})
+    assert(not termine and not images[nom],'réponse antérieure écartée pour '..nom)
+    assert(images[nom..'OK']=='photo-'..nom..'OK','réponse valable du même lot')
+    perime=false
+    local essais=#batches
+    images,termine=exported.Get('weapons',{nom,nom..'OK'})
+    assert(termine and images[nom]=='photo-'..nom,'nouvelle photo demandée après mise à jour')
+    assert(#batches==essais+1 and batches[#batches]==1,'seule la photo remplacée est redemandée')
+end
 print('Photos : lots, reprise après délai et photos locales vérifiés')

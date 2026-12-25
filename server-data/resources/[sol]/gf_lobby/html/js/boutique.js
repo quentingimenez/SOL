@@ -2,7 +2,7 @@
    Vue enregistrée dans hub.js (Hub.register), calquée sur crates.js.
    Données : gf_stats/boutique.lua via hub.lua (hubBoutique : { packs, balance,
    storeUrl } — hub.lua ajoute les photos et retire le contenu des packs ;
-   hubBoutiqueResult : { ok, id, balance, reason }, le solde voyage toujours).
+   hubBoutiqueResult : { ok, id, balance, reason }, le solde est absent quand il ne peut pas être confirmé).
    Les prix et refus (funds, owned, soon, grant, unknown) sont décidés par le
    serveur : cette vue ne fait que montrer et envoyer « hubBuyPack ».
    ES5 strict. */
@@ -203,7 +203,8 @@
       achetes[payload.id] = true;
       if (p) p.owned = true;
       var suite = p && p.kind === 'vehicule' ? ' livré dans ton garage.' : ' ajouté à ton casier.';
-      if (p) Lobby.toast('Pack acheté — ' + p.label + suite + ' −' + format(p.price) + ' COINS · SOLDE ' + format(balance), 'success');
+      if (payload.reprise) Lobby.toast('Achat précédent confirmé' + (p ? ' · ' + p.label : '') + '.', 'info');
+      else if (p) Lobby.toast('Pack acheté — ' + p.label + suite + ' −' + format(p.price) + ' COINS · SOLDE ' + format(balance), 'success');
     } else if (payload.reason === 'owned') {
       if (p) p.owned = true;
       Lobby.toast(p ? p.label + ' est déjà à toi — aucun débit.' : 'Pack déjà possédé — aucun débit.', 'info');
@@ -212,7 +213,7 @@
       Lobby.toast('Pas assez de coins' + (p ? ' pour ' + p.label : '') + (manque !== null && manque > 0
         ? ' — il te manque ' + format(manque) + ' coins.' : '.') + ' ACHAT REFUSÉ · AUCUN DÉBIT', 'error');
     } else if (payload.reason === 'grant') {
-      Lobby.toast('Livraison impossible — achat annulé et remboursé.', 'error');
+      Lobby.toast('Livraison impossible. Achat annulé, aucun débit.', 'error');
     } else if (payload.reason === 'refund') {
       Lobby.toast('Livraison impossible et remboursement en échec — signale-le à un administrateur.', 'error');
     } else if (payload.reason === 'error') {
@@ -223,6 +224,7 @@
       Lobby.toast('Achat refusé par le serveur.', 'error');
     }
     rendre();
+    if (payload.ok && Number.isSafeInteger(payload.receipt)) Lobby.send('hubReceipt', { id: payload.receipt });
   });
 
   Lobby.on('hubError', function () {

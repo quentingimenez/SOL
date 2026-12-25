@@ -22,14 +22,15 @@ panneau txAdmin tournent dans Docker, en local comme en production.
 
 | Mode | Principe |
 |---|---|
-| **Attaque de zone** | Deux équipes : l'une attaque une zone, l'autre la défend. Chacun choisit 2 armes, les défenseurs se placent, puis la zone s'ouvre. Pas de réapparition : la dernière équipe en vie gagne la manche, la première à 2 manches gagne le match. |
+| **Attaque de zone** | 20 à 30 joueurs. Une équipe attaque une zone, l’autre la défend. Chacun choisit 2 armes, les défenseurs se placent, puis la zone s'ouvre. La dernière équipe en vie gagne la manche, sans réapparition. La première à 2 manches gagne le match. |
+| **Domination** | 12 à 20 joueurs. Les deux équipes capturent des drapeaux et marquent des points en les gardant. À égalité à 200, le premier avantage décide de la victoire. |
 | **Redzone** | Chacun pour soi, jusqu'à 100 joueurs, par parties de 10 minutes. On ne peut tirer et être touché que dans la zone. Podium à la fin, puis nouvelle partie sur la map suivante. |
 
 Règles complètes, touches et commandes : [docs/jouer.md](docs/jouer.md).
 
 ## Fonctionnalités
 
-- **Lobby** : création du personnage, escouade de 4 joueurs avec invitations, recherche de match et vote de la carte.
+- **Lobby** avec création du personnage, escouade de 10 joueurs maximum, invitations, recherche de match et vote de la carte.
 - **Combat** : HUD de vie, de kevlar et d'armes, kill feed, chiffres de dégâts, classement sur TAB et killcam vidéo.
 - **Progression** : casier d'armes et de voitures, pass de combat saisonnier, statistiques enregistrées en base.
 - **Éditeur de maps** : zones d'attaque et redzones tracées en jeu, en vue du ciel, avec `/editor`.
@@ -45,7 +46,7 @@ licence serveur créée sur le [portail Cfx.re](https://portal.cfx.re).
 
 1. Double-clique sur `start.bat` : il crée le fichier `.env` et l'ouvre.
 2. Dans `.env`, mets ta clé après `LICENSE_KEY=` et change les deux mots de passe `MARIADB_…`.
-3. Relance `start.bat` et attends la ligne `Started resource gf_redzone`.
+3. Relance `start.bat` et attends le démarrage des modes et la confirmation du schéma par `gf_db`.
 4. Dans FiveM, appuie sur **F8** et tape `connect 127.0.0.1:30120`.
 
 La suite (devenir administrateur, txAdmin, base de données, réglages) est dans
@@ -132,6 +133,10 @@ Dépendances et ordre de démarrage : [docs/architecture.md](docs/architecture.m
 | [0026](docs/adr/0026-killcam-binaire.md) | transfert binaire de la killcam et relecture des archives |
 | [0027](docs/adr/0027-fluidite-ecran-admin.md) | reprise du direct admin et fermeture de la visionneuse |
 | [0028](docs/adr/0028-protection-addons.md) | limiter les fichiers transmis et refuser les armes sans attribution |
+| [0030](docs/adr/0030-ecriture-ressources.md) | Vérifier les écritures des cartes, du véhicule et des photos |
+| [0031](docs/adr/0031-parties-escouades.md) | escouades intactes, équilibrage des équipes et parties de test |
+| [0032](docs/adr/0032-reprise-journal.md) | rattachement des parties et reprise du journal |
+| [0033](docs/adr/0033-compte-cfx.md) | clé de compte Cfx.re, UID public et réconciliation des règlements |
 
 Statut de chaque décision et modèle d'ADR : [docs/adr/README.md](docs/adr/README.md).
 

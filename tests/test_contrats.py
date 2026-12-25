@@ -78,15 +78,22 @@ class VerificationDuDepot(unittest.TestCase):
         for nom in ("BuildWeaponList", "GetMode", "Peut", "RegisterMode",
                     "ResolveSelection", "SetMode", "SetTeam", "Spawn", "UpdateWeapons"):
             self.assertIn(f"gf_core:{nom}", consomme)
-        self.assertEqual(["gf:matchEnded", "gf:modeKill"], contrats.extraire_contrat(
-            RACINE, "gf_domination")["emet"])
+        for nom in ("Session", "MemeSession", "Route"):
+            self.assertIn(f"gf_db:{nom}", consomme)
+        self.assertEqual(
+            ["gf:matchAborted", "gf:matchEnded", "gf:matchResults", "gf:matchStarted",
+             "gf:modeKill", "gf:participationRetiree"],
+            contrats.extraire_contrat(RACINE, "gf_domination")["emet"],
+        )
 
-    def test_le_pass_ecoute_les_deux_evenements_de_jeu(self) -> None:
+    def test_le_pass_execute_le_reglement_partage(self) -> None:
         extrait = contrats.extraire_contrat(RACINE, "gf_pass")
-        for nom in ("gf_db:Pret", "gf_inventory:GiveWeaponToLocker", "gf_inventory:GiveVehicleToLocker",
-                    "gf_stats:DepenserTrefles", "gf_stats:GagnerTrefles", "gf_stats:IdentifierOf"):
+        for nom in ("gf_db:Session", "gf_db:MemeSession", "gf_db:Pret", "gf_db:Route",
+                    "gf_inventory:ColorisArme", "gf_inventory:ActualiserCasier",
+                    "gf_stats:EnregistrerRecu"):
             self.assertIn(nom, extrait["consomme"])
-        self.assertEqual(["gf:matchEnded", "gf:modeKill"], extrait["ecoute"])
+        self.assertEqual(["gf_stats:reglementIncertain", "gf_stats:soldeModifie"], extrait["emet"])
+        self.assertEqual(["gf:matchEnded", "gf:modeKill", "gf_db:sessionRouverte"], extrait["ecoute"])
 
     def test_seuls_les_scripts_sol_importes_sont_attribues_a_la_ressource(self) -> None:
         with tempfile.TemporaryDirectory() as temporaire:

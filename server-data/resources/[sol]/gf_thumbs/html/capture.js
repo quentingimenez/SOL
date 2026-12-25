@@ -197,33 +197,43 @@ function compose(img, box, width, height) {
     const dw = box.w * scale;
     const dh = box.h * scale;
     ctx.drawImage(src, box.x, box.y, box.w, box.h, (width - dw) / 2, (height - dh) / 2, dw, dh);
-    return out.toDataURL('image/png');
+    // Le moteur peut livrer une trame noire pendant le chargement. Vérifier
+    // le canevas réellement envoyé, y compris après recadrage par différence.
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] >= 64 && (pixels[i] || pixels[i + 1] || pixels[i + 2])) {
+            return out.toDataURL('image/png');
+        }
+    }
+    throw new Error('miniature noire ou transparente');
 }
 
-function reply(data) {
+function reply(req, data) {
     fetch(`https://${RES}/captured`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, requestId: req.requestId }),
     }).catch(() => {});
 }
 
 // Décor seul (arme cachée), pris juste avant la photo quand le fond vert manque.
 let plate = null;
-function takePlate() {
+function takePlate(req) {
+    const current = { requestId: req.requestId };
+    plate = current;
     try {
         if (!gl) setup();
         requestAnimationFrame(() => requestAnimationFrame(() => {
             try {
                 grabFrame();
-                plate = grabFrame();
-                reply({ plate: true });
+                current.image = grabFrame();
+                reply(req, { plate: true });
             } catch (e) {
-                reply({ error: String(e && e.message || e) });
+                reply(req, { error: String(e && e.message || e) });
             }
         }));
     } catch (e) {
-        reply({ error: String(e && e.message || e) });
+        reply(req, { error: String(e && e.message || e) });
     }
 }
 
@@ -239,6 +249,8 @@ function diffMask(img, raw, background) {
 }
 
 function capture(req) {
+    const background = plate && plate.requestId === req.plateId ? plate.image : null;
+    plate = null;
     try {
         if (!gl) setup();
         // deux images de rendu pour être sûr que la texture contient l'image actuelle
@@ -250,28 +262,31 @@ function capture(req) {
                 keyOut(img);
                 if (!studioVisible(img)) {
                     // Fond vert absent : l'arme est isolée par différence avec le décor seul.
-                    if (!req.plate || !plate || plate.px.length !== raw.length) {
-                        return reply({ error: 'fond du studio absent (décor visible)' });
+                    if (!req.plate || !background || background.w !== img.w || background.h !== img.h) {
+                        return reply(req, { error: 'fond du studio absent (décor visible)' });
                     }
-                    diffMask(img, raw, plate.px);
+                    diffMask(img, raw, background.px);
+                    // Un décor qui a changé entre les deux prises (par
+                    // exemple après une trame noire) envahit aussi le bord.
+                    if (!studioVisible(img)) return reply(req, { error: 'décor instable entre les prises' });
                 }
                 const box = bounds(img, req.region);
-                if (!box) return reply({ error: 'objet introuvable sur l\'image' });
+                if (!box) return reply(req, { error: 'objet introuvable sur l\'image' });
                 brighten(img, box);
-                reply({ url: compose(img, box, req.width || 512, req.height || 288) });
+                reply(req, { url: compose(img, box, req.width || 512, req.height || 288) });
             } catch (e) {
-                reply({ error: String(e && e.message || e) });
+                reply(req, { error: String(e && e.message || e) });
             }
         }));
     } catch (e) {
-        reply({ error: String(e && e.message || e) });
+        reply(req, { error: String(e && e.message || e) });
     }
 }
 
 window.addEventListener('message', e => {
     const msg = e.data || {};
     if (msg.type === 'capture') capture(msg);
-    if (msg.type === 'plate') takePlate();
+    if (msg.type === 'plate') takePlate(msg);
     if (msg.type === 'progress') {
         const box = document.getElementById('progress');
         box.textContent = msg.text || '';

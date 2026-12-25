@@ -18,6 +18,7 @@ Config.DiscordUrl = ''              -- vide = bouton désactivé, ne rien invent
 Config.ModeLabels = {
     lobby = 'DANS LE LOBBY',
     attack = 'ATTAQUE DE ZONE',
+    domination = 'DOMINATION',
     redzone = 'REDZONE',
 }
 Config.ModeLabelFallback = 'EN PARTIE'

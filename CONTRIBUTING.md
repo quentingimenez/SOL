@@ -103,8 +103,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml logs -f fxserver
 # attendre « Started resource gf_… »
 ```
 
-Puis en jeu : `/attack` ou `/redzone`, et une manche de test (`/startround` en
-admin). Vérifie la console pour les erreurs rouges.
+Dans F8, saisis `attack` ou `redzone`. Avec le rôle fondateur, lance aussi une
+manche de test avec `startround` au lobby. Vérifie la console pour les erreurs rouges.
 
 ### Environnements Compose
 

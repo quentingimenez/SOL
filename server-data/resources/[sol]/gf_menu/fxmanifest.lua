@@ -11,6 +11,7 @@ ui_page 'html/index.html'
 client_script 'config.lua'
 server_script 'config_serveur.lua'
 server_script 'menu_state.lua'
+server_script '@gf_db/visites.lua'
 server_script 'server.lua'
 client_scripts {
     'crosshair_regles.lua',

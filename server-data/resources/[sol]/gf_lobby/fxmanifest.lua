@@ -31,6 +31,7 @@ server_scripts {
   '@oxmysql/lib/MySQL.lua',
   'queue.lua',
   'diffusion.lua',
+  '@gf_db/visites.lua',
   'etat.lua',
   'character_store.lua',
   'characters.lua',

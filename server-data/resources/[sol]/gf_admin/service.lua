@@ -1,43 +1,68 @@
 -- Le mode est partagé avec les invités, jamais les permissions.
 Service = {}
 local core = exports.gf_core
-local equipe, invites, demandes = {}, {}, {}
+local V = GfVisites
 SetRoutingBucketPopulationEnabled(900001, false)
 
 function Service.actif(id)
-    local mode = equipe[id]
-    return mode ~= nil and core:GetMode(id) == mode
-        and (mode ~= 'staff' or GetPlayerRoutingBucket(id) == 900001)
+    local v = V.contact(id)
+    return v ~= nil and v.service ~= nil and v.presente() and core:GetMode(id) == v.service
+        and (v.service ~= 'staff' or GetPlayerRoutingBucket(id) == 900001)
 end
 
-function Service.invite(id) return invites[id] ~= nil end
+function Service.invite(id)
+    local v = V.contact(id)
+    return v ~= nil and v.responsable ~= nil and v.presente()
+end
 
-local function liberer(id)
-    equipe[id], invites[id] = nil, nil
-    local retours = {}
-    for joueur, responsable in pairs(invites) do
-        if responsable == id then retours[#retours + 1] = joueur end
+local function liberer(v)
+    if not v then return end
+    v.service, v.permanence, v.quitterService = nil, nil, nil
+    if v.responsable then
+        local groupe = v.responsable.invites
+        if groupe and groupe[v.compte] == v then groupe[v.compte] = nil end
+        v.responsable, v.invitation = nil, nil
     end
-    for _, joueur in ipairs(retours) do
-        invites[joueur] = nil
-        if core:GetMode(joueur) == 'staff' then core:SetMode(joueur, 'lobby') end
+    local invites = v.invites
+    v.invites = nil
+    for _, invite in pairs(invites or {}) do
+        if invite.responsable == v then
+            invite.responsable, invite.invitation, invite.quitterService = nil, nil, nil
+            if invite.presente() and core:GetMode(invite.route) == 'staff' then
+                core:SetMode(invite.route, 'lobby')
+            end
+        end
     end
 end
 
-local function entrer(id, responsable)
+local function entrer(v, responsable, permanence)
+    local id = v.route
     local mode = core:GetMode(id)
-    if not mode or mode == 'staff' then return false end
+    if not mode or mode == 'staff' or not v.presente() then return false end
     if not responsable and mode ~= 'lobby' then
-        -- En partie, garder le mode, l'instance, la vie et l'équipe intacts.
-        equipe[id] = mode
+        -- En partie, le staff reste sur place et ne déplace personne.
+        v.service, v.permanence = mode, {}
         TriggerClientEvent('gf_admin:enService', id, true, true)
         return true
     end
-    if responsable and (mode ~= 'lobby' or exports.gf_lobby:EnRecherche(id)) then return false end
-    if not core:SetMode(id, 'staff') then return false end
-    if responsable then invites[id] = responsable else equipe[id] = 'staff' end
-    if not responsable then TriggerClientEvent('gf_admin:enService', id) end
-    local angle = (id % 24) * math.pi / 12
+    if responsable and (mode ~= 'lobby' or exports.gf_lobby:EnRecherche(id)
+        or responsable.permanence ~= permanence
+        or not responsable.presente() or not Service.actif(responsable.route)) then return false end
+    if not v.presente() or not core:SetMode(id, 'staff') or not v.presente() then return false end
+    if responsable then
+        if responsable.permanence ~= permanence or not responsable.presente() or not Service.actif(responsable.route) then
+            if core:GetMode(id) == 'staff' then core:SetMode(id, 'lobby') end
+            return false
+        end
+        v.responsable, v.invitation = responsable, {}
+        responsable.invites = responsable.invites or {}
+        responsable.invites[v.compte] = v
+    else
+        v.service, v.permanence = 'staff', {}
+        TriggerClientEvent('gf_admin:enService', id)
+    end
+    v.quitterService = function() liberer(v) end
+    local angle = (v.uid % 24) * math.pi / 12
     local rayon = responsable and 4 or 7
     TriggerEvent('gf:teleported', id)
     core:Spawn(id, {
@@ -48,47 +73,66 @@ local function entrer(id, responsable)
 end
 
 function Service.convoquer(id, cible)
-    return equipe[id] == 'staff' and Service.actif(id) and id ~= cible and core:Peut(id, 'bring', cible)
-        and entrer(cible, id)
+    local agent = V.contact(id)
+    if id == cible or not Service.actif(id) or agent.service ~= 'staff' then return false end
+    local permanence = agent.permanence
+    local invite = V.lire(cible)
+    return invite ~= nil and core:Peut(id, 'bring', cible) and invite.presente()
+        and agent.presente() and agent.permanence == permanence and Service.actif(id) and entrer(invite, agent, permanence)
 end
 
-local function sortir(id)
-    local terrasse = core:GetMode(id) == 'staff'
-    if not terrasse and not equipe[id] then return end
-    liberer(id)
-    if terrasse then core:SetMode(id, 'lobby')
+local function sortir(v)
+    v.demandeService = nil
+    local id = v.route
+    local mode = core:GetMode(id)
+    if mode ~= 'staff' and not v.service then return end
+    liberer(v)
+    -- Le retour des invités peut attendre. Une nouvelle permanence ou
+    -- une partie commencée entre-temps doit garder son propre monde.
+    if not v.presente() or v.service or core:GetMode(id) ~= mode then return end
+    if mode == 'staff' then core:SetMode(id, 'lobby')
     else TriggerClientEvent('gf_admin:enService', id, false) end
 end
 
 RegisterNetEvent('gf_admin:service', function(entrerEnService)
     local id = tonumber(source)
-    if not id or id < 1 or not GetPlayerName(id) then return end
-    if entrerEnService == false then
-        sortir(id)
-        return
-    end
+    local v = V.commencer(id)
+    if not v or not GetPlayerName(id) then return end
+    if entrerEnService == false then return sortir(v) end
     local now = GetGameTimer()
-    if entrerEnService ~= true or (demandes[id] and now - demandes[id] < 1000) then return end
-    demandes[id] = now
-    if not core:Peut(id, 'panneau') then return end
-    if not entrer(id) then core:Notify(id, 'Prise de service indisponible pour le moment.') end
+    if entrerEnService ~= true or (v.derniereDemande and now - v.derniereDemande < 1000) then return end
+    local demande = {}
+    v.derniereDemande, v.demandeService = now, demande
+    local autorise = core:Peut(id, 'panneau')
+    if v.demandeService ~= demande then return end
+    v.demandeService = nil
+    if not autorise or not v.presente() then return end
+    if not entrer(v) and v.presente() then core:Notify(id, 'Prise de service indisponible pour le moment.') end
 end)
 
 AddEventHandler('gf_admin:roleRetire', function(id)
-    if equipe[id] then sortir(id) end
+    local v = V.contact(id)
+    if v and v.presente() and (v.service or v.demandeService) then sortir(v) end
 end)
-
 AddEventHandler('gf:modeLeft', function(id, mode)
-    if mode == 'staff' or equipe[id] then liberer(id) end
+    local v = V.contact(id)
+    if not v then return end
+    v.demandeService = nil
+    if mode == 'staff' or v.service then liberer(v) end
 end)
-AddEventHandler('playerDropped', function()
-    local id = tonumber(source)
-    demandes[id] = nil
-    liberer(id)
-end)
+function Service.reouvrir(v, avant)
+    local id = v.route
+    if avant and avant ~= v then liberer(avant) end
+    if not v.presente() or v.service then return end
+    v.derniereDemande = nil
+    if core:GetMode(id) == 'staff' then sortir(v)
+    else TriggerClientEvent('gf_admin:enService', id, false) end
+end
+
 AddEventHandler('onResourceStop', function(nom)
     if nom ~= GetCurrentResourceName() then return end
     for _, id in ipairs(GetPlayers()) do
-        if core:GetMode(tonumber(id)) == 'staff' then core:SetMode(tonumber(id), 'lobby') end
+        local v = V.lire(tonumber(id))
+        if v and core:GetMode(v.route) == 'staff' then core:SetMode(v.route, 'lobby') end
     end
 end)

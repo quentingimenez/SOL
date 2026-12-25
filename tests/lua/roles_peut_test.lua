@@ -56,7 +56,7 @@ local function reinitialiser()
         noms = { [1] = 'Fondateur', [2] = 'Helper', [3] = 'Modo', [4] = 'Admin', [5] = 'Joueur', [6] = 'Fondateur2' },
         aces = { [1] = true, [6] = true },
         principaux = {},
-        roles = { ['license:L2'] = 'helper', ['license:L3'] = 'moderateur', ['license:L4'] = 'admin' },
+        roles = { ['fivem:100002'] = 'helper', ['fivem:100003'] = 'moderateur', ['fivem:100004'] = 'admin' },
         dbPrete = true,
         dbErreur = false,
         requetes = {},
@@ -79,7 +79,16 @@ env.Citizen = { Await = function() error('attente inattendue dans un test synchr
 env.exports = setmetatable({}, {
     __call = function(_, nom, fn) monde.provided[nom] = fn end,
     __index = function(_, nom)
-        if nom == 'gf_db' then return { Pret = function() return monde.dbPrete end } end
+        if nom == 'gf_db' then
+            if monde.arret then error('gf_db arrêté') end
+            return dofile('tests/lua/lib/comptes.lua')({ Pret = function() return monde.dbPrete end }, function(src)
+                if monde.absent == src then return end
+                for _, identifiant in ipairs(monde.identifiants[src] or {}) do
+                    if identifiant:match('^fivem:%d+$') then return identifiant, monde.jeton end
+                end
+                return 'fivem:' .. (100000 + src), monde.jeton
+            end)
+        end
         return nil
     end,
 })
@@ -106,6 +115,7 @@ env.MySQL = {
 }
 
 reinitialiser()
+assert(loadfile(racineDuDepot() .. '/server-data/resources/[sol]/gf_db/visites.lua', 't', env))()
 for _, fichier in ipairs({ 'config.lua', 'config_serveur.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua' }) do
     assert(loadfile(GF .. fichier, 't', env))()
 end
@@ -178,23 +188,31 @@ end)
 
 verifier('rôle invalide en base (fondateur, valeur absurde) : traité comme joueur', function()
     for _, valeur in ipairs({ 'fondateur', 'superadmin', 'admin; DROP TABLE gf_bans', '' }) do
-        monde.roles['license:L5'] = valeur
+        monde.roles['fivem:100005'] = valeur
         egal(false, peut(5, 'panneau'), 'rôle forgé « ' .. valeur .. ' »')
         egal('joueur', role(5), 'Role(5) pour « ' .. valeur .. ' »')
     end
-    monde.roles['license:L5'] = nil
+    monde.roles['fivem:100005'] = nil
 end)
 
-verifier('injection SQL : la licence part en paramètre lié, jamais dans le texte SQL', function()
+verifier('licence arbitraire inutilisable et compte Cfx passé en paramètre lié', function()
     local piege = "license:x' OR '1'='1"
     monde.identifiants[5] = { piege }
     monde.roles[piege] = 'admin'
-    egal(true, peut(5, 'resetchar'), 'la ligne piégée est lue comme une licence')
+    monde.temps = monde.temps + 6000
+    egal(false, peut(5, 'resetchar'), 'aucun droit par la licence')
     local requete = derniereRequete()
     egal(false, requete.sql:find("OR '1'", 1, true) ~= nil, 'texte SQL sans la valeur')
-    egal(piege, requete.params[1], 'valeur passée en paramètre lié')
+    egal('fivem:100005', requete.params[1], 'valeur passée en paramètre lié')
     monde.identifiants[5] = { 'license:L5' }
     monde.roles[piege] = nil
+end)
+
+verifier('sans visite Cfx, pas de permission ni d’attribution par le fondateur', function()
+    monde.absent = 3
+    egal(false, peut(3, 'kick'), 'refus même si le rôle est en cache')
+    egal(false, definir(1, 3, 'admin'), 'pas de compte secondaire attaché à la licence')
+    monde.absent = nil
 end)
 
 verifier('action inconnue ou mal écrite : refus, même pour le fondateur', function()
@@ -246,7 +264,7 @@ verifier('DefinirRole : fondateur donne helper, puis retire avec « aucun »', f
     monde.requetes = {}
     egal(true, definir(1, 2, 'helper'), 'attribution helper')
     local requete = derniereRequete()
-    egal('license:L2', requete.params[1], 'licence de la cible')
+    egal('fivem:100002', requete.params[1], 'compte Cfx de la cible')
     egal('helper', requete.params[2], 'rôle écrit')
     egal(true, definir(1, 2, 'aucun'), 'retrait')
     egal(true, requete.sql ~= derniereRequete().sql, 'retrait : autre requête')
@@ -295,6 +313,15 @@ verifier('nom enregistré : 64 caractères au plus, UTF-8 valide', function()
     local requete = derniereRequete()
     egal(64, utf8.len(requete.params[3]), 'nom tronqué à 64 caractères')
     monde.noms[2] = 'Helper'
+end)
+
+verifier('arrêt de gf_db : les contrôles en cours échouent sans autoriser la visite', function()
+    local present = env.GfRoles.garde(1)
+    monde.arret = true
+    egal(false, present(), 'même un fondateur doit encore avoir une session')
+    egal(false, peut(3, 'kick', 2), 'aucune sanction')
+    egal('joueur', role(1), 'pas de rôle implicite')
+    egal(true, peut(0, 'role'), 'la console reste disponible')
 end)
 
 print(('%d test(s) réussi(s), %d échec(s)'):format(reussis, echecs))

@@ -65,7 +65,7 @@ local function reinitialiser()
         identifiants = { [1] = { 'license:L1' }, [3] = { 'license:L3' } },
         noms = { [1] = 'Fondateur', [3] = 'Modo' },
         aces = { [1] = true },
-        roles = { ['license:L3'] = 'moderateur' },
+        roles = { ['fivem:100003'] = 'moderateur' },
         dbPrete = true, dbErreur = false, asynchrone = false,
         selects = 0, temps = temps + 60000,
     }
@@ -80,13 +80,22 @@ env.GetPlayerName = function(src) return monde.noms[src] end
 env.IsPlayerAceAllowed = function(src) return monde.aces[src] end
 env.IsPrincipalAceAllowed = function() return false end
 env.GetResourceState = function() return 'started' end
+env.SetTimeout = function(delai, action) assert(delai == 0) monde.suivant = action end
 env.GetGameTimer = function() return monde.temps end
 registre = { provided = {}, handlers = {} }
 env.AddEventHandler = function(nom, fn) registre.handlers[nom] = fn end
 env.exports = setmetatable({}, {
     __call = function(_, nom, fn) registre.provided[nom] = fn end,
     __index = function(_, nom)
-        if nom == 'gf_db' then return { Pret = function() return monde.dbPrete end } end
+        if nom == 'gf_db' then
+            return dofile('tests/lua/lib/comptes.lua')({ Pret = function() return monde.dbPrete end }, function(src)
+                if monde.absent == src then return end
+                for _, identifiant in ipairs(monde.identifiants[src] or {}) do
+                    if identifiant:match('^fivem:%d+$') then return identifiant, monde.jeton, src, monde.reaffectee end
+                end
+                return 'fivem:' .. (100000 + src), monde.jeton, src, monde.reaffectee
+            end)
+        end
         return nil
     end,
 })
@@ -125,6 +134,7 @@ env.MySQL = {
 }
 
 reinitialiser()
+assert(loadfile(racineDuDepot() .. '/server-data/resources/[sol]/gf_db/visites.lua', 't', env))()
 for _, fichier in ipairs({ 'config.lua', 'config_serveur.lua', 'droits.lua', 'bans_pur.lua', 'roles.lua' }) do
     assert(loadfile(GF .. fichier, 't', env))()
 end
@@ -167,12 +177,41 @@ end)
 verifier('retrait pendant une lecture en vol : agit tout de suite, la lecture ne réécrit pas l’ancien rôle', function()
     reinitialiser()
     monde.asynchrone = true
-    local resultat, co = nil, coroutine.create(function() resultat = peut(3, 'kick') end)
+    local resultat
+    local co = coroutine.create(function() resultat = peut(3, 'kick') end)
     coroutine.resume(co)
     monde.asynchrone = false
     egal(true, definir(1, 3, 'aucun'), 'retrait accepté')
     coroutine.resume(co, { role = 'moderateur' })
+    egal(false, resultat, 'la lecture révoquée ne donne aucun droit')
     egal(false, peut(3, 'kick'), 'après retrait : refus immédiat')
+end)
+
+verifier('le contrôle est refusé si la visite change pendant la lecture du rôle', function()
+    reinitialiser()
+    monde.asynchrone = true
+    local resultat
+    local co = coroutine.create(function() resultat = peut(3, 'kick') end)
+    assert(coroutine.resume(co))
+    monde.jeton = 'reconnexion'
+    assert(coroutine.resume(co, { role = 'moderateur' }))
+    egal(false, resultat, 'ancienne demande sans droit sur la nouvelle visite')
+    monde.asynchrone = false
+end)
+
+verifier('retrait du rôle de l’auteur pendant la lecture du rôle de la cible', function()
+    reinitialiser()
+    monde.noms[2] = 'Joueur'
+    egal(true, peut(3, 'kick'), 'modérateur avant la demande')
+    monde.asynchrone = true
+    local resultat
+    local co = coroutine.create(function() resultat = peut(3, 'kick', 2) end)
+    assert(coroutine.resume(co))
+    assert(coroutine.status(co) == 'suspended')
+    monde.asynchrone = false
+    egal(true, definir(0, 3, 'aucun'), 'retrait')
+    assert(coroutine.resume(co, nil))
+    egal(false, resultat, 'le rôle retiré ne donne aucun droit sur la cible')
 end)
 
 verifier('erreur de lecture : jamais gardée en cache', function()
@@ -193,10 +232,63 @@ verifier('départ du joueur : son rôle en cache est purgé', function()
     egal(2, monde.selects, 'une relecture après le départ')
 end)
 
+for _, groupe in ipairs({ false, true }) do
+    verifier('départ tardif sur une adresse réutilisée, lecture groupée ' .. tostring(groupe), function()
+        reinitialiser()
+        monde.asynchrone, monde.reaffectee, monde.jeton = true, true, 'nouvel occupant'
+        local resultat
+        local co = coroutine.create(function()
+            if groupe then
+                resultat = registre.provided.Roles({ 3 })[3] == 'moderateur'
+            else
+                resultat = peut(3, 'kick')
+            end
+        end)
+        assert(coroutine.resume(co))
+        assert(coroutine.status(co) == 'suspended')
+        env.source = 3
+        registre.handlers.playerDropped()
+        if monde.suivant then monde.suivant() end
+        local ligne = { role = 'moderateur', license = 'fivem:100003' }
+        assert(coroutine.resume(co, groupe and {ligne} or ligne))
+        egal(true, resultat, 'le rôle de la bonne visite est disponible')
+        monde.asynchrone = false
+        egal(true, peut(3, 'kick'), 'même rôle en cache')
+        egal(1, monde.selects, 'une seule lecture')
+        registre.handlers.playerDropped()
+        monde.absent = 3
+        if monde.suivant then monde.suivant() end
+        monde.absent, monde.jeton = nil, 'nouvelle connexion'
+        egal(true, peut(3, 'kick'), 'rôle relu au retour')
+        egal(2, monde.selects, 'cache purgé lors du vrai départ')
+    end)
+end
+
+verifier('même compte revenu sur une autre adresse avant le signal du moteur', function()
+    reinitialiser()
+    monde.jeton = 'première visite'
+    egal(true, peut(3, 'kick'), 'rôle lu sur la première adresse')
+    monde.absent, monde.jeton = 3, 'reconnexion'
+    monde.identifiants[7] = { 'fivem:100003' }
+    monde.asynchrone = true
+    local resultat
+    local co = coroutine.create(function() resultat = peut(7, 'kick') end)
+    assert(coroutine.resume(co))
+    egal('suspended', coroutine.status(co), 'une autre visite impose une relecture')
+    env.source = 3
+    registre.handlers.playerDropped()
+    if monde.suivant then monde.suivant() end
+    if coroutine.status(co) == 'suspended' then assert(coroutine.resume(co, { role = 'moderateur' })) end
+    egal(true, resultat, 'rôle valide sur la nouvelle visite')
+    monde.asynchrone = false
+    egal(true, peut(7, 'kick'), 'cache de la nouvelle visite conservé')
+    egal(2, monde.selects, 'une lecture par visite du compte')
+end)
+
 -- Lecture groupée (export Roles) : une requête au plus pour toute une liste.
 verifier('roles : 300 joueurs = une seule lecture SQL ; le fondateur (ACE) ne lit rien', function()
     reinitialiser()
-    monde.roles['license:P52'] = 'admin'
+    monde.roles['fivem:100052'] = 'admin'
     local ids = { 1 }
     for i = 10, 309 do
         ids[#ids + 1] = i
@@ -268,7 +360,7 @@ verifier('roles : lecture groupée partie avant un retrait : son résultat n’e
     egal('table', type(requete), 'lecture groupée suspendue')
     monde.asynchrone = false
     egal(true, definir(1, 3, 'aucun'), 'retrait pendant la lecture')
-    coroutine.resume(co, { { license = 'license:L3', role = 'moderateur' } })
+    coroutine.resume(co, { { license = 'fivem:100003', role = 'moderateur' } })
     egal('joueur', registre.provided.Roles({ 3 })[3], 'après le retrait : pas d’ancien rôle en cache')
 end)
 
@@ -276,7 +368,7 @@ verifier('roles : identifiants de session jusqu’à 65535 acceptés, 65536 refu
     reinitialiser()
     monde.identifiants[1025] = { 'license:P1025' }
     monde.identifiants[65535] = { 'license:P65535' }
-    monde.roles['license:P65535'] = 'admin'
+    monde.roles['fivem:165535'] = 'admin'
     local resultat = registre.provided.Roles({ 1025, 65535, 65536 })
     egal('joueur', resultat[1025], 'identifiant 1025 traité')
     egal('admin', resultat[65535], 'identifiant 65535 traité')

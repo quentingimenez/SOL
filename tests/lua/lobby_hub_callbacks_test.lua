@@ -44,7 +44,8 @@ local VALID = {
     hubFriends = { body = {}, event = 'gf_stats:friends' },
     hubSearch = { body = { query = 'a' }, event = 'gf_stats:search' },
     hubAddFriend = { body = { id = 2 }, event = 'gf_stats:addFriend' },
-    hubRemoveFriend = { body = { index = 1 }, event = 'gf_stats:removeFriend' },
+    hubRemoveFriend = { body = { index = 1, revision = 423 }, event = 'gf_stats:removeFriend' },
+    hubReceipt = { body = { id = 321 }, event = 'gf_stats:confirmerRecu' },
     hubEconomy = { body = {}, event = 'gf_stats:economy' },
     hubCrates = { body = {}, event = 'gf_stats:crates' },
     hubOpenCrate = { body = { id = 'armes', count = 5 }, event = 'gf_stats:openCrate' },
@@ -75,6 +76,9 @@ for kind, wrap in pairs({ ['Lua function'] = plainFunction, ['FiveM function ref
             checkAnswer(invoke(name, valid.body, wrap), message .. ', valid body')
             T.equal(#sb.sent, before + 1, message .. ', valid body: server events')
             T.equal(sb.sent[#sb.sent].nom, valid.event, message .. ', valid body: server event')
+            if name == 'hubRemoveFriend' then
+                T.equal(sb.sent[#sb.sent].args[2], 423, 'la révision suit la demande de suppression')
+            end
         end
     end
 end
@@ -99,4 +103,23 @@ for _, name in ipairs(names) do
     end
 end
 
+for _, paire in ipairs({
+    { 'gf_pass:hub', 'premium' }, { 'gf_pass:hub', 'claim' },
+    { 'gf_stats:hub', 'crateResult' }, { 'gf_stats:hub', 'boutiqueResult' },
+}) do
+    local avant = #sb.sent
+    sb:emit(paire[1], paire[2], { ok = true }, 827)
+    T.equal(#sb.sent, avant, 'aucune confirmation avant le rendu NUI')
+    T.equal(sb.nuiMessages[#sb.nuiMessages].data.receipt, 827, 'numéro du reçu transmis à la page')
+    checkAnswer(invoke('hubReceipt', { id = 827 }, fivemFuncRef), 'reçu après affichage')
+    T.equal(sb.sent[#sb.sent].nom, 'gf_stats:confirmerRecu', 'confirmation de livraison')
+    T.equal(sb.sent[#sb.sent].args[1], 827, 'identifiant du reçu')
+    sb:emit(paire[1], paire[2], { ok = false })
+    T.equal(#sb.sent, avant + 1, 'aucune confirmation sans reçu')
+end
+for _, valeur in ipairs({ 0, '827', 1.5, {}, -1 }) do
+    local avant = #sb.sent
+    checkAnswer(invoke('hubReceipt', { id = valeur }, plainFunction), 'reçu invalide')
+    T.equal(#sb.sent, avant, 'aucun envoi invalide')
+end
 T.finish('lobby_hub_callbacks')

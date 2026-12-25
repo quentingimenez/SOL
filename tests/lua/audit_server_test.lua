@@ -30,6 +30,13 @@ end
 local function ouvrir(presents)
     local s = { joueurs = {}, vehicules = {}, anomalies = {}, lignes = {}, appels = {}, exports = {}, interdits = {} }
     local passe = false
+    s.jetons, s.decalages = {}, {}
+    local registre = dofile('tests/lua/lib/comptes.lua')({}, function(route)
+        s.lectures = (s.lectures or 0) + 1
+        if s.pause then return end
+        local uid = (s.decalages[route] or 9000) + route
+        return 'fivem:' .. (70000 + uid), s.jetons[route] or 'visite-' .. uid, uid
+    end)
 
     local function compter(nom, fn)
         return function(...)
@@ -53,8 +60,9 @@ local function ouvrir(presents)
 
     local sb = F.sandbox({
         resource = 'gf_audit',
-        exports = { gf_core = core },
+        exports = { gf_core = core, gf_db = registre },
         globals = {
+            GetResourceState = function() return s.arret and 'stopped' or 'started' end,
             print = function(texte) s.lignes[#s.lignes + 1] = tostring(texte) end,
             GetPlayers = compter('GetPlayers', function()
                 local liste = {}
@@ -89,7 +97,14 @@ local function ouvrir(presents)
             GetPlayerLastMsg = compter('GetPlayerLastMsg', function(src)
                 return s.joueurs[src] and s.joueurs[src].silence or 20
             end),
+            NetworkGetEntityFromNetworkId = function(id)
+                if id == 7999 then error('entité disparue') end
+                return id - 6000
+            end,
+            DoesEntityExist = function(h) return joueurDuPed(h) ~= nil or s.vehicules[h] ~= nil end,
+            GetEntityType = function(h) return joueurDuPed(h) and 1 or 2 end,
             NetworkGetEntityOwner = compter('NetworkGetEntityOwner', function(entite)
+                if joueurDuPed(entite) then return s.autre or entite - 1000 end
                 return s.vehicules[entite] or -1
             end),
             DropPlayer = interdit('DropPlayer'),
@@ -150,7 +165,7 @@ for _, mode in ipairs({ 'attack', 'redzone' }) do
         T.check(type(valeur) ~= 'table', mode .. ' : champ simple pour le journal : ' .. cle)
     end
     local ligne = s.lignes[#s.lignes] or ''
-    T.check(ligne:find('[gf_audit] anomalie deplacement-impossible joueur 7', 1, true) ~= nil,
+    T.check(ligne:find('[gf_audit] anomalie deplacement-impossible UID 9007', 1, true) ~= nil,
         mode .. ' : ligne de journal')
     T.check(ligne:find('800', 1, true) ~= nil, mode .. ' : distance dans la ligne de journal')
     T.equal(#s.interdits, 0, mode .. ' : aucune sanction')
@@ -395,11 +410,12 @@ end
 do
     local s = ouvrir()
     for src = 1, 300 do s.rejoindre(src, src % 2 == 0 and 'attack' or 'redzone') end
-    s.appels, s.exports = {}, {}
+    s.appels, s.exports, s.lectures = {}, {}, 0
     s.tic(10)
     local natifs = 0
     for _, n in pairs(s.appels) do natifs = natifs + n end
-    T.deepEqual(s.exports, {}, '300 joueurs, 10 passes : aucun export')
+    T.deepEqual(s.exports, {}, '300 joueurs, 10 passes : aucun export de mode')
+    T.equal(s.lectures, 3000, 'un contrôle local de la visite par joueur et par mesure')
     T.equal(s.appels.GetPlayers, nil, 'aucune liste de joueurs reconstruite')
     T.equal(s.appels.GetPlayerPed, 3000, 'un ped lu par joueur et par passe')
     T.equal(s.appels.GetEntityHealth, 3000, 'une vie lue par joueur et par passe')
@@ -471,6 +487,130 @@ local function toucher(s, n, unique)
     end
 end
 
+for _, cause in ipairs({ 'déplacement', 'tir', 'soin', 'autorisation', 'rapport', 'auteur' }) do
+    for _, changer in ipairs({ false, true }) do
+        local s = duel()
+        local cible = cause == 'rapport' and 1 or 2
+        if cause == 'déplacement' then s.tic(4) end
+        if cause == 'tir' then toucher(s, 7) end
+        if cause == 'soin' then s.joueurs[2].sante = 120 s.tic(4) end
+        if cause == 'autorisation' then s.emettre('gf:spectating', 2, true) end
+        if cause == 'rapport' or cause == 'auteur' then s.emettre('gf_audit:obstacle', 7002) end
+        if changer then s.decalages[cible] = 10000 end
+        s.jetons[cible] = 'nouvelle'
+        s.rejoindre(cible)
+        if cause == 'déplacement' then
+            s.joueurs[2].x = 1600
+            s.tic()
+        elseif cause == 'tir' then
+            toucher(s, 1)
+        elseif cause == 'soin' then
+            s.tic()
+        elseif cause == 'autorisation' then
+            s.tic(4)
+            s.joueurs[2].x = 1600
+            s.tic()
+        else
+            s.emettre('gf:playerKilled', 1, 2)
+        end
+        T.equal(#s.anomalies, cause == 'autorisation' and 1 or 0,
+            'aucun historique hérité, ' .. cause .. ' / changement de compte ' .. tostring(changer))
+    end
+end
+
+for _, autre in ipairs({ true, false }) do
+    local s = duel()
+    if autre then s.decalages[2] = 10000 end
+    s.jetons[2] = 'nouvelle'
+    s.rejoindre(2)
+    s.quitter(2)
+    s.sb:advance(1)
+    s.tic(4)
+    s.joueurs[2].x = 1600
+    s.tic()
+    T.equal(s.deplacements(), 1, 'mesures conservées au départ tardif, ' .. tostring(autre))
+    s.quitter(2)
+    s.pause = true
+    s.sb:advance(1)
+    s.pause = false
+    s.appels = {}
+    s.tic()
+    T.equal(s.appels.GetPlayerPed, 3, 'le vrai départ met fin aux relevés')
+end
+
+for _, reprise in ipairs({true, false}) do
+    local s = duel()
+    s.joueurs[2].sante = 120
+    s.tic(4).emettre('gf:itemUsed',2,'health',50,3000)
+    s.jetons[2] = 'réouverte'
+    if reprise then
+        s.emettre('gf_db:sessionRouverte', 2, 'fivem:79002', 'réouverte')
+    else
+        s.rejoindre(2)
+        s.joueurs[2].sante = 120
+    end
+    s.tic(2)
+    s.joueurs[2].sante = 170
+    s.tic()
+    T.equal(#s.anomalies, reprise and 0 or 1, 'soin en cours lors de la réouverture, ' .. tostring(reprise))
+end
+
+do
+    local s = duel().tic(4)
+    s.emettre('gf:spectating', 2, true)
+    local ancienne = s.sb.env.GfVisites.lire(2)
+    s.jetons[2] = 'réouverte'
+    s.emettre('gf_db:sessionRouverte', 2, 'fivem:79001', 'réouverte')
+    s.emettre('gf_db:sessionRouverte', 2, 'fivem:79002', 'autre')
+    T.equal(s.sb.env.GfVisites.contact(2), ancienne, 'aucune réouverture sur une annonce périmée')
+    s.emettre('gf_db:sessionRouverte', 2, 'fivem:79002', 'réouverte')
+    local nouvelle = s.sb.env.GfVisites.lire(2)
+    T.check(nouvelle ~= ancienne and nouvelle.presente() and not ancienne.presente(), 'les actions en attente restent invalides')
+    s.tic(5)
+    s.joueurs[2].x = 1600
+    s.tic()
+    T.equal(s.deplacements(), 0, 'le même spectateur reste dispensé à la réouverture')
+    s.emettre('gf:spawned', 2)
+    s.tic(21) -- fin de la fenêtre de déplacement liée à l’apparition
+    s.joueurs[2].x = 3100
+    s.tic()
+    T.equal(s.deplacements(), 1, 'nouvelle apparition du spectateur en jeu')
+end
+
+do
+    local s = duel().tic(4)
+    s.arret = true
+    local avant = s.lectures
+    s.tic(2)
+    T.equal(s.lectures, avant, 'pas de sollicitation du registre arrêté')
+    s.arret = false
+    s.jetons[2] = 'déjà parti'
+    s.joueurs[2].x = 1600
+    s.tic()
+    T.equal(#s.anomalies, 0, 'aucune mesure sur un remplaçant avant son entrée dans le mode')
+    s.pause = true
+    s.emettre('gf:modeJoined', 2, 'attack')
+    s.tic()
+    s.pause = false
+    s.joueurs[2].x = 500
+    s.emettre('gf_db:sessionRouverte', 2, 'fivem:79002', 'déjà parti')
+    s.tic(4)
+    T.equal(s.deplacements(), 0, 'aucune alerte avant le déplacement de contrôle')
+    s.joueurs[2].x = 2400
+    s.tic()
+    T.equal(s.deplacements(), 1, 'mesures rétablies après confirmation de la visite')
+end
+
+do
+    local s = duel()
+    for _, id in ipairs({ 2, 0, -5, 7200, 7999, 7002.5, '7002', {}, 0 / 0 }) do
+        s.emettre('gf_audit:obstacle', id)
+    end
+    s.autre = 3
+    s.emettre('gf_audit:obstacle', 7002).emettre('gf:playerKilled', 1, 2)
+    T.equal(#s.anomalies, 0, 'ni adresse réseau ni personnage sans propriétaire concordant')
+end
+
 do
     local s = duel()
     toucher(s, 7, 1)
@@ -514,24 +654,24 @@ end
 
 do
     local s = duel()
-    s.emettre('gf_audit:obstacle', 3).emettre('gf:playerKilled', 1, 2)
+    s.emettre('gf_audit:obstacle', 7003).emettre('gf:playerKilled', 1, 2)
     T.equal(#s.anomalies, 0, 'tueur contesté ignoré')
     s.emettre('gf:spawned', 1)
     s.sb:advance(3000)
-    s.emettre('gf_audit:obstacle', 2)
+    s.emettre('gf_audit:obstacle', 7002)
     T.equal(#s.anomalies, 0, 'rapport client seul ignoré')
     s.emettre('gf:playerKilled', 1, 2)
     T.equal((s.anomalies[1] or {}).type, 'obstacle-signale', 'victime et tueur confirmés')
     T.equal((s.anomalies[1] or {}).src, 2, 'attribution du serveur')
     s.sb:advance(61000)
-    s.emettre('gf:playerKilled', 1, 2).emettre('gf_audit:obstacle', 2)
+    s.emettre('gf:playerKilled', 1, 2).emettre('gf_audit:obstacle', 7002)
     T.equal(#s.anomalies, 2, 'ordre réseau inversé')
     T.equal(#s.interdits, 0, 'aucune sanction')
 end
 
 for _, raison in ipairs({ 'départ', 'hors délai', 'déconnexion', 'réapparition', 'désactivé' }) do
     local s = duel()
-    s.emettre('gf_audit:obstacle', 2)
+    s.emettre('gf_audit:obstacle', 7002)
     if raison == 'hors délai' then s.sb:advance(2100) end
     if raison == 'déconnexion' then s.quitter(2).rejoindre(2) end
     if raison == 'réapparition' then s.emettre('gf:spawned', 1) end

@@ -7,28 +7,28 @@
 --  ne disparaît pas (tests/test_depot.py).
 -- =============================================================================
 
--- [src][événement] = dernier refus écrit : GardeEtat limite le journal en débit.
+local Joueurs = _G.GfJoueurs
+-- [uid][événement] = dernier refus écrit : GardeEtat limite le journal en débit.
 local limites = {}
 local debits = {}
 
 local function refuser(src, evenement, detail)
     CancelEvent()
-    if not src or src <= 0 then return end
-    local ecrire, ignores = GardeEtat.signalable(limites, src, evenement, GetGameTimer(), Config.NetGuardLogIntervalMs)
+    local uid = Joueurs.uid(src)
+    if not uid then return end
+    local ecrire, ignores = GardeEtat.signalable(limites, uid, evenement, GetGameTimer(), Config.NetGuardLogIntervalMs)
     if not ecrire then return end
     TriggerEvent('gf:anomalie', {
         type = 'refus-reseau', src = src, evenement = evenement, motif = detail, ignores = ignores,
     })
     local suite = ignores > 0 and (' (%d autres non écrits)'):format(ignores) or ''
-    print(('[gf_core] %s refusé pour %s (id %d) : %s%s')
-        :format(evenement, GetPlayerName(src) or '?', src, detail, suite))
+    print(('[gf_core] %s refusé pour %s (UID %s) : %s%s')
+        :format(evenement, GetPlayerName(src) or '?', uid, detail, suite))
 end
 
-AddEventHandler('playerDropped', function()
-    local src = tonumber(source)
-    if not src then return end
-    GardeEtat.oublier(limites, src)
-    debits[src] = nil
+Joueurs.auRetrait(function(uid)
+    GardeEtat.oublier(limites, uid)
+    debits[uid] = nil
 end)
 
 -- ---------------------------------------------------------------- personnages
@@ -43,10 +43,13 @@ local function surPersonnage(evenement)
     return function(sender, data)
         if not Config.NetGuard[evenement] then return end
         local src = tonumber(sender)
-        if GardeReseau.debitDepasse(debits, src, evenement, GetGameTimer()) then
+        local uid = Joueurs.uid(src)
+        if not uid then CancelEvent() return end
+        if GardeReseau.debitDepasse(debits, uid, evenement, GetGameTimer()) then
             return refuser(src, evenement, 'débit dépassé')
         end
-        local detail = GardeReseau.refusePersonnage(evenement, data, src, entiteDe)
+        local detail, cible = GardeReseau.refusePersonnage(evenement, data, src, entiteDe)
+        if cible then detail = detail .. ', propriétaire UID ' .. GfRoles.uidAffiche(cible) end
         if detail then refuser(src, evenement, detail) end
     end
 end
@@ -93,7 +96,10 @@ AddEventHandler('entityCreating', function(entity)
     if not detail and not categorie then return end
     local src = tonumber(NetworkGetEntityOwner(entity))
     if detail then return refuser(src, 'entityCreating', detail) end
-    if GardeReseau.debitDepasse(debits, src, categorie, GetGameTimer()) then
+    if not src or src <= 0 then return end
+    local uid = Joueurs.uid(src)
+    if not uid then CancelEvent() return end
+    if GardeReseau.debitDepasse(debits, uid, categorie, GetGameTimer()) then
         refuser(src, 'entityCreating', 'débit dépassé : ' .. categorie)
     end
 end)

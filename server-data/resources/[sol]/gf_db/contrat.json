@@ -1,7 +1,10 @@
 {
   "ressource": "gf_db",
   "exports": [
+    "MemeSession",
     "Pret",
+    "Route",
+    "Session",
     "Version"
   ],
   "consomme": [],

@@ -124,4 +124,23 @@ answers = invoke('voteMap', { id = string.rep('a', 64) })
 T.equal(#answers, 1, 'voteMap accepts a 64-character id: answers')
 T.equal(answers[1] and answers[1].ok, true, 'voteMap accepts a 64-character id: ok')
 
+do
+    local avant = #sb.sent
+    for _, corps in ipairs({
+        { partyId = 4, accept = false }, { partyId = 4, inviteId = '', accept = true },
+        { partyId = 4, inviteId = 5, accept = true }, { partyId = 4, inviteId = ('a'):rep(65), accept = true },
+        { partyId = 0.5, inviteId = 'offre-5', accept = false }, { partyId = 5, inviteId = 'offre-4' },
+    }) do
+        T.equal(invoke('respondInvite', corps)[1].ok, false, 'réponse incomplète rejetée')
+    end
+    T.equal(#sb.sent, avant, 'aucune réponse invalide envoyée au serveur')
+    for _, accord in ipairs({true, false}) do
+        local corps = { partyId = 4, inviteId = 'offre-5', accept = accord }
+        T.equal(invoke('respondInvite', corps)[1].ok, true, 'réponse valide')
+        T.equal(sb.sent[#sb.sent].nom, 'gf_lobby:respondInvite', 'événement attendu')
+        T.equal(sb.sent[#sb.sent].args[1].inviteId, 'offre-5', 'référence restituée')
+        T.equal(sb.sent[#sb.sent].args[1].accept, accord, 'décision restituée')
+    end
+end
+
 T.finish('lobby_nui_callbacks')

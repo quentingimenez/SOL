@@ -20,4 +20,9 @@ Migrations = {
     { version = 13, nom = 'gf_characters', fichier = 'migrations/0013_gf_characters.sql' },
     { version = 14, nom = 'gf_roles_bans', fichier = 'migrations/0014_gf_roles_bans.sql' },
     { version = 15, nom = 'gf_annuaire', fichier = 'migrations/0015_gf_annuaire.sql' },
+    { version = 16, nom = 'gf_comptes', fichier = 'migrations/0016_gf_comptes.sql' },
+    { version = 17, nom = 'gf_stats_lots', fichier = 'migrations/0017_gf_stats_lots.sql' },
+    { version = 18, nom = 'gf_reglements', fichier = 'migrations/0018_gf_reglements.sql' },
+    { version = 19, nom = 'gf_admin_reprise', fichier = 'migrations/0019_gf_admin_reprise.sql' },
+    { version = 20, nom = 'gf_journal_lots', fichier = 'migrations/0020_gf_journal_lots.sql' },
 }

@@ -35,7 +35,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Constantes du contrat : valeurs attendues, jamais réimplémentées.
 -- ---------------------------------------------------------------------------
-local USAGE = 'Usage : screen <id> (ex. screen 12) ; screen seul pour arrêter.'
+local USAGE = 'Usage : screen <uid> (ex. screen 12) ; screen seul pour arrêter.'
 local REFUS = 'Réservé aux administrateurs.'
 local CONSOLE = '[gf_screen] Commande à utiliser en jeu.'
 local QUALITE_INCONNUE = 'Qualité inconnue : basse, moyenne, haute ou ultra.'
@@ -100,9 +100,11 @@ local core = {
     end,
 }
 
+local suivant
 local env = setmetatable({
     source = 1,
     exports = {
+        gf_db = dofile('tests/lua/lib/visites.lua')(),
         gf_core = core,
         gf_admin = {
             LogAction = function(_, src, action, cible, details)
@@ -144,6 +146,7 @@ local env = setmetatable({
     -- On capture la boucle de suivi : chaque test décide du nombre de passes.
     CreateThread = function(fn) threads[#threads + 1] = fn end,
     Wait = function(ms) coroutine.yield(ms) end,
+    SetTimeout = function(ms, fn) assert(ms == 0) suivant = fn end,
 }, { __index = _G })
 env._G = env
 
@@ -153,6 +156,7 @@ chunkConfig()
 assert(loadfile(base .. 'config_serveur.lua', 't', env))()
 check(env.Config.Presets.haute.fps >= 30, 'la qualité de départ doit pouvoir relayer 30 images/s')
 assert(loadfile(base .. 'flux.lua', 't', env))()
+assert(loadfile(base .. '../gf_db/visites.lua', 't', env))()
 local chunkServer = assert(loadfile(base .. 'server.lua', 't', env),
     'gf_screen/server.lua introuvable')
 chunkServer()
@@ -1252,6 +1256,134 @@ for _, phase in ipairs({ 1, 2 }) do
         check(#ordres == 1 and ordres[1].data.preset == 'haute', 'seule la dernière qualité demandée repart')
         arret(1, 'après deux changements de qualité concurrents')
     end
+end
+
+do
+    local jetons = {}
+    env.exports.gf_db = dofile('tests/lua/lib/visites.lua')({
+        uid = function(i) return 80000 + i end,
+        route = function(uid) return uid - 80000 end,
+        jeton = function(i) return jetons[i] end,
+    })
+    for _, i in ipairs({ 1, 3 }) do
+        for _, phase in ipairs({ 1, 2 }) do
+            reinitialiser()
+            local appels, peut = 0, core.Peut
+            core.Peut = function()
+                appels = appels + 1
+                if appels == phase then jetons[i] = 'nouvelle-' .. now end
+                return true
+            end
+            appeler(1, { '80003' })
+            core.Peut = peut
+            check(appels >= phase and aucunEffet(),
+                ('la visite %d change pendant le contrôle %d des droits'):format(i, phase))
+        end
+        for _, premier in ipairs({ 'image', 'cle', 'quitter', 'suivi' }) do
+            reinitialiser()
+            appeler(1, { '80003' })
+            check(#entriesVers('client', 'gf_screen:captureStart', 3) == 1, 'nouvelle visite admise')
+            local numero = captures[3].params.session
+            reinitialiser()
+            jetons[i] = 'suivante-' .. now
+            env.source = 1
+            if premier == 'image' then envoyerImage(3, 'sol')
+            elseif premier == 'cle' then handlers['gf_screen:cle'](numero, 1)
+            elseif premier == 'quitter' then handlers['gf_screen:quitter'](numero) end
+            unePasse('changement de visite avant ' .. premier)
+            check(#entries('latent', 'gf_screen:frame') + #entries('client', 'gf_screen:ack')
+                + #entries('client', 'gf_screen:cle') == 0, 'aucune image, clé ou confirmation pendant le changement')
+            check(#entriesVers('client', 'gf_screen:viewStop', 1) == (i == 1 and 0 or 1)
+                and #entriesVers('client', 'gf_screen:captureStop', 3) == (i == 3 and 0 or 1),
+                'seule la visite d’origine est prévenue de la fermeture')
+            if i == 1 then check(#notices == 0, 'aucune notification à la visite suivante') end
+        end
+    end
+    reinitialiser()
+    appeler(1, { '80003' })
+    local ancien = captures[3].params.session
+    jetons[3] = 'retour'
+    reinitialiser()
+    appeler(2, { '80003' })
+    check(captures[3].params.session ~= ancien, 'une vue obsolète ne réserve pas le compte suivant')
+    check(#entriesVers('client', 'gf_screen:captureStop', 3) == 0, 'aucune fermeture adressée au nouvel arrivant')
+    arret(2, 'après remplacement de visite sans playerDropped')
+    -- Un départ ambigu doit être confirmé avant de détruire la vue
+    -- qui vient de s'ouvrir ou de supprimer le relais de l'encodeur.
+    for _, i in ipairs({ 1, 3 }) do
+        jetons[i] = 'debut-' .. now
+        reinitialiser()
+        appeler(1, { '80003' })
+        local numero = captures[3].params.session
+        reinitialiser()
+        depart(i)
+        if suivant then suivant() end
+        check(aucunEffet(), 'un départ tardif laisse le direct actif pour la visite ' .. i)
+        envoyerImage(3, 'sol')
+        check(#entriesVers('latent', 'gf_screen:frame', 1) == 1, 'direct encore acheminé')
+        reinitialiser()
+        depart(i)
+        jetons[i] = 'fin-' .. now
+        if suivant then suivant() end
+        local arrets = entries('client', i == 1 and 'gf_screen:captureStop' or 'gf_screen:viewStop')
+        check(#arrets == 1 and arrets[1].data == numero, 'arrêt de la seule vue concernée après vrai départ ' .. i)
+        reinitialiser()
+        unePasse('vérification après vrai départ ' .. i)
+        check(aucunEffet(), 'aucun second arrêt après confirmation')
+    end
+    for _, suite in ipairs({ 'retour', 'remplacement' }) do
+        appeler(1, { '80003' })
+        local numero = captures[3].params.session
+        reinitialiser()
+        local meme = env.exports.gf_db.MemeSession
+        env.exports.gf_db.MemeSession = function() error('coupure brève') end
+        unePasse('présences momentanément indisponibles')
+        check(aucunEffet(), 'aucun envoi sans confirmation des deux présences')
+        env.exports.gf_db.MemeSession = meme
+        if suite == 'remplacement' then jetons[3] = 'suivant' end
+        envoyerImage(3, 'sol')
+        check(aucunEffet(), 'aucune image en attente de fermeture')
+        unePasse('fin de coupure sans redémarrage de ressource')
+        local vues = entriesVers('client', 'gf_screen:viewStop', 1)
+        local fins = entriesVers('client', 'gf_screen:captureStop', 3)
+        check(#vues == 1 and vues[1].data == numero, 'fermeture de la vue initiale après coupure')
+        check(#fins == (suite == 'retour' and 1 or 0) and (not fins[1] or fins[1].data == numero),
+            'arrêt différé de la seule capture initiale')
+        reinitialiser()
+        unePasse('pas de seconde fermeture')
+        check(aucunEffet(), 'aucun arrêt supplémentaire')
+    end
+    appeler(1, { '80003' })
+    reinitialiser()
+    local meme = env.exports.gf_db.MemeSession
+    env.exports.gf_db.MemeSession = function() error('registre inaccessible') end
+    unePasse('registre inaccessible avant l’arrêt')
+    if eventHandlers.onResourceStop then eventHandlers.onResourceStop('gf_db') end
+    env.exports.gf_db.MemeSession = meme
+    check(#entriesVers('client', 'gf_screen:fermerVues', -1) == 1, 'fermeture générale sans identifiant')
+    reinitialiser()
+    envoyerImage(3, 'sol')
+    check(aucunEffet(), 'les échanges ne reprennent pas avant une nouvelle commande')
+end
+
+do
+    reinitialiser()
+    env.exports.gf_db = dofile('tests/lua/lib/visites.lua')({
+        uid = function(src) return src == 2 and 90002 or src end,
+        route = function(uid) return uid == 90002 and 2 or uid end,
+    })
+    appeler(1, { '2' })
+    check(#entriesVers('client', 'gf_screen:captureStart', 2) == 0, 'adresse seule refusée')
+    reinitialiser()
+    appeler(1, { '90002' })
+    check(#entriesVers('client', 'gf_screen:captureStart', 2) == 1, 'capture adressée au moteur')
+    local vue = entriesVers('client', 'gf_screen:viewStart', 1)
+    check(#vue == 1 and vue[1].data.target == 90002, 'UID public pour la vue')
+    arret(1, 'après une vue par UID')
+    reinitialiser()
+    env.GetResourceState = function() return 'stopped' end
+    appeler(1, { '90002' })
+    check(#entriesVers('client', 'gf_screen:captureStart', 2) == 0, 'aucune capture sans annuaire actif')
 end
 
 print(('%d test(s) réussi(s), 0 échec(s)'):format(ok))

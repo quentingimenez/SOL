@@ -17,7 +17,9 @@ server_script 'shot_validation.lua'
 server_script '@oxmysql/lib/MySQL.lua'
 server_script 'droits.lua'
 server_script 'bans_pur.lua'
+server_script '@gf_db/visites.lua'
 server_script 'roles.lua'
+server_script 'joueurs.lua'
 server_script 'bans.lua'
 server_script 'victimes.lua'
 -- Le garde des state bags doit être chargé avant server.lua : le handler de
@@ -33,6 +35,7 @@ server_script 'server_modes.lua'
 -- Rejeu d'une apparition ratée : règle pure, puis sa coque serveur.
 server_script 'apparition.lua'
 server_script 'server_apparition.lua'
+server_script 'server_armes.lua'
 -- Départ en combat (SEC-21, ADR 0019) : règle pure, avant server.lua.
 server_script 'depart_combat.lua'
 server_script 'server.lua'

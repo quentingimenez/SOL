@@ -62,9 +62,9 @@ Config.MaxKevlars = 2              -- kevlars qu'on peut porter au maximum (un k
 -- Les zones se créent EN JEU avec /editor (admin) : contour point par point,
 -- départ des attaquants et des défenseurs. Les zones ci-dessous ne servent que
 -- de SECOURS tant qu'aucune zone d'attaque n'a été créée avec l'éditeur.
--- Les joueurs inscrits dans la file du lobby votent pour la carte du prochain
--- match ; sans vote, les cartes sont jouées à tour de rôle. Les zones de secours
--- n'ont pas d'id et sont votées sous secours_N (N = rang dans la liste).
+-- Sans vote, le lobby tire au sort une carte parmi les propositions.
+-- En lancement direct uniquement (readySeconds = 0), la rotation continue.
+-- Les zones de secours sont proposées sous secours_N (N = rang dans la liste).
 --   center     : centre de la zone (la hauteur z est corrigée automatiquement)
 --   radius      : rayon en mètres
 --   attackFrom  : direction d'où arrivent les attaquants, en degrés

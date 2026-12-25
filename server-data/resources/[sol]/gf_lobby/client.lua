@@ -105,7 +105,7 @@ end
 
 -- Enveloppe unique Lua → NUI (§5.2).
 local function sendUi(kind, data)
-    SendNUIMessage({ type = kind, data = data or {} })
+    SendNUIMessage({ type = kind, data = kind == 'state' and GFLobbyScene.pourInterface(data) or data or {} })
 end
 
 local function validGender(gender)
@@ -178,7 +178,7 @@ local function applyLocalModel(gender)
     RequestModel(hash)
     local timeout = now() + 5000
     while not HasModelLoaded(hash) do
-        if now() >= timeout then return false end
+        if now() >= timeout then SetModelAsNoLongerNeeded(hash) return false end
         Wait(0)
         if generation ~= sceneGeneration then SetModelAsNoLongerNeeded(hash) return nil end
     end
@@ -302,10 +302,10 @@ local function applyRemoteAppearances(currentState)
         -- Un identifiant qui n'est pas un nombre fait échouer la native : l'erreur
         -- arrêterait la boucle de 3 s, qui n'a pas de pcall.
         if type(character) == 'table' and validGender(character.gender)
-            and type(member.id) == 'number' then
+            and type(member.id) == 'number' and type(member.route) == 'number' then
             -- Notre propre ped est écarté : c'est nous, ou un membre hors de
             -- portée (GetPlayerFromServerId rend -1, et GetPlayerPed(-1) est nous).
-            local ped = GetPlayerPed(GetPlayerFromServerId(member.id))
+            local ped = GetPlayerPed(GetPlayerFromServerId(member.route))
             if ped ~= PlayerPedId() and DoesEntityExist(ped) and not IsEntityDead(ped) then
                 found[member.id] = true
                 local model = GetEntityModel(ped)
@@ -1033,7 +1033,8 @@ local CALLBACKS = {
     end,
     respondInvite = function(cb, data)
         relay(cb, data, 'gf_lobby:respondInvite', function(d)
-            return type(d) == 'table' and type(d.partyId) == 'number' and d.partyId > 0
+            return type(d) == 'table' and type(d.partyId) == 'number' and d.partyId > 0 and d.partyId % 1 == 0
+                and type(d.inviteId) == 'string' and #d.inviteId > 0 and #d.inviteId <= 64
                 and type(d.accept) == 'boolean'
         end)
     end,

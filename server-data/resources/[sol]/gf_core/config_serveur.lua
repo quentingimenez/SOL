@@ -2,8 +2,8 @@
 -- Permission des administrateurs (voir server.cfg et ADMIN_IDENTIFIERS dans .env)
 Config.AdminAce = 'sol.admin'
 
--- Bannissements (gf_core/bans.lua). Le joueur entre si le contrôle dépasse le
--- délai ; la vérification est alors relancée toutes les BanReverificationMs.
+-- Bannissements (gf_core/bans.lua). Après ce délai, vérifier à nouveau
+-- toutes les BanReverificationMs si gf_db confirme la visite Cfx.
 Config.BanDelaiConnexionMs = 4000
 Config.BanReverificationMs = 20000
 -- Attente d'un identifiant temporaire (sans nom) : purgée après ce délai si le

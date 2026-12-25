@@ -205,34 +205,34 @@ end)
 
 -- ---------------------------------------------------------------- kills
 verifier('kill : dégât récent crédité', function()
-    local src, arme = Validation.tueurCreditable({ src = 7, at = 5000, weapon = 42 }, 9000, 10000, true, 8)
-    egal(7, src, 'tueur')
+    local uid, arme = Validation.tueurCreditable({ uid = 7, at = 5000, weapon = 42 }, 9000, 10000, true, 8)
+    egal(7, uid, 'tueur')
     egal(42, arme, 'arme')
 end)
 
 verifier('kill : dégât ancien refusé', function()
-    local src = Validation.tueurCreditable({ src = 7, at = 0, weapon = 42 }, 10000, 10000, true, 8)
-    egal(nil, src, 'tueur')
+    local uid = Validation.tueurCreditable({ uid = 7, at = 0, weapon = 42 }, 10000, 10000, true, 8)
+    egal(nil, uid, 'tueur')
 end)
 
 verifier('kill : dégât absent refusé', function()
-    local src = Validation.tueurCreditable(nil, 9000, 10000, true, 8)
-    egal(nil, src, 'tueur')
+    local uid = Validation.tueurCreditable(nil, 9000, 10000, true, 8)
+    egal(nil, uid, 'tueur')
 end)
 
 verifier("kill : tueur d'un autre mode refusé", function()
-    local src = Validation.tueurCreditable({ src = 7, at = 5000, weapon = 42 }, 9000, 10000, false, 8)
-    egal(nil, src, 'tueur')
+    local uid = Validation.tueurCreditable({ uid = 7, at = 5000, weapon = 42 }, 9000, 10000, false, 8)
+    egal(nil, uid, 'tueur')
 end)
 
 verifier('kill : auto-kill refusé', function()
-    local src = Validation.tueurCreditable({ src = 7, at = 5000, weapon = 42 }, 9000, 10000, true, 7)
-    egal(nil, src, 'tueur')
+    local uid = Validation.tueurCreditable({ uid = 7, at = 5000, weapon = 42 }, 9000, 10000, true, 7)
+    egal(nil, uid, 'tueur')
 end)
 
 verifier('kill : fenêtre invalide refusée', function()
-    local src = Validation.tueurCreditable({ src = 7, at = 5000, weapon = 42 }, 9000, 0 / 0, true, 8)
-    egal(nil, src, 'tueur')
+    local uid = Validation.tueurCreditable({ uid = 7, at = 5000, weapon = 42 }, 9000, 0 / 0, true, 8)
+    egal(nil, uid, 'tueur')
 end)
 
 -- ---------------------------------------------------------------- mort

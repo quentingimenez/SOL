@@ -9,12 +9,11 @@
 
 GfAudit = {}
 
--- Dernier refus consigné par (joueur, action) : au plus une ligne par minute.
-local DERNIER_REFUS = {}
+-- Dernier refus consigné par visite et par action, au plus une ligne par minute.
 local DELAI_REFUS_MS = 60000
 
 local RESOURCE = 'gf_admin'
-local COLONNES = '(admin_identifier, admin_name, action, target_identifier, target_name, details)'
+local COLONNES = '(admin_identifier, admin_name, action, target_identifier, target_name, details, cle)'
 local MAX_ACTION = 32
 local MAX_DETAILS = 255
 local TAILLE_FILE = 200
@@ -25,23 +24,18 @@ local function tronquer(texte)
     return TexteAdmin.tronquer(texte, MAX_DETAILS)
 end
 
---- Premier identifiant `license:` d'un joueur, ou nil. Les autres préfixes
---- (fivem, ip, discord...) sont ignorés. La native peut renvoyer nil ou
---- autre chose qu'une table : on ne parcourt que les tables.
-local function licenseOf(src)
-    local ok, ids = pcall(GetPlayerIdentifiers, src)
-    if not ok or type(ids) ~= 'table' then return nil end
-    for _, id in ipairs(ids) do
-        if type(id) == 'string' and id:find('^license:') then return id end
-    end
-    return nil
+-- L'adresse n'est utile que pour relever le compte de la visite en cours.
+local function compteDe(src)
+    if src == 0 then return end
+    local ok, id, jeton = pcall(function() return exports.gf_db:Session(src) end)
+    if ok then return id, jeton end
 end
 
 --- Nom lisible d'un joueur, avec repli si la native ne répond pas.
 local function nameOf(src)
     local ok, name = pcall(GetPlayerName, src)
     if ok and name ~= nil then return TexteAdmin.tronquer(tostring(name), 64) end
-    return 'joueur ' .. tostring(src)
+    return 'joueur'
 end
 
 --- Construit l'INSERT : le mot-clé SQL NULL pour les valeurs absentes, un `?`
@@ -50,7 +44,7 @@ end
 --- Seuls des noms de colonnes, `?` et `NULL` sont concaténés au SQL.
 local function inserer(valeurs)
     local champs, params = {}, {}
-    for i = 1, 6 do
+    for i = 1, 7 do
         local valeur = valeurs[i]
         if valeur == nil then
             champs[#champs + 1] = 'NULL'
@@ -73,22 +67,65 @@ local function pret()
     return ok and ready == true
 end
 
---- Écriture asynchrone. En cas d'échec, la ligne rejoint la file en mémoire.
-local function ecrire(valeurs)
+local envoi, purge
+local ajouts = 0
+local function cleDeReprise(valeurs)
+    local cle = valeurs[7] or MySQL.scalar.await('SELECT UUID()')
+    if type(cle) ~= 'string' or #cle ~= 36 then return false end
+    valeurs[7] = valeurs[7] or cle
+    return true
+end
+
+-- Le numéro de ligne existant confirme aussi le cas où le COMMIT a réussi
+-- mais où sa réponse a été perdue. Seule la clé de reprise est unique.
+local function confirmer(sql, valeurs)
     local requete, params = inserer(valeurs)
-    pcall(function()
-        MySQL.insert(requete, params, function(id)
-            if not id then FILE:ajouter(valeurs) end
-        end)
+    local resultat = sql(requete .. ' ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)', params)
+    return type(resultat) == 'table' and (tonumber(resultat.insertId) or 0) > 0
+end
+
+-- Les exceptions du rappel peuvent contenir les paramètres SQL. Renvoyer
+-- un refus explicite au pilote avant qu'il journalise l'exception.
+local function transaction(operation)
+    return MySQL.startTransaction(function(sql)
+        local ok, accord = pcall(operation, sql)
+        return ok and accord == true
     end)
 end
 
---- Trace une action réussie. src 0 = console ; target = id joueur ou nil.
-function GfAudit.enregistrer(src, action, target, details)
+local function vider()
+    if envoi or purge or not pret() then return false end
+    local ticket = {}
+    envoi = ticket
+    SetTimeout(35000, function()
+        if envoi == ticket then envoi = nil end
+    end)
+    FILE:vider(function(valeurs)
+        local ok, accord = pcall(function()
+            if envoi ~= ticket or not cleDeReprise(valeurs) or envoi ~= ticket then return false end
+            return transaction(function(sql)
+                return envoi == ticket and confirmer(sql, valeurs) and envoi == ticket
+            end)
+        end)
+        return ok and accord == true and envoi == ticket
+    end)
+    if envoi ~= ticket then return false end
+    envoi = nil
+    return FILE:taille() == 0
+end
+
+function GfAudit.viderFile()
+    if FILE:taille() == 0 or envoi or purge or not pret() then return end
+    CreateThread(vider)
+end
+
+--- Fige les comptes et les noms avant toute attente. L'appelant ne confirme
+--- la trace qu'en cas de succès, même si les participants ont quitté le jeu.
+function GfAudit.preparer(src, action, target)
     -- Validation stricte : refus silencieux, sans print et sans écriture.
     if type(action) ~= 'string' or #action < 1 or #action > MAX_ACTION
         or not action:find('^[a-z_]+$') then
-        return
+        return function() end
     end
 
     local adminName, adminIdentifier
@@ -96,7 +133,7 @@ function GfAudit.enregistrer(src, action, target, details)
         adminName = 'console'
     else
         adminName = nameOf(src)
-        adminIdentifier = licenseOf(src)
+        adminIdentifier = compteDe(src)
     end
 
     -- La cible est un id joueur, éventuellement fourni en chaîne numérique.
@@ -106,79 +143,101 @@ function GfAudit.enregistrer(src, action, target, details)
         local ok, name = pcall(GetPlayerName, targetId)
         if ok and name ~= nil then
             targetName = TexteAdmin.tronquer(tostring(name), 64)
-            targetIdentifier = licenseOf(targetId)
+            targetIdentifier = compteDe(targetId)
         end
     end
 
-    local detailTexte
-    if details ~= nil then
-        local ok, texte = pcall(tostring, details)
-        if ok then detailTexte = tronquer(texte) end
-    end
+    return function(details)
+        local detailTexte
+        if details ~= nil then
+            local ok, texte = pcall(tostring, details)
+            if ok then detailTexte = tronquer(texte) end
+        end
 
-    -- Journal texte court : noms et action seulement, jamais d'identifiant.
-    local parts = { '[' .. RESOURCE .. ']', adminName, action }
-    if targetName then parts[#parts + 1] = targetName end
-    if detailTexte then parts[#parts + 1] = detailTexte end
-    print(table.concat(parts, ' '))
+        -- Journal texte court : noms et action seulement, jamais d'identifiant.
+        local parts = { '[' .. RESOURCE .. ']', adminName, action }
+        if targetName then parts[#parts + 1] = targetName end
+        if detailTexte then parts[#parts + 1] = detailTexte end
+        print(table.concat(parts, ' '))
 
-    local valeurs = { adminIdentifier, adminName, action, targetIdentifier, targetName, detailTexte }
-    if pret() then
-        ecrire(valeurs)
-    else
+        local valeurs = { adminIdentifier, adminName, action, targetIdentifier, targetName, detailTexte }
+        ajouts = ajouts + 1
         local ecartees = FILE:ajouter(valeurs)
         if ecartees > 0 then
             print(('[%s] file du journal pleine : %d ligne(s) ancienne(s) écartée(s)'):format(RESOURCE, ecartees))
         end
+        GfAudit.viderFile()
     end
+end
+
+function GfAudit.enregistrer(src, action, target, details)
+    GfAudit.preparer(src, action, target)(details)
 end
 
 --- Consigne un refus d'action (S9) : console seulement, sans identifiant, une
 --- ligne par minute et par joueur et par action. Rend true si la ligne est écrite.
 function GfAudit.refus(src, action, maintenant)
     if type(src) ~= 'number' or src < 1 or type(action) ~= 'string' then return false end
-    local cle = src .. ':' .. action
-    local dernier = DERNIER_REFUS[cle]
-    if dernier and maintenant - dernier < DELAI_REFUS_MS then return false end
-    DERNIER_REFUS[cle] = maintenant
-    print(('[%s] refus : %s (session %d) : %s'):format(RESOURCE, nameOf(src), src, action))
+    local v = GfVisites.lire(src)
+    if not v then return false end
+    local derniers = v.refus or {}
+    local dernier = derniers[action]
+    if dernier and maintenant >= dernier and maintenant - dernier < DELAI_REFUS_MS then return false end
+    derniers[action] = maintenant
+    v.refus = derniers
+    print(('[%s] refus : %s (%s)'):format(RESOURCE, nameOf(src), action))
     return true
 end
 
---- Oublie les refus consignés d'un joueur qui quitte le serveur.
-function GfAudit.oublierJoueur(src)
-    local prefixe = tostring(src) .. ':'
-    for cle in pairs(DERNIER_REFUS) do
-        if cle:sub(1, #prefixe) == prefixe then DERNIER_REFUS[cle] = nil end
-    end
-end
 
---- Envoie les lignes en attente quand la base est prête.
-function GfAudit.viderFile()
-    if FILE:taille() == 0 or not pret() then return end
-    FILE:vider(function(valeurs)
-        ecrire(valeurs)
-        return true
-    end)
-end
-
---- Efface tout le journal (fondateur) puis laisse une ligne « journal_efface ».
---- Rend true, nombre de lignes effacées ; false, message en cas d'échec.
+--- La purge ne passe pas devant un envoi actif. Un échec pendant la
+--- reprise ou l'écriture du marqueur conserve le journal précédent.
 function GfAudit.effacer(src)
-    if not pret() then return false, 'Base indisponible, réessaie dans un instant.' end
-    local nomAdmin, identifiantAdmin = 'console', nil
-    if src ~= 0 then
-        nomAdmin, identifiantAdmin = nameOf(src), licenseOf(src)
+    local indisponible = 'Base indisponible, réessaie dans un instant.'
+    local debut = ajouts
+    if not pret() then return false, indisponible end
+    local id, jeton = compteDe(src)
+    local function actuel()
+        return src == 0 or (id ~= nil and exports.gf_db:MemeSession(src, id, jeton))
     end
-    local ok, effacees = pcall(function()
-        return MySQL.update.await('DELETE FROM gf_admin_log')
+    local nom = src == 0 and 'console' or nameOf(src)
+    if not actuel() then return false, indisponible end
+    if envoi or purge or (FILE:taille() > 0 and not vider()) then
+        return false, 'Écritures du journal en attente, réessaie dans un instant.'
+    end
+    -- vider() peut avoir aussi confirmé des actions arrivées entre deux
+    -- requêtes. Le DELETE ne doit pas les inclure dans la demande initiale.
+    if ajouts ~= debut then
+        return false, 'Le journal a changé. Relis-le avant de confirmer l’effacement.'
+    end
+    local ticket = {}
+    purge = ticket
+    local function validePourPurge()
+        return purge == ticket and actuel()
+    end
+    SetTimeout(35000, function()
+        if purge ~= ticket then return end
+        purge = nil
+        GfAudit.viderFile()
     end)
-    if not ok then return false, 'Base indisponible, réessaie dans un instant.' end
-    local nombre = tonumber(effacees) or 0
-    local trace = { identifiantAdmin, nomAdmin, 'journal_efface', nil, nil, ('%d ligne(s)'):format(nombre) }
-    local requete, params = inserer(trace)
-    pcall(function() MySQL.insert.await(requete, params) end)
-    print(('[%s] %s journal_efface %d ligne(s)'):format(RESOURCE, nomAdmin, nombre))
+    local nombre
+    local ok, valide = pcall(function()
+        local trace = { id, nom, 'journal_efface' }
+        if not validePourPurge() or not cleDeReprise(trace) or not validePourPurge() then return false end
+        return transaction(function(sql)
+            if not validePourPurge() then return false end
+            local resultat = sql('DELETE FROM gf_admin_log', {})
+            nombre = resultat and math.tointeger(resultat.affectedRows)
+            if not nombre or nombre < 0 or not validePourPurge() then return false end
+            trace[6] = ('%d ligne(s)'):format(nombre)
+            return confirmer(sql, trace) and validePourPurge()
+        end)
+    end)
+    if purge ~= ticket then return false, indisponible end
+    purge = nil
+    GfAudit.viderFile()
+    if not ok or valide ~= true or not nombre then return false, indisponible end
+    print(('[%s] %s journal_efface %d ligne(s)'):format(RESOURCE, nom, nombre))
     return true, nombre
 end
 
@@ -191,7 +250,8 @@ function GfAudit.lister(page, taille)
             'SELECT id, UNIX_TIMESTAMP(created_at) AS created_ts, admin_name, action, target_name, details FROM gf_admin_log '
             .. 'ORDER BY id DESC LIMIT ? OFFSET ?',
             { taille, (page - 1) * taille })
-        return { total = tonumber(total) or 0, lignes = lignes or {} }
+        if not tonumber(total) or type(lignes) ~= 'table' then error('lecture interrompue') end
+        return { total = tonumber(total), lignes = lignes }
     end)
     if not ok then return false, 'Base indisponible, réessaie dans un instant.' end
     return true, resultat
@@ -205,4 +265,5 @@ CreateThread(function()
     end
 end)
 
+exports('PreparerAction', GfAudit.preparer)
 exports('LogAction', GfAudit.enregistrer)

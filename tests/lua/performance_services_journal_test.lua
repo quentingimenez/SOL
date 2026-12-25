@@ -2,37 +2,36 @@
 -- Les lignes sont conservées dans l'ordre et les nouvelles remplacent les
 -- plus anciennes, sans décaler la file à chaque perte ou écriture.
 package.path = (os.getenv('GF_ROOT') or '.') .. '/tests/lua/lib/?.lua;' .. package.path
-local T, F = require('assert'), require('fivem')
+local T = require('assert')
+local demarrer = require('serveur_journal')
 
 local function serveur()
-    local s = { lectures = 0, decalages = 0, requetes = {}, logs = {}, pret = true }
-    local sb = F.sandbox({
-        resource = 'gf_journal',
-        exports = { gf_db = { Pret = function() s.lectures = s.lectures + 1 return s.pret end } },
-        globals = {
-            print = function(msg) s.logs[#s.logs + 1] = msg end,
-            table = setmetatable({ remove = function(t, i)
-                if i then s.decalages = s.decalages + #t - i end
-                return table.remove(t, i)
-            end }, { __index = table }),
-            MySQL = { insert = { await = function(_, params)
-                s.requetes[#s.requetes + 1] = params
-                if s.panne then error('base indisponible') end
-            end } },
-        },
-        overrides = { Wait = coroutine.yield },
-    })
-    for _, nom in ipairs({'journal', 'server'}) do
-        sb:load('server-data/resources/[sol]/gf_journal/' .. nom .. '.lua')
+    local sb, db = demarrer()
+    local s = { lectures = 0, decalages = 0, requetes = {}, logs = db.logs, pret = true, sb = sb }
+    sb.env.table = setmetatable({ remove = function(t, i)
+        if i then s.decalages = s.decalages + #t - i end
+        return table.remove(t, i)
+    end }, { __index = table })
+    sb.env.exports.gf_db.Pret = function() s.lectures = s.lectures + 1 return s.pret end
+    local transaction = sb.env.MySQL.startTransaction
+    sb.env.MySQL.startTransaction = function(traiter)
+        return transaction(function(sql)
+            return traiter(function(q, params)
+                if q:find('INSERT INTO gf_match_events', 1, true) then
+                    s.requetes[#s.requetes + 1] = params
+                    if s.panne then error('base indisponible') end
+                end
+                return sql(q, params)
+            end)
+        end)
     end
-    local boucle = coroutine.wrap(sb.threads[1])
-    T.equal(boucle(), 2000, 'délai initial')
-    function s.tick() T.equal(boucle(), 2000, 'intervalle entre deux lots') end
+    T.equal(sb.timeouts[1].due, 2000, 'délai initial')
+    function s.tick(ms) sb:advance(ms or 2000) end
     function s.ajouter(t)
-        sb.now = t
+        -- Le temps de la ligne est indépendant de l'horloge de l'ordonnanceur.
+        sb.env.GetGameTimer = function() return t end
         sb:emit('gf:phase', { mode = 'attack', phase = 'active' })
     end
-    s.sb = sb
     return s
 end
 
@@ -53,8 +52,10 @@ do
     for i = 1, 200 do
         T.equal(s.requetes[1][4*i-2], i + 5, 'ordre après débordement ' .. i)
     end
-    s.tick()
+    T.equal(#s.requetes, 5, 'cinq lots par passage en cas de retard')
     T.equal(s.requetes[2][2], 206, 'reprise à la première ligne non envoyée')
+    s.tick(250)
+    T.equal(#s.requetes, 10, 'pas de 250 ms tant que la file reste pleine')
     T.equal(s.decalages, 0, 'aucune ligne décalée lors des pertes et des lots')
 end
 
@@ -68,13 +69,14 @@ do
     s.tick()
     s.panne = false
     s.tick()
-    T.equal(#s.requetes, 4, 'trois échecs puis lot suivant')
-    for i = 1, 3 do T.equal(s.requetes[i][2], 1, 'relance du même lot ' .. i) end
-    T.equal(s.requetes[4][2], 2, 'seul le lot en erreur est abandonné')
-    T.check(s.logs[4]:find('après 3 tentatives', 1, true) ~= nil, 'abandon signalé')
+    T.equal(#s.requetes, 5, 'trois échecs puis reprise du lot et du suivant')
+    for i = 1, 4 do T.equal(s.requetes[i][2], 1, 'relance du même lot ' .. i) end
+    T.equal(s.requetes[5][2], 2, 'le second lot suit le premier confirmé')
+    T.equal(#s.logs, 1, 'une seule alerte pendant la panne')
+    T.check(s.logs[1]:find('nouvel essai', 1, true) ~= nil, 'reprise annoncée')
     s.ajouter(3)
-    s.sb:emit('onResourceStop', 'gf_journal')
-    T.equal(s.requetes[5][2], 3, 'vidange à l’arrêt')
+    s.sb:arreter()
+    T.equal(s.requetes[6][2], 3, 'vidange à l’arrêt')
 end
 
 -- Les manches de deux instances ne se mélangent pas.

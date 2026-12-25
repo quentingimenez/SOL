@@ -22,7 +22,7 @@ Config.Party = {
   modeCooldown = 1,   -- secondes entre deux changements de mode
 }
 
--- File par escouade pour les modes 20-30 : le chef inscrit l'escouade, le
+-- File par escouade pour les modes en équipe : le chef inscrit l'escouade, le
 -- compteur est visible par tous et chaque match demande une nouvelle inscription ;
 -- une escouade part entière, jamais coupée pour le seuil ou le plafond.
 Config.Matchmaking = {
@@ -30,7 +30,7 @@ Config.Matchmaking = {
   voteSeconds = 10,
   attackMin = 20, -- seuil de lancement (montée jusqu'à 2 équipes de 15)
   dominationMin = 12, dominationMax = 20,
-  attackMax = 30, -- plafond d'inscription, configuration documentaire
+  attackMax = 30, -- plafond par partie, la file peut contenir plus de joueurs
 }
 
 -- Catalogue NUI. `resource` permet de verifier la disponibilite cote serveur.
@@ -49,7 +49,7 @@ Config.Modes = {
     id = 'redzone',
     label = 'Redzone',
     short = 'REDZONE',
-    description = 'Chacun pour soi dans une zone qui se referme.',
+    description = 'Chacun pour soi dans une zone de rayon fixe.',
     icon = 'zone',
     resource = 'gf_redzone',
     minPlayers = 1,

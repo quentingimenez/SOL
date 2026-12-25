@@ -53,9 +53,9 @@
     }
   }
 
-  /** Identifiant de session du joueur affiché dans la fiche (« ID 12 »). */
+  /** UID permanent du joueur affiché dans la fiche (« ID 12 »). */
   function lireJoueur() {
-    var texte = el('detail-id') ? el('detail-id').dataset.session : '';
+    var texte = el('detail-id') ? el('detail-id').dataset.uid : '';
     var trouve = /(\d+)/.exec(texte || '');
     etat.joueurId = trouve ? Number(trouve[1]) : null;
     var role = etat.joueurId !== null ? (etat.roles[etat.joueurId] || 'joueur') : 'joueur';
@@ -74,7 +74,7 @@
     for (var i = 0; i < lignes.length; i += 1) {
       var ligne = lignes[i];
       var identifiant = ligne.querySelector('.player-id');
-      var trouve = identifiant ? /(\d+)/.exec(identifiant.dataset.session || '') : null;
+      var trouve = identifiant ? /(\d+)/.exec(identifiant.dataset.uid || '') : null;
       var role = trouve ? (etat.roles[Number(trouve[1])] || 'joueur') : 'joueur';
       var libelle = S.badgeRole(role);
       var badge = ligne.querySelector('.player-role');
@@ -194,7 +194,7 @@
       var donnees = message.data;
       etat.roles = {};
       (donnees.players || []).forEach(function (p) {
-        if (p && typeof p.id === 'number') { etat.roles[p.id] = String(p.role || 'joueur'); }
+        if (p && typeof p.uid === 'number') { etat.roles[p.uid] = String(p.role || 'joueur'); }
       });
       appliquerDroits(donnees.droits);
       decorerLignes();

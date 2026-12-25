@@ -19,6 +19,7 @@
     "gf_inventory:saveVehicleCustom"
   ],
   "ecoute": [
+    "gf_core:modeChanged",
     "gf_testbridge:fermer"
   ],
   "state_bags": {

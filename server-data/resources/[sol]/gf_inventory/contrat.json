@@ -1,6 +1,8 @@
 {
   "ressource": "gf_inventory",
   "exports": [
+    "ActualiserCasier",
+    "ColorisArme",
     "GetEquipped",
     "GetObtained",
     "GetOwnedVehicles",
@@ -9,7 +11,7 @@
     "GiveWeaponToLocker"
   ],
   "consomme": [
-    "gf_admin:LogAction",
+    "gf_admin:PreparerAction",
     "gf_core:GetMode",
     "gf_core:GetOwnedWeapons",
     "gf_core:GetWeaponCatalog",
@@ -17,7 +19,10 @@
     "gf_core:OwnsWeapon",
     "gf_core:Peut",
     "gf_core:ResolveSelection",
+    "gf_db:MemeSession",
     "gf_db:Pret",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_lobby:RestoreLobbyWorld",
     "gf_redzone:CanChangeWeapons",
     "gf_vehicles:GetVehicles",
@@ -25,11 +30,15 @@
     "gf_weapons:GetWeaponMeta"
   ],
   "emet": [
+    "gf_vehicles:annulerCustom",
     "gf_vehicles:openMenu"
   ],
   "ecoute": [
     "gf:modeJoined",
-    "gf:modeLeft"
+    "gf:modeLeft",
+    "gf:playerKilled",
+    "gf:spawned",
+    "gf_db:sessionRouverte"
   ],
   "state_bags": {
     "ecrit": [

@@ -7,5 +7,9 @@ AddEventHandler('baseevents:onPlayerKilled', function(id)
     local tireur, victime = GetPlayerPed(index), PlayerPedId()
     if tireur == victime or not DoesEntityExist(tireur) or not DoesEntityExist(victime) then return end
     local visible = HasEntityClearLosToEntity(tireur, victime, 17)
-    if visible == false or visible == 0 then TriggerServerEvent('gf_audit:obstacle', id) end
+    if visible ~= false and visible ~= 0 then return end
+    local reseau = NetworkGetNetworkIdFromEntity(tireur)
+    if type(reseau) == 'number' and reseau > 0 and reseau <= 65535 and reseau % 1 == 0 then
+        TriggerServerEvent('gf_audit:obstacle', reseau)
+    end
 end)

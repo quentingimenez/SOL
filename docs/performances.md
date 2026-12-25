@@ -26,7 +26,7 @@ résultats, l'ordre des événements et les nombres d'opérations.
 | Attaque, spectateur sans clic pendant 60 images | 60 tris | 0 tri | Même test avec changement de cible, de camp et disparition du dernier allié |
 | Attaque, deux parties simultanées de 20 joueurs pendant le choix des armes | 40 constructions de HUD | 4 constructions, 40 destinataires | `attack_performance_server_test.lua` vérifie aussi le badge des éliminés pendant le combat |
 | Redzone, 48 joueurs, tireur hors zone sur une image | 47 positions distantes et 48 vitesses | 0 position distante, 0 vitesse | `performance_redzone_test.lua` contrôle également le retour dans la zone |
-| Redzone, 100 joueurs après le premier classement, 60 s sans changement | 60 tris | 0 tri | `redzone_scoreboard_test.lua` couvre aussi les morts, les départs et les égalités |
+| Redzone, 100 joueurs après le premier classement, 60 s sans changement | 60 tris | 0 tri | `redzone_scoreboard_test.lua` couvre aussi les morts, les départs et les égalités. À éliminations et morts égales, l’ordre d’inscription reste stable même si les sessions rouvrent en sens inverse. |
 | Lobby, 30 états inchangés dans le créateur | 30 placements | 0 placement supplémentaire | `lobby_scene_test.lua` vérifie les transitions et la conservation de la saisie |
 | Lobby, 30 recherches dans un casier de 100 armes regroupées en 99 cartes | 1 980 cartes créées | 0 nouvelle carte | `lobby_inventaire.test.js` vérifie aussi le changement de couleur, les filtres et le garage |
 
@@ -96,6 +96,11 @@ identifiants. Attaque contrôle les protections et les équipes sans export
 de dégâts. Le test vérifie les quatre tueurs, les refus entre parties et
 les 48 destinataires du fil des éliminations.
 
+Depuis le passage au compte Cfx, le banc Lua vérifie aussi pour chaque
+victime et chaque tireur le compte, le jeton et l’absence du numéro de
+connexion dans le crédit de partie. Le total du banc atteint 3 308 contrôles.
+La mesure sur FXServer ci-dessus reste celle de la version précédente.
+
 ### Identification des victimes
 
 Sur un impact dont la seule cible figure à la fois dans `hitGlobalId` et
@@ -126,13 +131,13 @@ et indicateurs de cible inconnue. Le nombre de résolutions est inchangé.
 | `gf_killcam` | Sur 100 photos connues, deux armes affichées entraînent deux demandes de décodage. Sans arme il n'y en a aucune. Le catalogue des URL reste disponible jusqu'au remplacement ou à la fermeture. Le cache est limité à 32 images décodées. Le muxeur WebM ne trie que les entrées désordonnées. |
 | `gf_thumbs` | Chaque appel lit l'index au plus une fois. Les demandes simultanées réutilisent les photos déjà reçues. Le test de 199 photos vérifie une lecture à froid, puis aucune à chaud, avec la taille et la cadence des lots existantes. |
 | `gf_vehicles` | Les métadonnées des modèles sont lues au démarrage. Dix personnalisations du banc passent de 44 à 4 lectures de modèles. Le véhicule concerné garde sa nouvelle version et sa photo. |
-| `gf_weapons` | Les doublons sont éliminés avant les appels natifs sur le catalogue. Le contenu des armes et les fichiers de modèles sont inchangés. |
+| `gf_weapons` | Les doublons sont éliminés avant les appels natifs sur le catalogue. Les fichiers d’origine sont préservés. |
 | `gf_loadscreen` | La progression et les couleurs déjà déterminées sont réutilisées. Les particules continuent de bouger. |
 | `gf_stats` | Le classement réutilise le rang déjà obtenu. Un achat d'arme évite la requête du garage, et les tirages d'une même caisse réutilisent leurs poids. |
 | `gf_pass` | Les récompenses sont indexées par niveau et la progression est calculée sans relire toute la liste à chaque palier. Le test vérifie l'ordre des remises et les reprises. |
 | `gf_audit` | Les observations d'une même passe partagent leurs lectures de personnage, d'état et de véhicule. La fréquence des contrôles et les seuils restent identiques. |
 | `gf_journal` | La file circulaire de 20 000 entrées conserve l'ordre des lots. Avec cinq débordements et deux lots de 200 lignes, le test passe de 8 019 800 décalages de lignes à zéro. |
-| `gf_discord` et profils du lobby | Les connexions déclenchent la libération des entrées périmées, sans minuteur par compte. Les lectures continuent de respecter la durée de chaque source. Un joueur présent conserve sa photo. |
+| `gf_discord` et profils du lobby | Un minuteur partagé libère les fiches Discord périmées. Le lobby purge les entrées à la connexion. Les lectures ne prolongent aucune échéance. Un joueur présent conserve sa photo. |
 | Bot Discord | 1 000 réactions partielles sur d'autres messages n'effectuent plus de requête lorsque le règlement est connu. Les réactions du règlement restent vérifiées après récupération. Le banc utilise un faux client Discord. |
 
 Les autres ressources du projet ont été examinées. `gf_db` vérifie les
@@ -158,10 +163,32 @@ appels par une variable Lua.
   chargeurs, sans garantie d'ordre. Le noyau vérifie les identifiants,
   complète les armes de départ et restitue l'ordre du choix. Une liste
   longue ou pleine de doublons reste filtrée avec l'inventaire entier.
-- `gf_inventory:selectionChanged` passe par `gf_core:UpdateWeapons` en
-  Redzone et Domination. Le noyau relit les emplacements. Les règles de
-  dégâts, les événements de mort, les équipes et les state bags gardent
-  leurs propriétaires. Aucune migration ni modification de données requise.
+- Le casier enregistre le choix pour le compte. Il émet
+  `gf_inventory:selectionChanged` uniquement pour la vie de la demande,
+  même si une première lecture du casier précède l’écriture en base.
+  Redzone et Domination utilisent `gf_core:UpdateWeapons` pour faire
+  relire les emplacements par le noyau. Une nouvelle demande, un changement
+  de mode, la mort ou le remplacement du personnage annulent une remise
+  en attente. `UpdateWeapons(src, ids, autorise)` et
+  `GiveWeapons(src, ids, armour, autorise)` acceptent en dernier argument
+  une fonction serveur facultative. Elle doit rendre vrai tant que la
+  manche ou la partie autorise la remise. Une erreur annule la remise.
+  Ce contrôle précède l’attribution des armes, la mise à jour de l’ordre
+  de réapparition et l’envoi au client. Les règles de dégâts, les équipes
+  et les state bags gardent leurs propriétaires.
+- En Redzone, `gf_core:IsDeathPending(src)` indique au serveur si une
+  annonce attend une nouvelle lecture de la santé. Une apparition
+  effacerait cette lecture. La Redzone diffère donc l’ordre de ce joueur
+  par pas de 100 ms. Une mort confirmée annule l’ordre et engage le délai
+  de réapparition. Un refus laisse le joueur entrer une seule fois.
+  Les autres joueurs continuent leur rotation. La vérification de la
+  visite s’applique aussi à chaque échantillon de vitesse. Les mesures
+  de taille du tableau ne mesurent pas le coût de ces lectures serveur.
+- `gf_core:GetEquippedWeapons(src, true)` demande au casier d’attendre
+  le préchargement de la visite pour l’apparition en Redzone. Si cette
+  lecture est déjà en cours, le deuxième résultat vaut `true`. Le serveur
+  vérifie à nouveau la même visite et son ordre après 150 ms, sans bloquer
+  les autres joueurs. Sans ce second argument, la lecture reste immédiate.
 - `gf_ui:weapons`, `gf_ui:hudMessage`, `GetHudState` et `gf_thumbs:updated`
   conservent les mises à jour de munitions et de photos. Les deux
   destinataires de `gf_inventory:locker` sont le hub du lobby et le menu.

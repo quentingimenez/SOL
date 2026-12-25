@@ -164,7 +164,7 @@
         if (s.phase !== 'afk') { clear(); return; }
         el(panel, 'span', 'mm-label', s.mode === 'domination' ? 'DOMINATION' : 'ATTAQUE DE ZONE');
         el(panel, 'h1', '', 'DÉLAI DÉPASSÉ');
-        el(panel, 'div', 'mm-hint', 'Tu as quitté la file. Clique sur Jouer pour revenir.');
+        el(panel, 'div', 'mm-hint', 'Ton escouade a quitté la file. Le chef peut relancer la recherche.');
         timer = setTimeout(clear, 2700);
         return;
       }

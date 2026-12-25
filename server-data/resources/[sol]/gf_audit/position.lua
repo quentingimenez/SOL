@@ -21,8 +21,8 @@ local function estNombreFini(valeur)
 end
 
 -- Récupère l'état du joueur, en le créant s'il n'existe pas encore.
-local function garantir(etat, src)
-    local joueur = etat[src]
+local function garantir(etat, uid)
+    local joueur = etat[uid]
     if not joueur then
         joueur = {
             x = nil, y = nil, instant = 0,  -- dernier relevé retenu (x nil : aucun)
@@ -34,7 +34,7 @@ local function garantir(etat, src)
             mort = false,                   -- vu mort au relevé précédent
             silencieux = false,             -- n'a rien envoyé au relevé précédent
         }
-        etat[src] = joueur
+        etat[uid] = joueur
     end
     return joueur
 end
@@ -51,28 +51,28 @@ function AuditPosition.nouveau()
 end
 
 -- Le serveur va déplacer ce joueur : son prochain grand déplacement est normal.
-function AuditPosition.sautPrevu(etat, src, maintenant, regles)
-    local joueur = garantir(etat, src)
+function AuditPosition.sautPrevu(etat, uid, maintenant, regles)
+    local joueur = garantir(etat, uid)
     if maintenant > joueur.sautsJusque then joueur.sauts = 0 end
     joueur.sauts = joueur.sauts + 1
     joueur.sautsJusque = maintenant + regles.attenteSautMs
 end
 
 -- Apparition décidée par le serveur : le joueur n'est plus spectateur.
-function AuditPosition.apparition(etat, src, maintenant, regles)
-    garantir(etat, src).observateur = false
-    AuditPosition.sautPrevu(etat, src, maintenant, regles)
+function AuditPosition.apparition(etat, uid, maintenant, regles)
+    garantir(etat, uid).observateur = false
+    AuditPosition.sautPrevu(etat, uid, maintenant, regles)
 end
 
 -- Début ou fin du mode spectateur. À la fin, le ped est remis à sa place.
-function AuditPosition.observateur(etat, src, actif, maintenant, regles)
-    garantir(etat, src).observateur = actif
-    if not actif then AuditPosition.sautPrevu(etat, src, maintenant, regles) end
+function AuditPosition.observateur(etat, uid, actif, maintenant, regles)
+    garantir(etat, uid).observateur = actif
+    if not actif then AuditPosition.sautPrevu(etat, uid, maintenant, regles) end
 end
 
 -- Oubli complet d'un joueur.
-function AuditPosition.oublier(etat, src)
-    etat[src] = nil
+function AuditPosition.oublier(etat, uid)
+    etat[uid] = nil
 end
 
 --- Compare un relevé au précédent.
@@ -80,17 +80,17 @@ end
 ---            silenceMs = temps depuis le dernier message réseau du joueur }
 --- regles = Config.Audit.position (config.lua)
 --- Retourne l'anomalie à journaliser, ou nil.
-function AuditPosition.mesure(etat, src, releve, maintenant, regles)
+function AuditPosition.mesure(etat, uid, releve, maintenant, regles)
     -- Validation stricte avant toute lecture ou écriture de l'état.
     if type(etat) ~= 'table' or type(releve) ~= 'table'
-        or not estNombreFini(src) or not estNombreFini(maintenant)
+        or not estNombreFini(uid) or not estNombreFini(maintenant)
         or not estNombreFini(releve.x) or not estNombreFini(releve.y) then
         return nil
     end
     -- Ped pas encore connu du serveur : OneSync rend (0, 0).
     if releve.x == 0 and releve.y == 0 then return nil end
 
-    local joueur = garantir(etat, src)
+    local joueur = garantir(etat, uid)
     if releve.vehicule then joueur.vehiculeJusque = maintenant + regles.transitionVehiculeMs end
 
     -- Mort ou spectateur : le jeu déplace le ped, on repart d'un relevé neuf.

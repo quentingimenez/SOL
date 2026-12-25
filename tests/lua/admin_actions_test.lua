@@ -46,6 +46,7 @@ local commands = {}     -- RegisterCommand : commands[nom] = handler
 local handlers = {}     -- RegisterNetEvent
 local eventHandlers = {} -- AddEventHandler
 
+local references, differes = {}, {}
 local now = 1000
 
 -- Ordre partagé entre DropPlayer et LogAction : prouve que kick journalise
@@ -76,6 +77,7 @@ local env = setmetatable({
     Service = { actif = function(id) return false end },
     source = 1,
     exports = {
+        gf_db = dofile('tests/lua/lib/visites.lua')({ nom = function(id) return names[id] end }),
         gf_core = core,
         gf_admin = {
             LogAction = function(_, src, action, cible, details)
@@ -101,7 +103,8 @@ local env = setmetatable({
         routingSets[#routingSets + 1] = { src = src, bucket = bucket }
         buckets[src] = bucket
     end,
-    GetPlayerPed = function(id) return peds[id] end,
+    GetPlayerPed = function(id) return peds[tonumber(id)] end,
+    NetworkGetNetworkIdFromEntity = function(ped) return 300 + ped end,
     GetEntityCoords = function(ped) return coords[ped] end,
     GetGameTimer = function() return now end,
     -- Journal des refus (audit.lua, chargé avant server.lua dans le manifeste).
@@ -111,6 +114,7 @@ local env = setmetatable({
         drops[#drops + 1] = { src = src, reason = reason, ordre = prochainOrdre() }
     end,
     TriggerClientEvent = function(name, target, data)
+        if name == 'gf_admin:spectateStart' then references[target] = data.reference end
         journal[#journal + 1] = {
             kind = 'client', name = name, target = target, data = data, ordre = #journal + 1,
         }
@@ -125,16 +129,32 @@ local env = setmetatable({
     AddEventHandler = function(name, handler) eventHandlers[name] = handler end,
     -- On capture la boucle de suivi au lieu de la lancer : chaque test décide
     -- du nombre de passes via coroutine.resume (une passe puis Wait).
+    SetTimeout = function(ms, fn) differes[#differes + 1] = { ms = ms, fn = fn } end,
     CreateThread = function(fn) threads[#threads + 1] = fn end,
     Wait = function(ms) coroutine.yield(ms) end,
 }, { __index = _G })
 
 local base = root .. '/server-data/resources/[sol]/gf_admin/'
 assert(loadfile(base .. 'commands.lua', 't', env))()
+assert(loadfile(base .. '../gf_db/visites.lua', 't', env))()
 assert(loadfile(base .. 'droits.lua', 't', env))()
 assert(loadfile(base .. 'server.lua', 't', env))()
 
-local onDrop = assert(eventHandlers.playerDropped, 'handler playerDropped absent')
+local function onDrop()
+    local joueur = env.source
+    local signal = assert(eventHandlers.playerDropped, 'handler playerDropped absent')
+    signal()
+    -- Après réattribution, le moteur a retiré le joueur au tick suivant.
+    local session = env.exports.gf_db.Session
+    env.exports.gf_db.Session = function(self, route)
+        if route ~= joueur then return session(self, route) end
+    end
+    for i = #differes, 1, -1 do
+        if differes[i].ms == 0 then table.remove(differes, i).fn() end
+    end
+    env.exports.gf_db.Session = session
+    check(not env.GfVisites.contact(joueur), 'visite supprimée après le vrai départ')
+end
 assert(handlers['gf_admin:requestData'], 'event gf_admin:requestData absent')
 local spectateEnded = assert(handlers['gf_admin:spectateEnded'], 'event gf_admin:spectateEnded absent')
 
@@ -170,7 +190,7 @@ end
 -- ceux que le client a transmis (le contrat n'en prévoit aucun).
 local function finDeVue(src, ...)
     env.source = src
-    spectateEnded(...)
+    spectateEnded(references[src], ...)
 end
 
 local function entry(kind, name)
@@ -239,7 +259,7 @@ local function verifierAudit(src, action, cible, details, label)
 end
 
 local USAGE = 'Usage : announce <texte> (ex. announce Redémarrage dans 5 minutes)'
-local USAGE_SPECTATE = 'Usage : spectate <id> (ex. spectate 12) ; spectate seul pour arrêter.'
+local USAGE_SPECTATE = 'Usage : spectate <uid> (ex. spectate 12) ; spectate seul pour arrêter.'
 
 -- Le suivi est une boucle « une passe puis Wait(1000) » : un seul resume
 -- exécute exactement une passe et s'arrête sur le Wait. On vérifie le résultat
@@ -282,11 +302,11 @@ end
 --       répondre "Joueur X introuvable." (distinction usage / introuvable).
 -- ---------------------------------------------------------------------------
 local casUsage = {
-    { 'kick', 'Usage : kick <id> [raison] (ex. kick 12 triche)' },
-    { 'goto', 'Usage : goto <id> (ex. goto 12)' },
-    { 'bring', 'Usage : bring <id> (ex. bring 12)' },
-    { 'heal', 'Usage : heal <id> (ex. heal 12)' },
-    { 'freeze', 'Usage : freeze <id> (ex. freeze 12)' },
+    { 'kick', 'Usage : kick <uid> [raison] (ex. kick 12 triche)' },
+    { 'goto', 'Usage : goto <uid> (ex. goto 12)' },
+    { 'bring', 'Usage : bring <uid> (ex. bring 12)' },
+    { 'heal', 'Usage : heal <uid> (ex. heal 12)' },
+    { 'freeze', 'Usage : freeze <uid> (ex. freeze 12)' },
 }
 for _, cas in ipairs(casUsage) do
     reinitialiser()
@@ -602,7 +622,8 @@ local startMonde = entry('client', 'gf_admin:spectateStart')
 check(startMonde ~= nil and startMonde.target == 1,
     'spectate démarrage avec changement de monde : spectateStart vers l’admin')
 check(startMonde ~= nil and type(startMonde.data) == 'table'
-    and startMonde.data.target == 3 and startMonde.data.name == 'Charlie'
+    and startMonde.data.target == 3 and startMonde.data.name == 'Charlie' and startMonde.data.reseau == 403
+    and type(startMonde.data.reference) == 'number'
     and startMonde.data.x == 10 and startMonde.data.y == 20 and startMonde.data.z == 30,
     'spectate démarrage avec changement de monde : charge utile exacte')
 check(notice(1, 'Vue de Charlie. Tape spectate pour arrêter.') ~= nil,
@@ -669,6 +690,21 @@ check(notice(1, 'Vue arrêtée.') ~= nil, 'spectate seul : reply exact')
 check(#notices == 1, 'spectate seul : une seule notification')
 check(#audits == 0, 'spectate seul : aucun audit')
 
+-- Une réouverture des comptes doit fermer explicitement une vue active.
+reinitialiser()
+buckets[1], buckets[2] = 4, 8
+appeler('spectate', 1, { '2' })
+reinitialiser()
+local visite = env.exports.gf_db.Session
+env.exports.gf_db.Session = function(self, src)
+    if src == 1 then return 'fivem:100001', 'reprise', 1 end
+    return visite(self, src)
+end
+if eventHandlers['gf_db:sessionRouverte'] then eventHandlers['gf_db:sessionRouverte'](1, 'fivem:100001', 'reprise') end
+check(entry('client', 'gf_admin:spectateStop') and entry('local', 'gf:spectating') and buckets[1] == 4,
+    'réouverture de la même connexion, arrêt client et monde d’origine')
+env.exports.gf_db.Session = visite
+
 -- Changement de cible : arrêt silencieux de l'ancienne vue puis nouveau départ.
 reinitialiser()
 buckets[1] = 0
@@ -726,7 +762,7 @@ reinitialiser()
 unePasseSuivi('suivi : première passe')
 local pos = entry('client', 'gf_admin:spectatePos')
 check(pos ~= nil and pos.target == 1 and type(pos.data) == 'table'
-    and pos.data.x == 10 and pos.data.y == 20 and pos.data.z == 30,
+    and pos.data.reference == references[1] and pos.data.reseau == 403 and pos.data.x == 10 and pos.data.y == 20 and pos.data.z == 30,
     'suivi : spectatePos vers l’admin avec les coordonnées de Charlie')
 check(#entries('client', 'gf_admin:spectatePos') == 1,
     'suivi : un seul spectatePos par passe')
@@ -818,9 +854,10 @@ check(#routingSets == 1 and routingSets[1].src == 1 and routingSets[1].bucket ==
     '7ter a : exactement un SetPlayerRoutingBucket(1, 0)')
 check(buckets[1] == 0, '7ter a : monde d’origine restauré')
 check(#entries('client', 'gf_admin:spectateStop') == 0, '7ter a : aucun spectateStop')
-check(#journal == 0 and #notices == 0 and #prints == 0 and #audits == 0
-    and #drops == 0 and #freezes == 0,
-    '7ter a : aucun événement, notification, print ni audit')
+check(#journal == 1 and journal[1].kind == 'local' and journal[1].name == 'gf:spectating'
+    and journal[1].data[1] == 1 and journal[1].data[2] == false and #notices == 0 and #prints == 0
+    and #audits == 0 and #drops == 0 and #freezes == 0,
+    '7ter a : seul le contrôle serveur des déplacements reprend')
 unePasseSuivi('7ter a : passe après fin locale')
 check(#entries('client', 'gf_admin:spectatePos') == 0,
     '7ter a : plus aucun spectatePos après la fin locale')
@@ -886,12 +923,15 @@ unePasseSuivi('7ter d : suivi après refus')
 check(#entries('client', 'gf_admin:spectatePos') > 0,
     '7ter d : une passe envoie encore spectatePos')
 local nPosD = #entries('client', 'gf_admin:spectatePos')
+check(#differes == 1 and differes[1].ms == 500, '7ter d : arrêt différé à la fin de la fenêtre')
 now = now + 500
 finDeVue(1)
 check(#routingSets == nRoutingD + 1 and routingSets[#routingSets].src == 1
     and routingSets[#routingSets].bucket == 0,
     '7ter d : arrêt accepté après 500 ms')
 check(buckets[1] == 0, '7ter d : monde restauré après 500 ms')
+differes[1].fn()
+check(#routingSets == nRoutingD + 1, '7ter d : une fin déjà traitée ne restaure rien deux fois')
 unePasseSuivi('7ter d : suivi après arrêt')
 check(#entries('client', 'gf_admin:spectatePos') == nPosD,
     '7ter d : plus aucun spectatePos après l’arrêt accepté')
@@ -919,8 +959,10 @@ check(#routingSets == nRoutingE + 1 and routingSets[#routingSets].src == 1
     '7ter e : arrêt accepté après onDrop (table dédiée vidée)')
 check(buckets[1] == 0, '7ter e : monde restauré')
 check(#entries('client', 'gf_admin:spectateStop') == 0
-    and #notices == nNoticesE and #audits == nAuditsE and #journal == nJournalE,
-    '7ter e : arrêt final sans stop, notification, audit ni événement')
+    and #notices == nNoticesE and #audits == nAuditsE and #journal == nJournalE + 1
+    and journal[#journal].kind == 'local' and journal[#journal].name == 'gf:spectating'
+    and journal[#journal].data[2] == false,
+    '7ter e : arrêt final avec reprise des contrôles, sans stop, notification ni journalisation')
 
 -- Remise à zéro des données pilotées pour ne pas perturber le scan final.
 reinitialiser()

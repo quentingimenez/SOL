@@ -109,9 +109,13 @@ local function nouveauServeur()
         },
     }
 
+    dofile('tests/lua/lib/garage_sql.lua')(communs.MySQL, attendre)
     inventaire = F.sandbox({ resource = 'gf_inventory', globals = communs, exports = {
         gf_core = core,
-        gf_db = { Pret = function() return true end },
+        gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }, function(src)
+            local uid = (S.identites or {})[src] or src
+            return 'fivem:' .. (100000 + uid), (S.jetons or {})[src] or 'visite-' .. uid, uid
+        end),
         gf_vehicles = {
             GetVehicles = function() return { { model = 'gt', label = 'GT' }, { model = 'rare', label = 'Rare' } } end,
             SanitizeCustom = function(_, props) return props end,
@@ -124,11 +128,12 @@ local function nouveauServeur()
     inventaire.env.GlobalState.gf_vehicle_base = 'gt'
     for _, chemin in ipairs(scriptsInventaire()) do inventaire:load(chemin) end
 
-    lobby = F.sandbox({ resource = 'gf_lobby', globals = communs, overrides = { MySQL = B.MySQL, json = B.json }, exports = {
+    lobby = F.sandbox({ resource = 'gf_lobby', globals = communs, overrides = { MySQL = B.nouvelleBase(), json = B.json }, exports = {
         gf_core = core,
         gf_db = B.gf_db,
         gf_attack = { CanJoin = function() return true end, GetMapChoices = function() return {} end },
     } })
+    lobby:load(BASE .. 'gf_db/visites.lua')
     for _, fichier in ipairs(SCRIPTS_LOBBY) do B.charger(lobby, BASE .. 'gf_lobby/' .. fichier) end
 
     S.inventaire, S.lobby = inventaire, lobby
@@ -208,12 +213,22 @@ local function nouveauServeur()
     -- `invite` rejoint l'escouade de `chef`.
     function S.rejoindre(chef, invite)
         S.net(lobby, 'gf_lobby:invite', chef, { id = invite })
-        S.net(lobby, 'gf_lobby:respondInvite', invite, { partyId = S.escouade(chef), accept = true })
+        local offre = lobby.env.GfLobbyEtat.Invites[invite]
+        S.net(lobby, 'gf_lobby:respondInvite', invite,
+            { partyId = S.escouade(chef), accept = true, inviteId = offre and offre.inviteId })
     end
 
     function S.ouvrir(src, modele) S.net(inventaire, 'gf_inventory:customVehicle', src, modele or 'gt') end
-    function S.fermer(src) S.net(inventaire, 'gf_inventory:customClosed', src) end
-    function S.enregistrer(src, modele) S.net(inventaire, 'gf_inventory:saveVehicleCustom', src, modele or 'gt', {}) end
+    function S.edition(src)
+        for i=#inventaire.sent,1,-1 do
+            local e=inventaire.sent[i]
+            if e.nom=='gf_vehicles:openMenu' and e.cible==src then return e.args[1].edition end
+        end
+    end
+    function S.fermer(src) S.net(inventaire, 'gf_inventory:customClosed', src, S.edition(src)) end
+    function S.enregistrer(src, modele)
+        S.net(inventaire, 'gf_inventory:saveVehicleCustom', src, modele or 'gt', {}, S.edition(src))
+    end
     function S.arreter(ressource) S.evenement('onResourceStop', ressource) end
     function S.menus(src)
         local n = 0
@@ -239,6 +254,123 @@ local function nouveauServeur()
     return S
 end
 
+-- Un ancien menu ne peut plus réécrire la personnalisation après la
+-- reconnexion du même compte, même quand son INSERT finit en dernier.
+for _, point in ipairs({ 'écriture', 'verrou' }) do
+    local S = nouveauServeur()
+    local e = S.inventaire.env
+    local stock, pause = nil, point
+    local function attendre(etape)
+        if pause == etape then pause = nil coroutine.yield() end
+    end
+    e.json.encode = function(p) return p end
+    e.json.decode = function(p) return type(p) == 'table' and p or require('json').decode(p) end
+    e.MySQL.update.await = function(sql, p)
+        assert(sql:find('gf_player_vehicle_customs'))
+        attendre('écriture')
+        stock = p[3]
+        return 1
+    end
+    dofile('tests/lua/lib/garage_sql.lua')(e.MySQL, attendre)
+    local function sauvegarder(r)
+        S.net(S.inventaire, 'gf_inventory:saveVehicleCustom', 1, 'gt', { rouge = r }, S.edition(1))
+    end
+    S.connecter(1)
+    S.ouvrir(1)
+    sauvegarder(42)
+    T.equal(#S.attentes, 1, 'sauvegarde en vol pendant ' .. point)
+    S.deconnecter(1)
+    S.jetons = { [1] = 'suivante' }
+    S.connecter(1)
+    S.ouvrir(1)
+    sauvegarder(100)
+    T.equal(stock and stock.rouge, 100, 'choix de la nouvelle visite')
+    S.finirRequetes()
+    T.equal(stock and stock.rouge, 100, 'dernière custom conservée après ' .. point)
+    T.equal(e.Player(1).state.gf_vehicle_custom.rouge, 100, 'custom publiée après ' .. point)
+end
+
+-- Une sauvegarde de peinture croise soit une sélection déjà enregistrée
+-- dont la lecture est encore suspendue, soit le préchargement de connexion.
+for _, cas in ipairs({ 'sélection', 'normal', 'erreur', 'nil' }) do
+    local S = nouveauServeur()
+    local e = S.inventaire.env
+    local stock, modele, pause, echec = {}, 'gt', false, false
+    e.json.encode = function(p) return p end
+    e.json.decode = function(p) return p end
+    e.MySQL.update.await = function(sql,p)
+        if sql:find('gf_player_vehicle_customs') then stock[p[2]] = p[3]
+        elseif sql:find('gf_player_vehicle_equipped') then modele = p[2]
+        else error('écriture inconnue') end
+        return 1
+    end
+    e.MySQL.query.await = function(sql,p)
+        if sql:find('gf_player_vehicle_customs') then
+            local props = stock[p[2]]
+            if pause == 'lecture' then pause = false coroutine.yield() end
+            if echec and cas == 'erreur' then error('refus de lecture') end
+            if echec and cas == 'nil' then return nil end
+            return {{ props = props }}
+        end
+        if sql:find('gf_player_vehicles') then return {{ model = 'rare' }} end
+        if sql:find('gf_player_vehicle_equipped') then return {{ model = modele }} end
+        return {}
+    end
+    dofile('tests/lua/lib/garage_sql.lua')(e.MySQL, function(point)
+        if point == pause then pause = false coroutine.yield() end
+    end)
+    local function clic(m) S.net(S.inventaire,'gf_inventory:equipVehicle',1,m) end
+    S.connecter(1)
+    if cas == 'sélection' then
+        clic('gt')
+        T.equal(e.Player(1).state.gf_vehicle, 'gt', 'choix initial confirmé')
+        S.ouvrir(1, 'rare')
+        pause = 'lecture'
+        clic('rare')
+        T.equal(#S.attentes, 1, 'lecture de la peinture après le choix')
+        T.equal(modele, 'rare', 'choix déjà enregistré')
+    else
+        S.net(S.inventaire,'playerJoining',1)
+        S.ouvrir(1, 'gt')
+        pause = 'écriture'
+    end
+    S.net(S.inventaire,'gf_inventory:saveVehicleCustom',1,modele,{rouge=110},S.edition(1))
+    if cas == 'sélection' then
+        S.fermer(1)
+    else
+        T.equal(#S.attentes, 1, 'écriture de la peinture en vol')
+        S.inventaire:runThread(1)
+        echec = true
+    end
+    S.finirRequetes()
+    local etat = e.Player(1).state
+    if cas == 'sélection' then
+        T.equal(etat.gf_vehicle, modele, 'nouvelle voiture confirmée')
+        T.check(S.messages[#S.messages].texte:find('Custom enregistrée',1,true) ~= nil,
+            'aucun message périmé après la confirmation de la peinture')
+    end
+    T.equal(stock[modele].rouge, 110, 'personnalisation conservée ' .. cas)
+    T.equal((etat.gf_vehicle_custom or {}).rouge, 110, 'personnalisation publiée ' .. cas)
+end
+
+for _, cas in ipairs({ 'erreur', 'nil' }) do
+    local S = nouveauServeur()
+    local db = S.inventaire.env.MySQL
+    local lire = db.query.await
+    db.query.await = function(sql, params)
+        if sql:find('gf_player_vehicle_customs') then
+            if cas == 'erreur' then error('refus de lecture') end
+            return nil
+        end
+        return lire(sql, params)
+    end
+    S.connecter(1)
+    S.ouvrir(1, 'gt')
+    T.equal(S.menus(1), 0, 'aucune édition sur une peinture indisponible ' .. cas)
+    T.check((S.messages[#S.messages] or {}).texte == 'Garage indisponible. Réessaie dans un instant.',
+        'lecture impossible signalée ' .. cas)
+end
+
 -- Monde privé d'un joueur, mesuré et non recopié du code.
 local function mondePrive(src)
     local S = nouveauServeur()
@@ -259,7 +391,8 @@ do
     T.check(S.mondes[1] ~= avant and S.mondes[1] ~= S.mondes[2], 'lobby : monde privé pendant la custom')
     T.deepEqual(S.reglages[S.mondes[1]], { population = false, verrou = 'strict' }, 'lobby : monde privé vide et verrouillé')
     local menu = S.inventaire.sent[#S.inventaire.sent].args[1]
-    T.deepEqual(menu, { joueur = true, base = 'gt', customs = { gt = {} } }, 'lobby : menu de cette voiture, avec sa custom')
+    T.check(menu.edition and menu.edition~='visite-1','référence d’édition distincte de la visite')
+    T.deepEqual(menu, { joueur = true, base = 'gt', edition = menu.edition, customs = { gt = {} } }, 'lobby : menu de cette voiture, avec sa custom')
     S.enregistrer(1, 'rare')
     T.equal(#S.customs, 0, 'lobby : seule la voiture ouverte s’enregistre')
     S.enregistrer(1)
@@ -301,6 +434,7 @@ for _, mode in ipairs({ 'attack', 'redzone' }) do
     T.check(S.messages[1] and S.messages[1].src == 1 and S.messages[1].texte:find('lobby', 1, true),
         mode .. ' : le message parle du lobby')
     T.equal(S.refusJournalises(), 1, mode .. ' : refus journalisé')
+    T.check(table.concat(S.journal, ' '):find('UID 1', 1, true) ~= nil, 'le refus indique l’UID')
     S.ouvrir(1)
     T.equal(S.refusJournalises(), 1, mode .. ' : pas plus d’une ligne par minute et par joueur')
     S.enregistrer(1)
@@ -605,6 +739,84 @@ do
     T.check(S.mondes[1] > S.base + 500000, 'garages au-dessus de 500 000 escouades')
     T.check(mondePrive(65535) <= 2147483647, 'numéro de monde accepté par FXServer (entier 32 bits)')
     T.check(mondePrive(1) ~= mondePrive(2), 'un monde privé par joueur')
+end
+
+-- Deux adresses successives du même compte, un autre compte à l'ancienne
+-- adresse et deux UID dont les bits faibles coïncident.
+do
+    local S = nouveauServeur()
+    S.identites = {[1]=700,[4]=700,[7]=700+65536,[8]=4294967295}
+    S.connecter(1)
+    S.ouvrir(1)
+    local premier = S.mondes[1]
+    S.deconnecter(1)
+    S.connecter(4)
+    S.ouvrir(4)
+    T.equal(S.mondes[4],premier,'garage indépendant de l’adresse de connexion')
+    S.identites[4]=701
+    S.enregistrer(4)
+    T.equal(#S.customs,0,'aucun enregistrement par un autre compte à la même adresse')
+    S.fermer(4)
+    T.equal(S.mondes[4],premier,'ancienne fermeture sans effet sur la nouvelle visite')
+    S.identites[4]=700
+    for _,src in ipairs({7,8}) do S.connecter(src) S.ouvrir(src) end
+    T.check(S.mondes[4]~=S.mondes[7] and S.mondes[4]~=S.mondes[8] and S.mondes[8]~=S.mondes[7],
+        'garages séparés même en cas de collision')
+    T.check(S.mondes[8]>1000000 and S.mondes[8]<=2147483647,'grand UID dans les limites du moteur')
+end
+
+for _, meme in ipairs({true, false}) do
+    local S = nouveauServeur()
+    S.connecter(1)
+    S.ouvrir(1)
+    local ancienne = S.edition(1)
+    S.identites, S.jetons = {[1] = meme and 1 or 202}, {[1] = 'autre-visite'}
+    S.ouvrir(1)
+    local courante = S.edition(1)
+    T.check(courante and courante ~= ancienne, 'la visite suivante reçoit sa propre édition')
+    S.inventaire.env.source = 1
+    for _, fn in ipairs(S.inventaire.events.playerDropped) do fn() end
+    S.inventaire:advance(1)
+    S.net(S.inventaire, 'gf_inventory:customClosed', 1, ancienne)
+    T.check(S.mondes[1] > 1000000, 'ancienne édition sans effet après un départ tardif')
+    S.enregistrer(1)
+    T.equal(#S.customs, 1, 'enregistrement du nouveau titulaire, même compte ' .. tostring(meme))
+    S.fermer(1)
+    T.check(S.mondes[1] <= 1000000, 'le titulaire peut revenir au lobby, même compte ' .. tostring(meme))
+end
+
+-- Si gf_db rouvre la visite, le client doit sortir explicitement de
+-- l'édition interrompue et pouvoir recommencer sur le bon compte.
+do
+    local S=nouveauServeur()
+    S.connecter(1)
+    S.ouvrir(1)
+    local edition=S.edition(1)
+    local avant=#S.inventaire.sent
+    S.jetons={[1]='suivante'}
+    S.evenement('gf_db:sessionRouverte',1,'fivem:100001','ancienne')
+    T.equal(#S.inventaire.sent,avant,'annonce périmée sans effet')
+    S.evenement('gf_db:sessionRouverte',1,'fivem:100001','suivante')
+    local event=S.inventaire.sent[avant+1] or {}
+    T.equal(event.nom,'gf_vehicles:annulerCustom','ordre de fermeture après réouverture')
+    T.equal(event.cible,1,'ordre à la bonne visite')
+    T.check(event.args and event.args[1]==edition,'seule la précédente édition est invalidée')
+    T.check(((S.messages[1] or {}).texte or ''):find('rouvrir',1,true)~=nil,'réouverture indiquée au joueur')
+    T.equal(S.mondes[1],S.mondeLobby(1),'retour dans le monde du lobby')
+    S.enregistrer(1)
+    T.equal(#S.customs,0,'ancienne édition ignorée')
+    S.ouvrir(1)
+    T.check(S.edition(1)~=edition,'référence renouvelée')
+    S.net(S.inventaire,'gf_inventory:saveVehicleCustom',1,'gt',{},edition)
+    S.net(S.inventaire,'gf_inventory:customClosed',1,edition)
+    T.equal(#S.customs,0,'pas de sauvegarde tardive après réouverture')
+    T.check(S.mondes[1]~=S.mondeLobby(1),'pas de fermeture tardive')
+    S.evenement('gf_db:sessionRouverte',1,'fivem:100001','suivante')
+    S.enregistrer(1)
+    T.equal(#S.customs,1,'nouvelle édition utilisable')
+    S.identites={[1]=2}
+    S.evenement('gf_db:sessionRouverte',1,'fivem:100002','suivante')
+    T.equal(#S.messages,2,'aucun message pour un autre titulaire')
 end
 
 -- ------------------------------------------------------------ propriété : suites au hasard

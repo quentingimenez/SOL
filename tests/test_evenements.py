@@ -202,7 +202,12 @@ class ContratEvenements(unittest.TestCase):
         bloc = bloc_handler(texte, "baseevents:onPlayerKilled")
         self.assertIsNotNone(bloc, "handler baseevents:onPlayerKilled introuvable")
         self.assertNotRegex(bloc, r"(?i)\bkillerid\b", "le killerId client ne doit plus être utilisé")
-        self.assertIn("handleDeath(source", bloc, "le handler doit dériver la mort côté serveur")
+        self.assertIn("handleDeath(Joueurs.uid(tonumber(source)), arme)", bloc)
+        deces = bloc_handler(texte, "baseevents:onPlayerDied")
+        self.assertIsNotNone(deces, "handler baseevents:onPlayerDied introuvable")
+        self.assertIn("handleDeath(Joueurs.uid(tonumber(source)), nil)", deces)
+        for contenu in (bloc, deces):
+            self.assertNotIn("handleDeath(source", contenu, "le serveur doit retrouver le compte avant la mort")
 
     def test_vehicle_a_les_garde_fous_serveur(self) -> None:
         texte = sans_commentaires(lire(CORE / "server.lua"))

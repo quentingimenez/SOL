@@ -27,11 +27,11 @@ local function etatNeuf(maintenant)
 end
 
 -- Récupère l'état du joueur, en le créant s'il n'existe pas encore.
-local function garantir(etat, src, maintenant)
-    local joueur = etat[src]
+local function garantir(etat, uid, maintenant)
+    local joueur = etat[uid]
     if not joueur then
         joueur = etatNeuf(maintenant)
-        etat[src] = joueur
+        etat[uid] = joueur
     end
     return joueur
 end
@@ -42,22 +42,22 @@ function AuditVie.nouveau()
 end
 
 -- Apparition : on repart d'une référence inconnue et d'une nouvelle grâce.
-function AuditVie.apparition(etat, src, maintenant, regles)
+function AuditVie.apparition(etat, uid, maintenant, regles)
     local joueur = etatNeuf(maintenant)
     joueur.graceJusque = maintenant + regles.graceMs
-    etat[src] = joueur
+    etat[uid] = joueur
 end
 
 -- Soin accordé par le serveur : la prochaine mesure devient la référence.
-function AuditVie.soinAccorde(etat, src, maintenant, regles)
-    local joueur = garantir(etat, src, maintenant)
+function AuditVie.soinAccorde(etat, uid, maintenant, regles)
+    local joueur = garantir(etat, uid, maintenant)
     joueur.graceJusque = maintenant + regles.graceMs
     joueur.vie = nil
     joueur.armure = nil
 end
 
 -- Objet de soin utilisé : autorise une hausse sur la statistique visée.
-function AuditVie.objetUtilise(etat, src, stat, quantite, dureeMs, maintenant, regles)
+function AuditVie.objetUtilise(etat, uid, stat, quantite, dureeMs, maintenant, regles)
     local cible = nil
     if stat == 'health' then
         cible = 'vie'
@@ -67,21 +67,21 @@ function AuditVie.objetUtilise(etat, src, stat, quantite, dureeMs, maintenant, r
     if not cible then return end
     if not estNombreFini(quantite) or not estNombreFini(dureeMs) then return end
 
-    local joueur = garantir(etat, src, maintenant)
+    local joueur = garantir(etat, uid, maintenant)
     joueur.permis[cible] = joueur.permis[cible] + quantite
     joueur.permis.jusque = math.max(joueur.permis.jusque or 0, maintenant + dureeMs + regles.graceMs)
 end
 
 -- Touche potentiellement mortelle acceptée : on note l'instant le plus ancien.
-function AuditVie.touche(etat, src, willKill, acceptee, maintenant)
+function AuditVie.touche(etat, uid, willKill, acceptee, maintenant)
     if not (willKill and acceptee) then return end
-    local joueur = garantir(etat, src, maintenant)
+    local joueur = garantir(etat, uid, maintenant)
     if not joueur.mortelle then joueur.mortelle = { instant = maintenant } end
 end
 
 -- Mort confirmée : la référence est perdue jusqu'à la prochaine apparition.
-function AuditVie.mort(etat, src)
-    local joueur = etat[src]
+function AuditVie.mort(etat, uid)
+    local joueur = etat[uid]
     if not joueur then return end
     joueur.mortelle = nil
     joueur.vie = nil
@@ -89,16 +89,16 @@ function AuditVie.mort(etat, src)
 end
 
 -- Oubli complet d'un joueur.
-function AuditVie.oublier(etat, src)
-    etat[src] = nil
+function AuditVie.oublier(etat, uid)
+    etat[uid] = nil
 end
 
 -- Mesure des valeurs rapportées : retourne la liste des anomalies observées.
-function AuditVie.mesure(etat, src, vie, armure, mort, maintenant, regles)
+function AuditVie.mesure(etat, uid, vie, armure, mort, maintenant, regles)
     local anomalies = {}
     -- Validation stricte avant toute lecture ou écriture de l'état.
     if type(etat) ~= 'table'
-        or not estNombreFini(src)
+        or not estNombreFini(uid)
         or not estNombreFini(vie)
         or not estNombreFini(armure)
         or not estNombreFini(maintenant) then
@@ -106,11 +106,11 @@ function AuditVie.mesure(etat, src, vie, armure, mort, maintenant, regles)
     end
 
     if mort == true then
-        AuditVie.mort(etat, src)
+        AuditVie.mort(etat, uid)
         return anomalies
     end
 
-    local joueur = garantir(etat, src, maintenant)
+    local joueur = garantir(etat, uid, maintenant)
 
     -- Une touche mortelle non suivie d'une mort devient une anomalie unique.
     if joueur.mortelle and maintenant - joueur.mortelle.instant > regles.fenetreMortMs then

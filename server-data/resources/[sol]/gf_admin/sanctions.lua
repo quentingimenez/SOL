@@ -7,11 +7,11 @@
 -- =============================================================================
 
 local core = exports.gf_core
-local DERNIER_MP = {}  -- [src] = GetGameTimer() du dernier message privé envoyé
 GfSanctions = {}       -- partagé avec panneau.lua (événements de la NUI)
 
 --- Réponse à l'auteur : console ou notification en jeu.
-local function retour(src, texte)
+local function retour(src, present, texte)
+    if not present() then return end
     if src == 0 then
         print('[gf_admin] ' .. texte)
     else
@@ -20,18 +20,12 @@ local function retour(src, texte)
 end
 
 --- Droit demandé à gf_core. La console (src 0) est le fondateur.
-local function droit(src, action, cible)
-    if src == 0 then return true end
-    local ok, ouvert = pcall(function() return core:Peut(src, action, cible) end)
-    ouvert = ok and ouvert == true
-    if not ouvert then GfAudit.refus(src, action, GetGameTimer()) end
-    return ouvert
-end
+local droit = GfDroitsAdmin.estAdmin
 
 --- Nom affichable d'un joueur, ou un repli sans identifiant.
 local function nomDe(src)
     if src == 0 then return 'console' end
-    return GetPlayerName(src) or ('joueur ' .. tostring(src))
+    return GetPlayerName(src) or 'Joueur'
 end
 
 --- Texte libre : contrôles et séparateurs retirés, espaces réduits, borné en caractères.
@@ -53,52 +47,67 @@ local function joindre(args, depart)
 end
 
 -- ----------------------------------------------------------------- Bannissement
--- ban <id> <durée> [raison...] : ban d'un joueur connecté, expulsé tout de suite.
+-- ban <uid> <durée> [raison...] : ban d'un joueur connecté, expulsé tout de suite.
 RegisterCommand('ban', function(src, args)
-    local cible = tonumber(args[1])
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
+    local cible, visite = GfDroitsAdmin.route(args[1])
+    if not present() then return end
     if not cible or not args[2] then
-        return retour(src, 'Usage : ban <id> <durée> [raison] (durées : 30m, 2h, 7j, perm)')
+        return retour(src, present, 'Usage : ban <uid> <durée> [raison] (durées : 30m, 2h, 7j, perm)')
     end
-    if not droit(src, 'ban', cible) then return retour(src, 'Réservé aux modérateurs, sur un joueur de rang inférieur.') end
-    local nom = GetPlayerName(cible) or tostring(cible)
+    if not droit(src, 'ban', cible) then return retour(src, present, 'Réservé aux modérateurs, sur un joueur de rang inférieur.') end
+    local nom = GetPlayerName(cible) or 'Joueur'
+    local tracer = GfAudit.preparer(src, 'ban', cible)
+    if not present() or not visite.presente() then return end
     local ok, message = core:Bannir(src, cible, args[2], joindre(args, 3))
     if ok then
-        GfAudit.enregistrer(src, 'ban', nil, ('%s duree=%s raison=%s'):format(nom, args[2], joindre(args, 3)))
+        tracer(('%s duree=%s raison=%s'):format(nom, args[2], joindre(args, 3)))
     end
-    retour(src, message)
+    retour(src, present, message)
 end, false)
 
 -- banhors <nom exact> <durée> [raison...] : ban d'un joueur absent, par son nom.
 RegisterCommand('banhors', function(src, args)
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
     if not args[1] or not args[2] then
-        return retour(src, 'Usage : banhors <nom exact> <durée> [raison]')
+        return retour(src, present, 'Usage : banhors <nom exact> <durée> [raison]')
     end
     local nom = tostring(args[1])
+    local tracer = GfAudit.preparer(src, 'ban')
+    if not present() then return end
     local ok, message = core:BannirHorsLigne(src, nom, args[2], joindre(args, 3))
     if ok then
-        GfAudit.enregistrer(src, 'ban', nil, ('%s duree=%s raison=%s hors_ligne'):format(nom, args[2], joindre(args, 3)))
+        tracer(('%s duree=%s raison=%s hors_ligne'):format(nom, args[2], joindre(args, 3)))
     end
-    retour(src, message)
+    retour(src, present, message)
 end, false)
 
 -- unban <numéro> : lève un ban (règles de rôle dans gf_core).
 RegisterCommand('unban', function(src, args)
-    if not args[1] then return retour(src, 'Usage : unban <numéro> (voir la liste avec bans)') end
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
+    if not args[1] then return retour(src, present, 'Usage : unban <numéro> (voir la liste avec bans)') end
+    local tracer = GfAudit.preparer(src, 'unban')
+    if not present() then return end
     local ok, message = core:Debannir(src, args[1])
     if ok then
-        GfAudit.enregistrer(src, 'unban', nil, ('ban=%s'):format(tostring(args[1]):sub(1, 16)))
+        tracer(('ban=%s'):format(tostring(args[1]):sub(1, 16)))
     end
-    retour(src, message)
+    retour(src, present, message)
 end, false)
 
 -- bans [page] : liste des bans, sans identifiant. Helper et plus.
 RegisterCommand('bans', function(src, args)
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
     local ok, page = core:ListerBans(src, args[1])
-    if not ok then return retour(src, page) end
-    if #page.lignes == 0 then return retour(src, 'Aucun ban.') end
+    if not ok then return retour(src, present, page) end
+    if #page.lignes == 0 then return retour(src, present, 'Aucun ban.') end
     for _, b in ipairs(page.lignes) do
         local etat = b.levee_ts and 'levé' or (b.expire_ts and 'jusqu’au ' .. os.date('!%d/%m %H:%M UTC', tonumber(b.expire_ts))) or 'définitif'
-        retour(src, ('#%s %s · %s · par %s (%s)'):format(tostring(b.id), tostring(b.nom_joueur), etat,
+        retour(src, present, ('#%s %s · %s · par %s (%s)'):format(tostring(b.id), tostring(b.nom_joueur), etat,
             tostring(b.auteur_nom), tostring(b.auteur_role)))
     end
 end, false)
@@ -107,73 +116,81 @@ end, false)
 --- Message privé d'un admin à un joueur en jeu : droit (rang, pas de soi-même),
 --- délai entre deux envois, texte nettoyé, journal. Rend ok, message.
 --- Partagé entre la commande mp et le panneau.
-function GfSanctions.envoyerMp(src, cible, texteBrut)
-    cible = tonumber(cible)
-    if not cible then return false, 'Joueur introuvable.' end
+function GfSanctions.envoyerMp(visite, joueur, texteBrut)
+    if not visite.presente() or not joueur.presente() then return false, 'Joueur introuvable.' end
+    local src, cible = visite.route, joueur.route
     if not droit(src, 'mp', cible) then return false, 'Réservé aux modérateurs, vers un autre joueur.' end
-    if not GetPlayerName(cible) then return false, 'Joueur introuvable.' end
+    local nom = GetPlayerName(cible)
+    if not nom or not visite.presente() or not joueur.presente() then return false, 'Joueur introuvable.' end
     local maintenant = GetGameTimer()
-    if src ~= 0 and DERNIER_MP[src] and maintenant - DERNIER_MP[src] < Config.MpDelaiMs then
+    if src ~= 0 and visite.dernierMp and maintenant - visite.dernierMp < Config.MpDelaiMs then
         return false, 'Attends un instant avant un nouveau message.'
     end
     local texte = nettoyer(texteBrut, Config.MpLongueurMax)
     if texte == '' then return false, 'Message vide.' end
-    DERNIER_MP[src] = maintenant
+    local tracer = GfAudit.preparer(src, 'mp', cible)
+    if not visite.presente() or not joueur.presente() then return false, 'Joueur introuvable.' end
+    visite.dernierMp = maintenant
     core:Notify(cible, ('Message privé de %s : %s'):format(nomDe(src), texte))
-    GfAudit.enregistrer(src, 'mp', cible, 'texte=' .. texte)
-    return true, ('Message envoyé à %s.'):format(nomDe(cible))
+    tracer('texte=' .. texte)
+    return true, ('Message envoyé à %s.'):format(nom)
 end
 
--- mp <id> <texte> : message privé à un joueur en jeu. Modérateur et plus.
+-- mp <uid> <texte> : message privé à un joueur en jeu. Modérateur et plus.
 RegisterCommand('mp', function(src, args)
-    local cible = tonumber(args[1])
-    if not cible then return retour(src, 'Usage : mp <id> <texte>') end
-    local _, message = GfSanctions.envoyerMp(src, cible, joindre(args, 2))
-    retour(src, message)
+    local present, _, auteur = GfDroitsAdmin.garde(src)
+    if not present() then return end
+    local _, joueur = GfDroitsAdmin.route(args[1])
+    if not joueur then return retour(src, present, 'Usage : mp <uid> <texte>') end
+    local _, message = GfSanctions.envoyerMp(auteur, joueur, joindre(args, 2))
+    retour(src, present, message)
 end, false)
 
 -- ----------------------------------------------------------------- Rôles
--- role <id> <helper|moderateur|admin|aucun> : réservé au fondateur.
+-- role <uid> <helper|moderateur|admin|aucun> : réservé au fondateur.
 RegisterCommand('role', function(src, args)
-    local cible = tonumber(args[1])
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
+    local cible, visite = GfDroitsAdmin.route(args[1])
+    if not present() then return end
     if not cible or not args[2] then
-        return retour(src, 'Usage : role <id> <helper|moderateur|admin|aucun>')
+        return retour(src, present, 'Usage : role <uid> <helper|moderateur|admin|aucun>')
     end
-    local nom = GetPlayerName(cible) or tostring(cible)
+    local nom = GetPlayerName(cible) or 'Joueur'
+    local ciblePresente = visite.presente
+    local tracer = GfAudit.preparer(src, 'role', cible)
+    if not present() or not ciblePresente() then return end
     local ok, message = core:DefinirRole(src, cible, args[2])
     if ok then
-        GfAudit.enregistrer(src, 'role', cible, ('%s role=%s'):format(nom, tostring(args[2])))
-        if GetPlayerName(cible) then
+        tracer(('%s role=%s'):format(nom, tostring(args[2])))
+        if ciblePresente() then
+            if args[2] == 'aucun' then TriggerEvent('gf_admin:roleRetire', cible) end
             core:Notify(cible, ('Ton rôle d’administration a changé : %s.'):format(tostring(args[2])))
         end
     end
-    retour(src, message)
+    retour(src, present, message)
 end, false)
 
 -- ----------------------------------------------------------------- Journal
 -- journal [page] : lecture paginée, sans identifiant (helper et plus).
 -- journal effacer : efface tout le journal, fondateur seul, avec une trace.
 RegisterCommand('journal', function(src, args)
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
     if args[1] == 'effacer' then
-        if not droit(src, 'journal.effacer') then return retour(src, 'Réservé au fondateur.') end
+        if not droit(src, 'journal.effacer') then return retour(src, present, 'Réservé au fondateur.') end
         local ok, nombre = GfAudit.effacer(src)
-        if not ok then return retour(src, nombre) end
-        return retour(src, ('Journal effacé (%s ligne(s)). Une trace reste dans le journal.'):format(tostring(nombre)))
+        if not ok then return retour(src, present, nombre) end
+        return retour(src, present, ('Journal effacé (%s ligne(s)). Une trace reste dans le journal.'):format(tostring(nombre)))
     end
-    if not droit(src, 'journal.voir') then return retour(src, 'Réservé aux helpers.') end
+    if not droit(src, 'journal.voir') then return retour(src, present, 'Réservé aux helpers.') end
     local page = math.max(1, math.floor(tonumber(args[1]) or 1))
     local ok, resultat = GfAudit.lister(page, Config.PageJournal)
-    if not ok then return retour(src, resultat) end
-    if #resultat.lignes == 0 then return retour(src, 'Journal vide.') end
+    if not ok then return retour(src, present, resultat) end
+    if not present() or not droit(src, 'journal.voir') then return end
+    if #resultat.lignes == 0 then return retour(src, present, 'Journal vide.') end
     for _, l in ipairs(resultat.lignes) do
-        retour(src, ('%s %s %s %s'):format(dateJournal(l.created_ts), tostring(l.admin_name),
+        retour(src, present, ('%s %s %s %s'):format(dateJournal(l.created_ts), tostring(l.admin_name),
             tostring(l.action), tostring(l.details or l.target_name or '')))
     end
 end, false)
-
--- Départ du joueur : son délai de message privé et ses refus consignés sont oubliés.
-AddEventHandler('playerDropped', function()
-    local src = tonumber(source)
-    DERNIER_MP[src] = nil
-    GfAudit.oublierJoueur(src)
-end)

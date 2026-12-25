@@ -112,7 +112,7 @@ local env = setmetatable({
     SendNUIMessage = function(message)
         if message.type == 'capture' then
             local cb = assert(nuiCallbacks.captured, 'callback NUI captured non enregistré')
-            cb(capturedData, function() end)
+            cb({ requestId = message.requestId, url = capturedData.url }, function() end)
         end
     end,
     joaat = function(id) note('joaat') if id == 'WEAPON_TEST' then return 123456 end return 999 end,
@@ -241,4 +241,42 @@ assert(calls.CreateWeaponObject == 0, 'aucun objet créé pour un modèle invali
 assert(calls.RemoveWeaponAsset == 0, 'rien à libérer pour un modèle invalide')
 assert(calls.DeleteEntity == 0, 'aucun objet supprimé pour un modèle invalide')
 
-print('Photos : libération des assets d armes vérifiée')
+-- 5. Véhicules du studio. Le modèle doit être relâché sur les deux sorties.
+env.Config.Kinds.vehicles = { subject = 'vehicle', provider = { resource = 'gf_weapons', export = 'List' } }
+for _, charge in ipairs({ false, true }) do
+    local demandes, terminees, creees = {}, {}, 0
+    env.RequestModel = function(hash) demandes[#demandes + 1] = hash end
+    env.SetModelAsNoLongerNeeded = function(hash) terminees[#terminees + 1] = hash end
+    env.HasModelLoaded = function() return charge end
+    env.CreateVehicle = function() creees = creees + 1 return 0 end
+    capture('vehicles', 'WEAPON_TEST')
+    assert(#demandes == 1 and #terminees == 1, 'studio véhicule : demande de modèle restée active')
+    assert(demandes[1] == terminees[1] and creees == (charge and 1 or 0), 'studio véhicule : modèle inattendu')
+end
+
+-- 6. Le studio refuse une image noire et ne doit pas accepter à sa place
+-- une ancienne réponse quand le deuxième essai reprend le décor.
+reset(true, true, 4242)
+local trames, envois = {}, {}
+env.TriggerLatentServerEvent = function(_, _, _, _, url) envois[#envois + 1] = url end
+env.SendNUIMessage = function(message)
+    if message.type ~= 'capture' and message.type ~= 'plate' then return end
+    trames[#trames + 1] = message
+    local repondre = assert(nuiCallbacks.captured)
+    if #trames == 1 then
+        repondre({ requestId = message.requestId, error = 'image noire' }, stub)
+    elseif message.type == 'plate' then
+        repondre({ requestId = message.requestId, plate = true }, stub)
+    else
+        repondre({ requestId = trames[1].requestId, url = 'ancienne' }, stub)
+        repondre({ requestId = message.requestId, url = 'valide' }, stub)
+    end
+end
+capture('weapons', 'WEAPON_TEST')
+assert(#trames == 3 and trames[2].type == 'plate', 'reprise avec un décor frais')
+assert(#envois == 1 and envois[1] == 'valide', 'seule la photo confirmée de cette prise est envoyée')
+assert(trames[1].requestId and trames[1].requestId ~= trames[3].requestId, 'requêtes différentes')
+assert(trames[3].plateId and trames[3].plateId == trames[2].requestId, 'décor de la bonne prise')
+assert(calls.RemoveWeaponAsset == 2 and calls.DeleteEntity == 2, 'chaque essai est nettoyé')
+
+print('Photos : libération des armes et des véhicules vérifiée')

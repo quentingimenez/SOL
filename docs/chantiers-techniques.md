@@ -56,7 +56,7 @@ faire · ✅ fait · ❓ hypothèse à vérifier avant tout correctif.
 | C28 | Règle de dégâts d'un mode non évaluable | moyenne | ⬜ | — | S4, A1 |
 | C29 | Suite du pass de combat : quêtes et menu pause | basse | ⬜ | — | — |
 | C30 | Pile modale morte de la personnalisation du lobby (`customization.js`) | basse | ⬜ | — | — |
-| C31 | Motifs de débit de `gf_stats/trefles.lua` (verrou sans délai de garde, remboursement sans contrôle) | haute | ⬜ | — | — |
+| C31 | Débit, remboursement et remise des caisses | haute | ✅ | — | [ADR 0033](adr/0033-compte-cfx.md) |
 | C32 | Scène du lobby refaite à chaque état, côté page et créateur | basse | 🟡 | — | P5 |
 | C33 | Armes trop lourdes en mémoire | haute | 🟡 | — | P1, V8 |
 | C34 | Modèles d'armes en double | moyenne | 🟡 | — | P1, V6 |
@@ -729,35 +729,18 @@ distinguent les deux configurations du vote. Sur un serveur vide, utiliser
   fonctions de la modale ; après retrait, la barre d'onglets s'ouvre dans le
   lobby, sans erreur de script dans le journal client.
 
-## C31 — Motifs de débit de `gf_stats/trefles.lua`
+## C31 — Débit, remboursement et remise des caisses
 
-- **Constat** : `trefles.lua` porte les motifs que la boutique a corrigés (ADR
-  [0015](adr/0015-boutique-v1-sans-paiement-reel.md), `gf_stats/boutique.lua`).
-  Dans `openCrate`, le verrou `ouverture[src]` est posé avant le débit (l. 221),
-  et le `requete` local (l. 41-47) n'a pas de délai de garde : si la base ne
-  répond pas, le verrou ne se libère qu'à la déconnexion (`playerDropped`).
-  Une erreur synchrone du débit (`suite(nil)`) est annoncée « Pas assez de
-  trèfles pour cette ouverture » (l. 227-229). Le remboursement (l. 248-252)
-  n'est pas contrôlé : si son appel échoue, le joueur ne reçoit aucune réponse
-  et le prix reste débité sans objet remis, sans trace. L'écriture de
-  `gf_crate_openings` (l. 242-244) ignore aussi son échec. La remise
-  (`remettre`) bénéficie du correctif F7 de `gf_inventory:grantWeapon` sans
-  modification du module.
-- **Faire** : appliquer à `trefles.lua` les règles de `boutique.lua` : délai de
-  garde sur chaque requête, verrou par jeton, panne distinguée d'un solde
-  insuffisant, remboursement contrôlé avec alerte serveur en cas d'échec,
-  journal avec alerte. Une PR dédiée, avec un test de régression vu rouge sur
-  le code d'avant.
-- **Matière brute** : `gf_stats/trefles.lua` (`openCrate`, `remettre`, `fin`),
-  `gf_stats/boutique.lua` comme modèle, `gf_inventory/server.lua`
-  (`grantWeapon`).
-- **Outils** : tests Lua (`tests/lua/stats_trefles_exports_test.lua` à
-  étendre, harnais de `tests/lua/boutique_server_test.lua`).
-- **Preuve** : un test où la base ne répond pas pendant un débit de caisse
-  vérifie que le joueur reçoit une panne, que le verrou se libère après le
-  délai, et qu'aucun trèfle n'est perdu ni dupliqué ; en jeu, une caisse
-  ouverte pendant une coupure de base ne fait ni perdre ni dupliquer de
-  trèfles.
+**Résolu dans le lot Cfx.** Un débit interrompu bloquait les caisses jusqu'à
+la déconnexion. Un échec de remboursement pouvait passer pour un succès.
+Le module `gf_stats/transactions.lua` réserve désormais le compte Cfx,
+applique le débit et la remise et inscrit le reçu dans une même transaction.
+Le délai de garde libère la tentative. Après une réponse perdue, le reçu
+enregistré reste disponible à la reconnexion jusqu'à son acquittement.
+
+Les scénarios de `tests/lua/reglements_test.lua` interrompent les opérations
+et contrôlent le solde, les doublons, les délais de garde et les reçus. Voir
+aussi [la décision sur les comptes](adr/0033-compte-cfx.md).
 
 ## C32 — Scène du lobby refaite à chaque état, côté page et créateur
 
@@ -898,9 +881,11 @@ pendant une vraie évolution de file avec plusieurs joueurs.
   admin, spectateur, mort (killcam comprise), sortie de véhicule (4 s), chute
   (seules les montées à pied sont contrôlées en altitude), relevé en retard et coupure réseau. Plafond de pause de manche :
   `Config.MaxPauseEnabled`, désactivé par défaut.
-- **Coût compté hors jeu (harnais Lua, natifs non exécutés)** : 9 appels natifs par joueur et par seconde à pied, 11 en
-  véhicule (`tests/lua/audit_server_test.lua`) ; aucun export ni liste de joueurs
-  dans la boucle.
+- **Coût compté hors jeu** dans `tests/lua/audit_server_test.lua` sur 300 joueurs,
+  dix passages. Une mesure à pied demande sept lectures du moteur simulé.
+  Un propriétaire de véhicule distant porte ce nombre à neuf. S’y ajoute
+  un contrôle de visite par joueur via `gf_db`, qui vérifie les identifiants
+  du moteur. La boucle ne relit aucun mode et ne reconstruit aucune liste.
 - **Reste à faire** : (1) mesurer les fausses alertes en jeu avant toute sanction
   (C3) ; (2) décider du plafond de pause et de sa valeur (120 s proposées), décision
   de l'utilisateur ; (3) contrôle de zone côté serveur : sortie de zone, pose hors
@@ -981,6 +966,12 @@ la fermeture du direct pendant le transfert.
   en jeu, une touche vérifiée par ligne ajoutée.
 
 ## C40 — Éditeur de personnage : le panneau couvre le ped sous 1732 px de large
+
+**Observation distincte à reproduire.** Sur l'écran « Crée ton personnage »
+à la première connexion, les extrémités des manches de la veste blanche
+initiale semblaient vides. Observation du 22 décembre 2026 avant et après
+les corrections de cartes. Recontrôler le rendu des mains de face et de
+profil sur un personnage neuf avant toute modification de tenue.
 
 - **Constat** : la caméra de création rend le ped au milieu de l'écran, et le
   panneau de l'éditeur va de 40 à 740 px (600 px sous 1180 px de large). À

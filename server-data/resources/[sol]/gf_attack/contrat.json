@@ -26,6 +26,9 @@
     "gf_core:SetProtected",
     "gf_core:SetTeam",
     "gf_core:Spawn",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_lobby:ForceLaunchQueue",
     "gf_lobby:GetCfxProfile",
     "gf_maps:GetActiveMaps"
@@ -37,6 +40,7 @@
     "gf:matchResults",
     "gf:matchStarted",
     "gf:modeKill",
+    "gf:participationRetiree",
     "gf:phase",
     "gf:roundEnded",
     "gf:spectating",
@@ -54,8 +58,10 @@
     "gf:modeJoined",
     "gf:modeLeft",
     "gf:playerKilled",
+    "gf:spawned",
     "gf_core:modeChanged",
     "gf_core:spawned",
+    "gf_db:sessionRouverte",
     "gf_maps:updated"
   ],
   "state_bags": {
@@ -77,6 +83,7 @@
     ],
     "optionnelles": [
       "gf_admin",
+      "gf_db",
       "gf_lobby"
     ]
   },

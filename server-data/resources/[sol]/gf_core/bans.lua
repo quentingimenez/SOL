@@ -2,17 +2,15 @@
 --  gf_core - BANNISSEMENTS (serveur)
 --  Un ban empêche la connexion, sauf pour un fondateur (ACE) : il entre, avec une
 --  trace sans identifiant. Contrôle dans playerConnecting avec deferrals :
---  la connexion attend au plus Config.BanDelaiConnexionMs, puis entre. Base
---  indisponible ou délai dépassé : le joueur entre, la vérification reste en
---  attente et est relancée toutes les Config.BanReverificationMs. Comparaison
+--  ce filtre attend au plus Config.BanDelaiConnexionMs. Seule une admission
+--  Cfx confirmée par gf_db permet d'entrer. En cas de panne ou de lenteur,
+--  revérification toutes les Config.BanReverificationMs. Comparaison
 --  sur license, license2, fivem, discord et steam, jamais sur l'adresse IP.
 --  Tables : gf_bans (migration 0014). Règles pures : bans_pur.lua, droits.lua.
 -- =============================================================================
 
 GfBans = {}
 
-local pendingRecheck = {}  -- [src] = true : à revérifier (base KO ou délai dépassé)
-local pendingDepuis = {}   -- [src] = GetGameTimer() de la mise en attente (purge des ids temporaires)
 local COLONNES_IDENTIFIANTS = { license = true, license2 = true, fivem = true, discord = true, steam = true }
 
 local function journal(texte)
@@ -78,10 +76,10 @@ local function verifierIdentifiants(identifiants)
         conditions[#conditions + 1] = entree.type .. ' = ?'
         params[#params + 1] = entree.valeur
     end
-    local requete = 'SELECT id, raison, expire_ts, levee_ts FROM gf_bans WHERE levee_ts IS NULL AND ('
+    local requete = 'SELECT id, raison, expire_ts, levee_ts FROM gf_bans WHERE levee_ts IS NULL AND (expire_ts IS NULL OR expire_ts > UNIX_TIMESTAMP()) AND ('
         .. table.concat(conditions, ' OR ') .. ') ORDER BY id DESC LIMIT 20'
     local ok, lignes = pcall(function() return MySQL.query.await(requete, params) end)
-    if not ok then return 'indisponible' end
+    if not ok or type(lignes) ~= 'table' then return 'indisponible' end
     local maintenant = os.time()
     for _, ligne in ipairs(lignes or {}) do
         local ban = {
@@ -95,7 +93,7 @@ end
 GfBans.verifierIdentifiants = verifierIdentifiants
 
 --- Écrit un ban. Rend ok, message ou ok=false, message.
-local function ecrireBan(acteur, nomCible, identifiants, dureeTexte, raisonBrute)
+local function ecrireBan(acteur, role, nomCible, identifiants, dureeTexte, raisonBrute)
     local duree = BansPur.dureeSecondes(dureeTexte, Config.BanDureeMinS, Config.BanDureeMaxS)
     if duree == nil then
         return false, nil, 'Durée invalide : 30m, 2h, 7j ou perm (1 minute à 3650 jours).'
@@ -105,8 +103,8 @@ local function ecrireBan(acteur, nomCible, identifiants, dureeTexte, raisonBrute
     local paires = {
         { 'cree_ts', maintenant }, { 'expire_ts', expire },
         { 'raison', BansPur.raisonPropre(raisonBrute) }, { 'nom_joueur', BansPur.tronquer(tostring(nomCible), 64) },
-        { 'auteur_nom', GfRoles.nomDe(acteur) }, { 'auteur_role', GfRoles.roleDe(acteur) },
-        { 'auteur_license', GfRoles.licenseDe(acteur) },
+        { 'auteur_nom', GfRoles.nomDe(acteur) }, { 'auteur_role', role },
+        { 'auteur_license', GfRoles.compteDe(acteur) },
     }
     for _, entree in ipairs(identifiants) do
         paires[#paires + 1] = { entree.type, entree.valeur }
@@ -114,7 +112,7 @@ local function ecrireBan(acteur, nomCible, identifiants, dureeTexte, raisonBrute
     local requete, params = construireInsert(paires)
     local ok, id = pcall(function() return MySQL.insert.await(requete, params) end)
     if not ok or not id then
-        journal(('écriture du ban impossible : %s'):format(tostring(id)))
+        journal('écriture du ban impossible')
         return false, nil, 'Base indisponible : le ban n’a pas été posé, réessaie.'
     end
     return true, expire, ('Ban posé pour %s (fin : %s).'):format(tostring(nomCible), finTexte(expire))
@@ -122,19 +120,23 @@ end
 
 --- Bannit un joueur connecté : écrit le ban puis l'expulse tout de suite.
 local function bannir(acteur, cibleBrute, dureeTexte, raison)
-    if not GfRoles.peut(acteur, 'ban') then return false, 'Réservé aux modérateurs.' end
     local cible = tonumber(cibleBrute)
     if not cible or cible < 1 or not GetPlayerName(cible) then return false, 'Joueur introuvable.' end
     if cible == acteur then return false, 'Tu ne peux pas te bannir toi-même.' end
-    if not Droits.peutAgirSur(GfRoles.roleDe(acteur), GfRoles.roleDe(cible)) then
+    local present, ciblePresente = GfRoles.garde(acteur), GfRoles.garde(cible)
+    local roleCible, connu = GfRoles.roleDe(cible)
+    local role = GfRoles.roleDe(acteur)
+    if not connu or not present() or not ciblePresente() then return false, 'Session expirée.' end
+    if not Droits.autorise(role, 'ban') then return false, 'Réservé aux modérateurs.' end
+    if not Droits.peutAgirSur(role, roleCible) then
         return false, 'Ce joueur a un rôle égal ou supérieur au tien.'
     end
     local identifiants = identifiantsDe(cible)
     if #identifiants == 0 then return false, 'Identifiant introuvable.' end
     local nom = GetPlayerName(cible)
-    local ok, expire, message = ecrireBan(acteur, nom, identifiants, dureeTexte, raison)
+    local ok, expire, message = ecrireBan(acteur, role, nom, identifiants, dureeTexte, raison)
     if not ok then return false, message end
-    DropPlayer(cible, BansPur.messageConnexion(raison, finTexte(expire)))
+    if ciblePresente() then DropPlayer(cible, BansPur.messageConnexion(raison, finTexte(expire))) end
     return true, message
 end
 
@@ -158,6 +160,7 @@ end
 --- Bannit un joueur absent, retrouvé par son nom exact dans gf_stats_players.
 --- Refusé si le nom est absent ou ambigu, ou si la cible est fondateur.
 local function bannirHorsLigne(acteur, nomRecherche, dureeTexte, raison)
+    local present = GfRoles.garde(acteur)
     if not GfRoles.peut(acteur, 'ban') then return false, 'Réservé aux modérateurs.' end
     if type(nomRecherche) ~= 'string' or #nomRecherche < 1 or #nomRecherche > 64 then
         return false, 'Nom invalide.'
@@ -172,34 +175,42 @@ local function bannirHorsLigne(acteur, nomRecherche, dureeTexte, raison)
     end)
     if not ok then return false, 'Base indisponible, réessaie dans un instant.' end
     if #(lignes or {}) == 0 then return false, 'Aucun joueur de ce nom dans la base.' end
-    if #lignes > 1 then return false, 'Plusieurs joueurs portent ce nom : bannis-le connecté (par son id).' end
-    -- Identifiant complet (license:...) pour les rôles et le fondateur ; la
-    -- valeur seule (sans préfixe) pour le ban, comme à la connexion.
-    local licenceComplete = lignes[1].identifier
-    local identifiants = BansPur.identifiantsBan({ licenceComplete })
+    if #lignes > 1 then return false, 'Plusieurs joueurs portent ce nom : bannis-le connecté (par son UID).' end
+    -- Un compte non migré peut encore être désigné par sa licence dans l'annuaire.
+    local identifiant = lignes[1].identifier
+    local identifiants = BansPur.identifiantsBan({ identifiant })
     if #identifiants == 0 then return false, 'Identifiant inconnu pour ce joueur.' end
-    if possede(acteur, licenceComplete) then return false, 'Tu ne peux pas te bannir toi-même.' end
+    if possede(acteur, identifiant) then return false, 'Tu ne peux pas te bannir toi-même.' end
     -- Joueur connecté sous ce nom : le ban garde alors TOUS ses identifiants, et il est expulsé.
     -- Le rang de la cible est le plus haut entre l'identifiant du nom et le joueur connecté
     -- (son identifiant enregistré dans gf_stats_players peut ne pas être sa licence).
-    local connecte = connecteAvec(licenceComplete)
-    local roleCible = GfRoles.roleDeLicence(licenceComplete)
-    if connecte then roleCible = plusHaut(roleCible, GfRoles.roleDe(connecte)) end
-    if not Droits.peutAgirSur(GfRoles.roleDe(acteur), roleCible) then
+    local connecte = connecteAvec(identifiant)
+    local ciblePresente = connecte and GfRoles.garde(connecte)
+    local roleCible = GfRoles.roleHorsLigne(identifiant)
+    if not roleCible then return false, 'Impossible de vérifier le rôle du joueur.' end
+    if connecte then
+        local roleEnLigne, connu = GfRoles.roleDe(connecte)
+        if not connu then return false, 'Impossible de vérifier le rôle du joueur.' end
+        roleCible = plusHaut(roleCible, roleEnLigne)
+    end
+    local role = GfRoles.roleDe(acteur)
+    if not present() or (ciblePresente and not ciblePresente()) then return false, 'Session expirée.' end
+    if not Droits.autorise(role, 'ban') or not Droits.peutAgirSur(role, roleCible) then
         return false, 'Ce joueur a un rôle égal ou supérieur au tien.'
     end
     local identifiantsBan = identifiants
     if connecte then identifiantsBan = identifiantsDe(connecte) end
     if #identifiantsBan == 0 then return false, 'Identifiant inconnu pour ce joueur.' end
-    local reussi, expire, message = ecrireBan(acteur, lignes[1].pseudo or nomRecherche, identifiantsBan, dureeTexte, raison)
+    local reussi, expire, message = ecrireBan(acteur, role, lignes[1].pseudo or nomRecherche, identifiantsBan, dureeTexte, raison)
     if not reussi then return false, message end
-    if connecte then DropPlayer(connecte, BansPur.messageConnexion(raison, finTexte(expire))) end
+    if ciblePresente and ciblePresente() then DropPlayer(connecte, BansPur.messageConnexion(raison, finTexte(expire))) end
     return true, message
 end
 
 --- Lève un ban. Modérateur : seulement un ban posé par un modérateur ; admin
 --- et fondateur : tout ban. Un ban déjà levé est refusé.
 local function debannir(acteur, idBrut)
+    local present = GfRoles.garde(acteur)
     if not GfRoles.peut(acteur, 'unban') then return false, 'Réservé aux modérateurs.' end
     local id = entierOuNil(idBrut)
     if not id or id < 1 then return false, 'Numéro de ban invalide.' end
@@ -209,21 +220,23 @@ local function debannir(acteur, idBrut)
     if not ok then return false, 'Base indisponible, réessaie dans un instant.' end
     if type(ligne) ~= 'table' then return false, 'Ban introuvable.' end
     if ligne.levee_ts ~= nil then return false, 'Ce ban est déjà levé.' end
-    if not Droits.peutDebannir(GfRoles.roleDe(acteur), ligne.auteur_role) then
+    local role = GfRoles.roleDe(acteur)
+    if not present() or not Droits.peutDebannir(role, ligne.auteur_role) then
         return false, 'Ce ban a été posé par un rôle que tu ne peux pas lever.'
     end
-    local ecrit = pcall(function()
+    local ecrit, nombre = pcall(function()
         return MySQL.update.await(
             'UPDATE gf_bans SET levee_ts = ?, levee_par_nom = ?, levee_par_role = ?, levee_par_license = ? '
             .. 'WHERE id = ? AND levee_ts IS NULL',
-            { os.time(), GfRoles.nomDe(acteur), GfRoles.roleDe(acteur), GfRoles.licenseDe(acteur), id })
+            { os.time(), GfRoles.nomDe(acteur), role, GfRoles.compteDe(acteur), id })
     end)
-    if not ecrit then return false, 'Base indisponible, réessaie dans un instant.' end
+    if not ecrit or nombre ~= 1 then return false, 'Base indisponible, réessaie dans un instant.' end
     return true, 'Ban levé.'
 end
 
 --- Page de bans, sans aucun identifiant. Réservé aux helpers et plus.
 local function listerBans(acteur, pageBrute)
+    local present = GfRoles.garde(acteur)
     if not GfRoles.peut(acteur, 'bans.voir') then return false, 'Réservé aux helpers.' end
     local taille = Config.PageBans
     local page = math.max(1, entierOuNil(pageBrute) or 1)
@@ -241,72 +254,121 @@ local function listerBans(acteur, pageBrute)
         return { total = tonumber(total) or 0, page = page, taille = taille, lignes = lignes or {} }
     end)
     if not ok then return false, 'Base indisponible, réessaie dans un instant.' end
+    if not present() then return false, 'Session expirée.' end
     return true, resultat
 end
 
---- Relance la vérification des joueurs admis pendant une panne. Un joueur
---- toujours connecté et banni est expulsé ; un joueur parti est oublié.
-function GfBans.reverifierEnAttente()
-    local enAttente = {}
-    for src in pairs(pendingRecheck) do enAttente[#enAttente + 1] = src end
-    for _, src in ipairs(enAttente) do
-        if not GetPlayerName(src) then
-            -- Identifiant temporaire : l'attente suit le joueur (playerJoining) ou
-            -- disparaît à son départ (playerDropped). Purge seulement après un délai
-            -- qu'une connexion en cours ne peut pas dépasser.
-            if GetGameTimer() - (pendingDepuis[src] or 0) > Config.BanAttenteTempMaxMs then
-                pendingRecheck[src] = nil
-                pendingDepuis[src] = nil
-            end
-        else
-            local etat, ban = verifierIdentifiants(identifiantsDe(src))
-            if etat == 'ok' then
-                pendingRecheck[src] = nil
-                pendingDepuis[src] = nil
-                if ban and GfRoles.estFondateur(src) then
-                    journal(('ban n°%d ignoré : fondateur'):format(ban.id))
-                elseif ban then
-                    journal(('expulsion après revérification : %s (ban n°%d)'):format(GetPlayerName(src), ban.id))
-                    DropPlayer(src, BansPur.messageConnexion(ban.raison, finTexte(ban.expire_ts)))
-                end
-            end
-        end
+-- Une attente représente une seule demande d'un compte Cfx. L'adresse
+-- provisoire permet seulement de la transférer au contact annoncé par FiveM.
+local attentes, admissions = {}, {}
+local COMPTE_INDISPONIBLE = 'Vérification du compte Cfx.re indisponible. Réessaie dans un instant.'
+
+local function correspond(demande)
+    return GfRoles.compteMoteur(demande.route) == demande.compte
+end
+
+local function oublierProvisoire(route)
+    for demande in pairs(attentes) do
+        if not demande.admise and demande.route == route then attentes[demande] = nil end
     end
 end
 
--- Contrôle à la connexion. Deferrals : defer() dès la première ligne, puis une
--- seule conclusion (done) ; le délai maximal la force à entrer.
+local function retirerAdmission(route)
+    for demande in pairs(admissions) do
+        if demande.route == route then admissions[demande] = nil end
+    end
+end
+
+local function lier(demande)
+    local compte, jeton = GfRoles.compteDe(demande.route)
+    if compte == demande.compte and jeton then
+        if demande.jeton and demande.jeton ~= jeton then
+            attentes[demande] = nil
+            return
+        end
+        demande.jeton = jeton
+        return jeton
+    end
+    if compte or (not demande.jeton and GetGameTimer() - demande.debut > Config.BanAttenteTempMaxMs) then
+        attentes[demande] = nil
+    end
+end
+
+local function reverifier(demande)
+    local src = demande.route
+    if demande.suspendue then return end
+    if not demande.admise or not GetPlayerName(src) then
+        if GetGameTimer() - demande.debut > Config.BanAttenteTempMaxMs then attentes[demande] = nil end
+        return
+    end
+    local jeton = lier(demande)
+    if not jeton or not correspond(demande) then return end
+    local present = GfRoles.garde(src)
+    local etat, ban = verifierIdentifiants(identifiantsDe(src))
+    if etat ~= 'ok' or not attentes[demande] or demande.suspendue or demande.route ~= src
+        or demande.jeton ~= jeton or not present() then return end
+    attentes[demande] = nil
+    if ban and GfRoles.estFondateur(src) then
+        journal(('ban n°%d ignoré : fondateur'):format(ban.id))
+    elseif ban then
+        journal(('expulsion après revérification : %s (ban n°%d)'):format(GetPlayerName(src), ban.id))
+        DropPlayer(src, BansPur.messageConnexion(ban.raison, finTexte(ban.expire_ts)))
+    end
+end
+
+function GfBans.reverifierEnAttente()
+    local liste = {}
+    for demande in pairs(attentes) do
+        if demande.report then liste[#liste + 1] = demande end
+    end
+    for _, demande in ipairs(liste) do
+        if attentes[demande] then reverifier(demande) end
+    end
+end
+
 AddEventHandler('playerConnecting', function(nom, _, deferrals)
-    local src = source
+    local src = tonumber(source)
     deferrals.defer()
+    if GetResourceState('gf_db') ~= 'started' then
+        Wait(0)
+        return deferrals.done(COMPTE_INDISPONIBLE)
+    end
+    oublierProvisoire(src)
+    local compte = GfRoles.compteMoteur(src)
+    if not compte then
+        Wait(0)
+        return deferrals.done('Compte Cfx.re introuvable ou invalide. Connecte ton compte Cfx.re à FiveM et réessaie.')
+    end
+    local demande = { route = src, compte = compte }
+    attentes[demande] = true
     local fini = false
-    local function conclure(refus)
+    local function valide() return attentes[demande] and correspond(demande) end
+    local function conclure(refus, report)
         if fini then return end
         fini = true
+        if not valide() then refus = COMPTE_INDISPONIBLE end
+        if not refus and report then
+            demande.report, demande.debut = true, GetGameTimer()
+            journal(('%s : %s admis, revérification ensuite'):format(report, tostring(nom)))
+        else
+            attentes[demande] = nil
+        end
         if refus then deferrals.done(refus) else deferrals.done() end
     end
 
     SetTimeout(Config.BanDelaiConnexionMs, function()
-        if not fini then
-            pendingRecheck[src] = true
-            pendingDepuis[src] = GetGameTimer()
-            journal(('contrôle des bans trop lent : %s admis, revérification ensuite'):format(tostring(nom)))
-        end
-        conclure(nil)
+        conclure(nil, 'contrôle des bans trop lent')
     end)
 
     CreateThread(function()
-        -- Un tick après defer() : règle FiveM (voir gf_discord/server.lua).
         Wait(0)
+        if fini then return end
+        if not valide() then return conclure(COMPTE_INDISPONIBLE) end
         local etat, ban = verifierIdentifiants(identifiantsDe(src))
-        if etat == 'indisponible' then
-            pendingRecheck[src] = true
-            pendingDepuis[src] = GetGameTimer()
-            journal(('base indisponible : %s admis, revérification ensuite'):format(tostring(nom)))
-            return conclure(nil)
-        end
+        if fini then return end
+        if not valide() then return conclure(COMPTE_INDISPONIBLE) end
+        if etat == 'indisponible' then return conclure(nil, 'base indisponible') end
         if ban then
-            -- Fondateur (ACE) : jamais refusé pour un ban ; la trace ne porte aucun identifiant.
             if GfRoles.estFondateur(src) then
                 journal(('ban n°%d ignoré : fondateur'):format(ban.id))
                 return conclure(nil)
@@ -318,22 +380,69 @@ AddEventHandler('playerConnecting', function(nom, _, deferrals)
     end)
 end)
 
--- Le joueur reçoit son identifiant définitif : l'attente posée sous l'id
--- temporaire (playerConnecting) passe au nouvel id. source = nouvel id.
 AddEventHandler('playerJoining', function(ancienId)
-    local ancien = tonumber(ancienId)
-    local nouveau = source
-    if ancien and ancien ~= nouveau and pendingRecheck[ancien] then
-        pendingRecheck[ancien] = nil
-        pendingDepuis[ancien] = nil
-        pendingRecheck[nouveau] = true
-        pendingDepuis[nouveau] = GetGameTimer()
+    local ancien, route = tonumber(ancienId), tonumber(source)
+    retirerAdmission(route)
+    local compte = GfRoles.compteMoteur(route)
+    local suivi
+    for demande in pairs(attentes) do
+        if demande.route == ancien and demande.report and not demande.admise
+            and demande.compte == compte then
+            suivi = demande
+        elseif demande.admise and demande.route == route then
+            attentes[demande] = nil
+        end
+    end
+    if suivi then
+        suivi.route, suivi.admise = route, true
+        lier(suivi)
+    end
+    -- Le registre a le temps de finir son propre gestionnaire playerJoining.
+    local admission = { route = route, compte = compte }
+    admissions[admission] = true
+    SetTimeout(0, function()
+        if not admissions[admission] then return end
+        admissions[admission] = nil
+        if not GetPlayerName(route) or not correspond(admission) then return end
+        local id, jeton = GfRoles.compteDe(route)
+        if id ~= compte or not jeton then return DropPlayer(route, COMPTE_INDISPONIBLE) end
+        if suivi and attentes[suivi] then lier(suivi) end
+    end)
+end)
+
+AddEventHandler('gf_db:sessionRouverte', function(route, compte, jeton)
+    local id, actuel = GfRoles.compteDe(route)
+    if not id or not actuel or id ~= compte or actuel ~= jeton then return end
+    for demande in pairs(attentes) do
+        if demande.admise and demande.route == route and demande.compte == compte then demande.jeton = jeton end
     end
 end)
 
 AddEventHandler('playerDropped', function()
-    pendingRecheck[source] = nil
-    pendingDepuis[source] = nil
+    local route = tonumber(source)
+    -- Le contrôle final de playerJoining vérifie la présence au tick
+    -- suivant. Seule une nouvelle jonction peut le remplacer entre-temps.
+    for demande in pairs(attentes) do
+        if demande.route == route and not demande.admise then
+            SetTimeout(0, function()
+                if attentes[demande] and not demande.admise and not correspond(demande) then
+                    attentes[demande] = nil
+                end
+            end)
+        elseif demande.route == route then
+            -- Le départ peut concerner un ancien occupant. Geler aussi
+            -- la réponse en cours jusqu'à la confirmation du registre.
+            demande.suspendue = true
+            SetTimeout(0, function()
+                if not attentes[demande] then return end
+                if GetPlayerName(route) and correspond(demande) then
+                    demande.suspendue = nil
+                else
+                    attentes[demande] = nil
+                end
+            end)
+        end
+    end
 end)
 
 CreateThread(function()

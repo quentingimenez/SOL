@@ -31,7 +31,8 @@ le client**. Avant toute nouvelle fonctionnalité :
 - Installer **oxmysql** et laisser `gf_db` créer le schéma par ses migrations au
   démarrage du serveur (fichiers dans `gf_db/migrations/`, déclarés dans
   `gf_db/migrations.lua`) : aucune création manuelle, y compris sur une base existante.
-- Une table `players` (identifiant = licence Rockstar, pseudo, dates).
+- `gf_comptes` rattache les données au compte Cfx de l’admission. L’UID
+  public vient de `gf_annuaire` ([ADR 0033](adr/0033-compte-cfx.md)).
 - ~~Migrer l'apparence de `gf_lobby/data/*.json` vers la base~~ : fait, table
   `gf_characters` ([ADR 0017](adr/0017-personnages-en-base.md)).
 - Une ressource dédiée (ex. `gf_profile`) qui charge le profil à la connexion,

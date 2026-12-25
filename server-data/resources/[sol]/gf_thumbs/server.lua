@@ -15,29 +15,32 @@
 local RES = GetCurrentResourceName()
 local core = exports.gf_core
 local PNG_PREFIX = 'data:image/png;base64,'
-local PNG_MAGIC = '\137PNG\r\n\26\n'
 
 local Cache = {}       -- [famille] = { [id] = dataURL | false (pas de photo) }
-local requestLimit = {} -- [src] = horodatages, géré par RateLimit
+local requestLimit = {} -- [uid] = horodatages, géré par RateLimit
 
 -- ---------------------------------------------------------------- Liste livrée
 -- Photos présentes au démarrage = celles que le jeu télécharge avec la
 -- ressource (files { 'thumbs/**/*.png' }). Publiées pour que le client donne
--- leur adresse cfx-nui sans relire chaque fichier (index.lua). Sans « ls »
--- (io.popen indisponible), rien n'est publié : le client relit les fichiers.
+-- leur adresse cfx-nui sans relire chaque fichier. Sans liste native le
+-- client vérifie les fichiers locaux lui-même.
 local function listerFamille(kind)
     if not kind:match('^%w+$') then return nil end
     local ok, lignes = pcall(function()
-        local dossier = ('%s/%s/%s'):format(GetResourcePath(RES), Config.Folder, kind)
-        local f = io.popen(('ls -1 "%s" 2>/dev/null'):format(dossier))
-        if not f then return nil end
+        local dossier = ('@%s/%s/%s'):format(RES, Config.Folder, kind)
+        local f = assert(io.readdir(dossier))
         local liste = {}
         for ligne in f:lines() do liste[#liste + 1] = ligne end
         f:close()
         return liste
     end)
     if not ok or type(lignes) ~= 'table' then return nil end
-    return ThumbsIndex.depuisListe(lignes)
+    local index = ThumbsIndex.depuisListe(lignes)
+    for id in pairs(index) do
+        local lu, brut = GfStockage.lire(('%s/%s/%s.png'):format(Config.Folder, kind, id))
+        if not lu or not ThumbsIndex.pngValide(brut) then index[id] = nil end
+    end
+    return index
 end
 
 do
@@ -49,10 +52,23 @@ do
             for _ in pairs(index) do total = total + 1 end
         end
     end
+    GlobalState:set('gf_thumbs_fichiers', publie, true)
     if next(publie) then
-        GlobalState:set('gf_thumbs_fichiers', publie, true)
         print(('[gf_thumbs] %d photos livrées avec la ressource'):format(total))
     end
+end
+
+local function visite(src)
+    if GetResourceState('gf_db') == 'started' then return GfVisites.lire(src) end
+end
+
+local function photographe(src, notifier)
+    local v = visite(src)
+    if not v then return end
+    local droit = core:Peut(src, 'photos')
+    if not v.presente() then return end
+    if droit then return v end
+    if notifier then core:Notify(src, 'Réservé aux administrateurs.') end
 end
 
 local function validId(id)
@@ -67,8 +83,8 @@ local function dataURL(kind, id)
     Cache[kind] = Cache[kind] or {}
     local cached = Cache[kind][id]
     if cached ~= nil then return cached or nil end
-    local raw = LoadResourceFile(RES, photoPath(kind, id))
-    if not raw or raw:sub(1, 8) ~= PNG_MAGIC then
+    local ok, raw = GfStockage.lire(photoPath(kind, id))
+    if not ok or not ThumbsIndex.pngValide(raw) then
         Cache[kind][id] = false
         return nil
     end
@@ -80,7 +96,7 @@ end
 -- ---------------------------------------------------------------- Prise de photos
 RegisterCommand('thumbs', function(src, args)
     if src == 0 then return print('[gf_thumbs] La commande /thumbs s\'utilise en jeu.') end
-    if not core:Peut(src, 'photos') then return core:Notify(src, 'Réservé aux administrateurs.') end
+    if not photographe(src, true) then return end
     local kind, id = args[1], args[2]
     if not Config.Kinds[kind] then
         local names = {}
@@ -93,20 +109,26 @@ RegisterCommand('thumbs', function(src, args)
 end, false)
 
 RegisterNetEvent('gf_thumbs:save', function(kind, id, url, automatic)
-    local src = source
-    if not core:Peut(src, 'photos') then return end
+    local src = tonumber(source)
+    if not photographe(src) then return end
     if not Config.Kinds[kind] or not validId(id) then return end
     if type(url) ~= 'string' or url:sub(1, #PNG_PREFIX) ~= PNG_PREFIX then return end
     -- Une capture automatique ne remplace jamais une photo déjà disponible.
-    if automatic == true and LoadResourceFile(RES, photoPath(kind, id)) then
+    local chemin = photoPath(kind, id)
+    local lu, ancienne = GfStockage.lire(chemin)
+    if not lu then return core:Notify(src, 'Photo illisible. Le fichier existant est conservé.') end
+    if automatic == true and ThumbsIndex.pngValide(ancienne) then
         if Cache[kind] then Cache[kind][id] = nil end
         TriggerClientEvent('gf_thumbs:updated', -1, kind, id)
         return
     end
+    if #url > #PNG_PREFIX + 4*math.ceil(Config.MaxImageBytes/3) then return end
     local raw = Base64.decode(url:sub(#PNG_PREFIX + 1))
-    if not raw or #raw > Config.MaxImageBytes or raw:sub(1, 8) ~= PNG_MAGIC then return end
+    if not raw or #raw > Config.MaxImageBytes or not ThumbsIndex.pngValide(raw) then return end
 
-    if not SaveResourceFile(RES, photoPath(kind, id), raw, #raw) then
+    local ok, message = GfStockage.remplacer(chemin, ancienne, raw)
+    if not ok then
+        if message then return core:Notify(src, message) end
         print(('^1[gf_thumbs] Impossible d\'écrire %s (dossier %s/%s manquant ?)^0'):format(photoPath(kind, id), Config.Folder, kind))
         return core:Notify(src, ('Photo %s/%s non enregistrée (voir la console serveur).'):format(kind, id))
     end
@@ -121,22 +143,23 @@ end)
 
 -- Arrivée d'un joueur au lobby : si c'est un admin, son jeu prend les photos
 -- manquantes. Une limite évite les demandes répétées d'un client.
-local lastAuto = {}
 RegisterNetEvent('gf_thumbs:lobbyReady', function()
-    local src = source
+    local src = tonumber(source)
     if not Config.AutoCapture then return end
-    if not core:Peut(src, 'photos') then return end
+    local v = photographe(src)
+    if not v then return end
     local now = GetGameTimer()
-    if lastAuto[src] and now - lastAuto[src] < 3000 then return end
-    lastAuto[src] = now
+    if v.derniereCapture and now - v.derniereCapture < 3000 then return end
+    v.derniereCapture = now
     TriggerClientEvent('gf_thumbs:autoCapture', src)
 end)
 
 -- ---------------------------------------------------------------- Distribution
 RegisterNetEvent('gf_thumbs:request', function(reqId, kind, ids)
-    local src = source
+    local src = tonumber(source)
     if type(reqId) ~= 'number' or not Config.Kinds[kind] or type(ids) ~= 'table' then return end
-    if not RateLimit.autoriser(requestLimit, src, 1, 250, GetGameTimer()) then return end
+    local v = visite(src)
+    if not v or not RateLimit.autoriser(requestLimit, v.uid, 1, 250, GetGameTimer()) then return end
 
     local result = {}
     local count = 0
@@ -150,20 +173,23 @@ RegisterNetEvent('gf_thumbs:request', function(reqId, kind, ids)
     TriggerLatentClientEvent('gf_thumbs:data', src, 2 * 1024 * 1024, reqId, kind, result)
 end)
 
-AddEventHandler('playerDropped', function()
-    RateLimit.oublier(requestLimit, source)
-    lastAuto[source] = nil
+GfVisites.auRetrait(function(v) RateLimit.oublier(requestLimit, v.uid) end)
+AddEventHandler('playerDropped', function() GfVisites.depart(tonumber(source)) end)
+AddEventHandler('gf_db:sessionRouverte', function(route, compte, jeton)
+    local v, avant = GfVisites.rouvrir(route, compte, jeton)
+    if avant then
+        v.derniereCapture, v.panneSignalee = avant.derniereCapture, avant.panneSignalee
+    end
 end)
 
 -- Un client signale qu'un modèle l'a fait planter pendant sa photo (marqueur KVP
 -- resté posé). Simple alerte dans la console : le modèle est sans doute corrompu
 -- et doit être retiré (voir docs/ajouter-un-modele.md, « Dépannage »).
-local brokenSeen = {}
 RegisterNetEvent('gf_thumbs:broken', function(ref)
-    local src = source
-    if brokenSeen[src] or type(ref) ~= 'string' or #ref > 80 or not ref:match('^[%w_]+/[%w_]+$') then return end
-    brokenSeen[src] = true
+    local src = tonumber(source)
+    local v = visite(src)
+    if not v or v.panneSignalee or type(ref) ~= 'string' or #ref > 80 or not ref:match('^[%w_]+/[%w_]+$') then return end
+    v.panneSignalee = true
     print(('^1[gf_thumbs] %s : le modèle %s a fait planter son jeu pendant la photo (modèle corrompu ?)^0')
-        :format(GetPlayerName(src) or src, ref))
+        :format(GetPlayerName(src) or '?', ref))
 end)
-AddEventHandler('playerDropped', function() brokenSeen[source] = nil end)

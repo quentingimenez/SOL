@@ -28,8 +28,8 @@ compte comme une mort, et le dernier tireur gagne le kill.
 
 - Un départ voulu par le joueur est transmis à `core:SetMode` avec la raison
   `volontaire` : commandes `lobby`, `redzone`, `attack`, bouton « retour au
-  menu », ouverture de l'éditeur de cartes par un admin, et `/startround` d'un
-  admin qui entre en Attaque.
+  menu », ouverture de l’éditeur de cartes ou lancement par `startround` du
+  fondateur qui entre en Attaque.
 - Si le joueur est **en combat**, la mort est comptée une seule fois : dégât
   accepté reçu d'un autre joueur du même mode, dans `Config.KillCreditWindow`,
   avec les mêmes contrôles de crédit que pour une mort (`gf_core/server.lua`,

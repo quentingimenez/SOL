@@ -24,8 +24,7 @@ local function scriptsServeur()
     local liste = {}
     for ligne in io.lines(F.root() .. '/' .. CORE .. 'fxmanifest.lua') do
         local script = ligne:match("^server_script '([^']+)'")
-        -- '@ressource/…' : fourni par une autre ressource (ici MySQL, factice).
-        if script and script:sub(1, 1) ~= '@' then liste[#liste + 1] = script end
+        if script then liste[#liste + 1] = script end
     end
     return liste
 end
@@ -36,16 +35,20 @@ local function demarrer()
     local sb = F.sandbox({
         resource = 'gf_core',
         source = SRC,
+        exports = { gf_db = require('visites')({
+            uid = function() return 842 end,
+            jeton = function() return monde.jeton or 'actuel' end,
+        }) },
         globals = {
             print = function(texte) monde.logs[#monde.logs + 1] = tostring(texte) end,
             RegisterCommand = function() end,
-            AddStateBagChangeHandler = function() end,
+            AddStateBagChangeHandler = function(_, _, fn) monde.sac = fn end,
             SetRoutingBucketPopulationEnabled = function() end,
             SetPlayerRoutingBucket = function() end,
             GetResourceState = function(nom) return nom == 'gf_inventory' and 'missing' or 'started' end,
             GetInvokingResource = function() return 'gf_test' end,
             GetPlayerName = function() return 'Joueur' end,
-            GetPlayerIdentifiers = function() return {} end,
+            GetPlayerIdentifiers = function() return { 'license:ab439', 'fivem:543', 'discord:111' } end,
             -- Base vide : les rôles et les bans ne sont pas testés ici.
             MySQL = {
                 single = { await = function() return nil end },
@@ -53,6 +56,12 @@ local function demarrer()
                 update = { await = function() return 0 end },
             },
             GetPlayerPed = function() return monde.ped end,
+            GetEntityHealth = function(ped)
+                T.equal(ped, PED, 'santé lue sur un personnage présent')
+                if monde.muet then error('santé indisponible') end
+                if monde.sansLecture then return nil end
+                return monde.sante or 200
+            end,
             GetEntityCoords = function(ped)
                 T.check(ped == PED, 'position lue sur un personnage présent')
                 return monde.coords
@@ -61,7 +70,7 @@ local function demarrer()
     })
     sb.env._G = sb.env -- server.lua lit ses modules par _G
     sb:load(CORE .. 'config.lua')
-    for _, script in ipairs(scriptsServeur()) do sb:load(CORE .. script) end
+    for _, script in ipairs(scriptsServeur()) do sb:script(CORE, script) end
     sb.provided.RegisterMode('attack', { label = 'Attaque', bucket = 11 })
     sb.provided.RegisterMode('redzone', { label = 'Redzone', bucket = 12 })
 
@@ -176,6 +185,17 @@ do -- Apparition lente, vue seulement au moment du ready
     T.equal(jeu.ready(), 0, 'apparition lente : pas de rejeu')
 end
 
+for _, cas in ipairs({ 0, -1, 0/0, math.huge, 'absent', 'muet' }) do
+    local jeu = demarrer()
+    jeu.core.SetMode(SRC, 'redzone')
+    spawnRedzone(jeu)
+    jeu.apparaitre(ORIGINE)
+    jeu.monde.sante, jeu.monde.sansLecture, jeu.monde.muet = cas, cas == 'absent', cas == 'muet'
+    T.equal(jeu.ready(), 0, 'aucun rappel quand la santé est morte ou illisible ' .. tostring(cas))
+    jeu.monde.sante, jeu.monde.sansLecture, jeu.monde.muet = 200, false, false
+    T.equal(jeu.ready(), 1, 'apparition ratée rattrapée après une lecture valide')
+end
+
 -- ---------------------------------------------------------------- Critère 2
 do -- Client placé dans un mode pendant son chargement, prêt en plein combat
     local jeu = demarrer()
@@ -283,6 +303,10 @@ end
 do -- Lobby : inchangé
     local jeu = demarrer()
     T.equal(jeu.ready(), 1, 'lobby : première connexion')
+    local texte = table.concat(jeu.monde.logs, ' ')
+    for _, secret in ipairs({ 'license:ab439', 'fivem:543', 'discord:111' }) do
+        T.check(not texte:find(secret, 1, true), 'aucun identifiant persistant dans le journal')
+    end
     T.equal(jeu.core.GetMode(SRC), 'lobby', 'lobby : mode posé')
     T.equal(jeu.spawns()[1].protected, true, 'lobby : joueur protégé')
     jeu.apparaitre(SCENE_LOBBY)
@@ -301,6 +325,45 @@ do -- Lobby : inchangé
     jeu.sb:advance(3000)
     jeu.sb:advance(200)
     T.equal(#jeu.spawns(), avant + 1, 'lobby : renvoi différé')
+end
+
+for _, cas in ipairs({ 'départ', 'autre vie', 'réouverture' }) do
+    local j = demarrer()
+    j.core.SetMode(SRC, 'lobby')
+    j.sb:emit('gf_core:ready')
+    if cas == 'départ' then j.sb:emit('playerDropped') end
+    if cas == 'réouverture' then j.monde.jeton = 'renouvelé'
+    else j.core.SetMode(SRC, 'redzone') j.core.SetMode(SRC, 'lobby') end
+    local nb = #j.spawns()
+    j.sb:advance(3200)
+    T.equal(#j.spawns(), nb, 'le renvoi différé appartient à la vie initiale, ' .. cas)
+end
+
+do
+    local j = demarrer()
+    j.core.SetMode(SRC, 'redzone')
+    spawnRedzone(j)
+    j.sb:advance(1600)
+    spawnRedzone(j)
+    j.sb:advance(1500)
+    j.sb:emit('gf_core:ready')
+    T.equal(#j.spawns(), 2, 'un ancien rappel ne déverrouille pas la dernière apparition')
+end
+
+do
+    local j = demarrer()
+    j.core.SetMode(SRC, 'lobby')
+    local player = j.sb.env.Player(SRC)
+    j.monde.sac('player:7', 'gf_mode', 'inconnu')
+    j.core.SetMode(SRC, 'redzone')
+    j.sb:advance(0)
+    T.equal(player.state.gf_mode, 'redzone', 'la correction ne rétablit pas un ancien mode')
+    j.monde.sac('player:7', 'gf_mode', 'inconnu')
+    j.monde.jeton = 'nouveau'
+    player.state.gf_mode = 'autre'
+    j.sb:advance(0)
+    T.equal(player.state.gf_mode, 'autre', 'pas de correction sur une visite plus récente')
+    T.check(not table.concat(j.monde.logs, ' '):match('src=7'), 'aucune route dans le journal')
 end
 
 T.finish('gf_core:ready')

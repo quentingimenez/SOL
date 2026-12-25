@@ -8,6 +8,9 @@
     "gf_core:GetWeaponThumbList",
     "gf_core:Notify",
     "gf_core:Peut",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_ui:PopLayer",
     "gf_ui:PushLayer"
   ],
@@ -26,7 +29,8 @@
       "gf_ui"
     ],
     "optionnelles": [
-      "gf_admin"
+      "gf_admin",
+      "gf_db"
     ]
   },
   "dette": []

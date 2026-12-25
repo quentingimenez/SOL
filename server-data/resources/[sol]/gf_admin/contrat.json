@@ -2,7 +2,8 @@
   "ressource": "gf_admin",
   "exports": [
     "GetPublicProfile",
-    "LogAction"
+    "LogAction",
+    "PreparerAction"
   ],
   "consomme": [
     "gf_core:Bannir",
@@ -20,7 +21,10 @@
     "gf_core:Roles",
     "gf_core:SetMode",
     "gf_core:Spawn",
+    "gf_db:MemeSession",
     "gf_db:Pret",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_inventory:GiveVehicleToLocker",
     "gf_inventory:GiveWeaponToLocker",
     "gf_lobby:EnRecherche",
@@ -40,8 +44,11 @@
   ],
   "ecoute": [
     "gf:modeLeft",
+    "gf:spawned",
     "gf_core:modeChanged",
     "gf_core:spawned",
+    "gf_db:sessionRouverte",
+    "gf_lobby:profilDisponible",
     "gf_testbridge:fermer"
   ],
   "state_bags": {

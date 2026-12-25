@@ -65,3 +65,25 @@ end
 function GFLobbyScene.visible(slot, other)
     return other <= 3 or other == math.max(slot, 4)
 end
+
+-- Les adresses de transport servent uniquement au moteur. La page reçoit
+-- une copie indépendante des membres avec leurs UID publics.
+function GFLobbyScene.pourInterface(etat)
+    if not etat or not etat.party or type(etat.party.members) ~= 'table' then return etat end
+    local function copie(original)
+        local resultat = {}
+        for cle, valeur in pairs(original) do resultat[cle] = valeur end
+        return resultat
+    end
+    local page = copie(etat)
+    page.party = copie(etat.party)
+    page.party.members = {}
+    for i, membre in ipairs(etat.party.members) do
+        if type(membre) == 'table' then
+            local public = copie(membre)
+            public.route = nil
+            page.party.members[i] = public
+        end
+    end
+    return page
+end

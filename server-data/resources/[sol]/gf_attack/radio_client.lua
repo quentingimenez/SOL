@@ -76,19 +76,22 @@ local function arreter()
 end
 
 local function ecouter(voix)
-    local actifs = {}
+    local actifs, profils, uid = {}, {}, nil
     local moi = GetPlayerServerId(PlayerId())
     for _, v in ipairs(voix) do
-        if v.id ~= moi then
-            actifs[v.id] = true
-            MumbleSetVolumeOverrideByServerId(v.id, 0.85)
+        profils[#profils + 1] = { id = v.id, name = v.name, avatar = v.avatar, debut = v.debut }
+        if v.route == moi then
+            uid = v.id
+        elseif v.route then
+            actifs[v.route] = true
+            MumbleSetVolumeOverrideByServerId(v.route, 0.85)
         end
     end
     for id in pairs(volumes) do
         if not actifs[id] then MumbleSetVolumeOverrideByServerId(id, -1.0) end
     end
     volumes = actifs
-    TriggerEvent('gf_ui:radio', { speakers = voix, self = moi, team = canal })
+    TriggerEvent('gf_ui:radio', { speakers = profils, self = uid, team = canal })
 end
 
 local function quitter()
@@ -98,12 +101,13 @@ local function quitter()
 end
 
 RegisterNetEvent('gf_attack:radioState', function(equipe, ids, voix)
+    if tonumber(source) ~= 65535 then return end
     if not Config.Teams[equipe] then quitter() return end
     if equipe ~= canal then quitter() end
     canal, membres = equipe, ids
     local moi, emis = GetPlayerServerId(PlayerId()), false
     for _, v in ipairs(voix) do
-        if v.id == moi then emis = true end
+        if v.route == moi then emis = true end
     end
     ecouter(voix)
     if not appui then return end

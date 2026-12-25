@@ -11,7 +11,7 @@ local core = {
 }
 local env = setmetatable({
     source = 1,
-    exports = { gf_core = core, gf_db = { Pret = function() return true end },
+    exports = { gf_core = core, gf_db = dofile('tests/lua/lib/comptes.lua')({ Pret = function() return true end }),
         gf_redzone = { CanChangeWeapons = function() return allowed end } },
     MySQL = {
         query = { await = function() return {} end },
@@ -30,8 +30,10 @@ local env = setmetatable({
 }, { __index = _G })
 setmetatable(env.exports, { __call = function() end })
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_inventory/coloris.lua', 't', env))()
+assert(loadfile(root .. '/server-data/resources/[sol]/gf_db/visites.lua', 't', env))()
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_inventory/custom.lua', 't', env))()
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_inventory/server.lua', 't', env))()
+assert(loadfile(root .. '/server-data/resources/[sol]/gf_inventory/dons.lua', 't', env))()
 local equip = assert(handlers['gf_inventory:equip'])
 equip(1, 'new')
 assert(writes == 0 and #emitted == 0 and #notices == 1, 'zone de combat : refus')

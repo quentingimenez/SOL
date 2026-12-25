@@ -212,6 +212,7 @@ local function retrouver(d)
 end
 
 RegisterNetEvent('gf_screen:ack', function(d)
+    if source ~= 65535 then return end
     local c = retrouver(d)
     if not c or not flux.sequence(d.seq) then return end
     local credit = c.couts[d.seq]
@@ -245,6 +246,7 @@ RegisterNUICallback('frame', function(data, cb)
 end)
 
 RegisterNetEvent('gf_screen:captureStart', function(d)
+    if source ~= 65535 then return end
     if type(d) ~= 'table' or not flux.identifiant(d.session) or not flux.identifiant(d.revision)
         or not flux.entier(d.bps, 1, Config.UploadBps) then return end
     local preset = Config.Presets[d.preset]
@@ -267,12 +269,14 @@ RegisterNetEvent('gf_screen:captureStart', function(d)
 end)
 
 RegisterNetEvent('gf_screen:captureStop', function(session)
+    if source ~= 65535 then return end
     if not capture or capture.init.session ~= session then return end
     arreterCapture()
     SendNUIMessage({ type = 'captureStop' })
 end)
 
 RegisterNetEvent('gf_screen:cle', function(d)
+    if source ~= 65535 then return end
     if not correspond(capture, d) then return end
     SendNUIMessage({ type = 'cle', session = d.session, revision = d.revision })
 end)
@@ -287,7 +291,13 @@ local function fermerVue(session)
     exports.gf_ui:PopLayer(GetCurrentResourceName())
 end
 
+-- La passerelle de développement ouvre un aperçu sans capture ni données.
+local function vuePermise()
+    return source == 65535 or (GetInvokingResource and GetInvokingResource() == 'gf_testbridge')
+end
+
 RegisterNetEvent('gf_screen:viewStart', function(d)
+    if not vuePermise() then return end
     if type(d) ~= 'table' or not flux.identifiant(d.session) or not Config.Presets[d.preset] then return end
     if type(d.name) ~= 'string' or #d.name > 64 then return end
     if vue and vue.init.session == d.session then return end
@@ -303,7 +313,9 @@ RegisterNetEvent('gf_screen:viewStart', function(d)
     SendNUIMessage(vue.init)
 end)
 
-RegisterNetEvent('gf_screen:viewStop', fermerVue)
+RegisterNetEvent('gf_screen:viewStop', function(session)
+    if vuePermise() then fermerVue(session) end
+end)
 
 -- Le menu et la NUI peuvent recevoir le même appui sur Échap.
 -- La seconde fermeture ne doit rien expédier, même après une réouverture.
@@ -341,6 +353,7 @@ RegisterNUICallback('cle', function(d, cb)
 end)
 
 RegisterNetEvent('gf_screen:frame', function(d)
+    if source ~= 65535 then return end
     if not vue or type(d) ~= 'table' or d.session ~= vue.init.session
         or not flux.identifiant(d.revision) or d.revision < vue.revision
         or not flux.sequence(d.seq) or not Config.Presets[d.preset] then return end
@@ -354,11 +367,16 @@ RegisterNetEvent('gf_screen:frame', function(d)
     })
 end)
 
-AddEventHandler('onResourceStop', function(resourceName)
-    if resourceName ~= GetCurrentResourceName() then return end
+local function fermerVues()
     if capture then
         arreterCapture()
         SendNUIMessage({ type = 'captureStop' })
     end
     if vue then fermerVue(vue.init.session) end
+end
+RegisterNetEvent('gf_screen:fermerVues', function()
+    if source == 65535 then fermerVues() end
+end)
+AddEventHandler('onResourceStop', function(resourceName)
+    if resourceName == GetCurrentResourceName() then fermerVues() end
 end)

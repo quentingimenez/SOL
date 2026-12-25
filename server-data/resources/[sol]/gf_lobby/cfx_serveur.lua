@@ -24,22 +24,36 @@ local ENTETES = { ['Accept'] = 'application/json', ['User-Agent'] = 'SOLServer' 
 local cache = {}       -- ['source:id'] = { profil (ou false : rien trouvé), expiration }
 local prochainePurge = math.huge
 local echecs = {}      -- [source] = os.time() du dernier échec
-local attenteCfx = {}  -- [idCfx] = { [src] = true }
+local attenteCfx = {}  -- [décimal Cfx] = visite à confirmer
 local envoiPrevu = false
+-- Le compte vient de l'admission. Ni l'identifiant du fournisseur d'une
+-- photo ni le numéro de connexion ne choisissent le titulaire d'un profil.
 local sessions = {}
-local function actuel(src, session)
-    return session ~= nil and sessions[src] == session and GetPlayerName(src) ~= nil
+GfVisites.auRetrait(function(v)
+    if sessions[v.compte] == v then sessions[v.compte] = nil end
+end)
+
+local function visite(src)
+    local v = GfVisites.contact(src)
+    if v and sessions[v.compte] == v and v.presente() and GetPlayerName(src) then return v end
 end
 
-local function attribuer(src, profil)
-    if not GetPlayerName(src) then return end
-    Etat.Cfx[src] = profil
-    local party = Etat.findParty(src)
-    if party then Etat.broadcastParty(party.id) else Etat.sendState(src) end
+local function actuel(src, session)
+    return session ~= nil and visite(src) == session
+end
+
+local function attribuer(session, profil)
+    local src = session.route
+    if not actuel(src, session) then return end
+    session.profil = profil
+    TriggerEvent('gf_lobby:profilDisponible', src)
+    if not actuel(src, session) then return end
+    local party = Etat.findParty(session.uid)
+    if party then Etat.broadcastParty(party.id) else Etat.sendState(session.uid) end
 end
 
 -- Première arrivée après expiration, au plus un parcours par minute.
--- Les joueurs présents gardent leur propre référence dans Etat.Cfx.
+-- Les joueurs présents gardent leur propre référence pendant leur visite.
 local function purgerCache()
     local maintenant = os.time()
     if maintenant < prochainePurge then return end
@@ -52,11 +66,11 @@ local function purgerCache()
 end
 
 -- Chaque lecture vérifie son échéance exacte, même entre deux purges.
-local function depuisCache(src, cle)
+local function depuisCache(session, cle)
     local entree = cache[cle]
     if not entree then return false end
     if os.time() >= entree.expiration then cache[cle] = nil return false end
-    if entree.profil then attribuer(src, entree.profil) end
+    if entree.profil then attribuer(session, entree.profil) end
     return true, entree.profil
 end
 
@@ -81,20 +95,21 @@ local function essayerDiscord(src, identifiants, suite)
     local id = Cfx.idDiscord(identifiants)
     local jeton = jetonDiscord()
     if not id or jeton == '' then return suite() end
-    local session = sessions[src]
+    local session = visite(src)
     if not session or session.discord then return suite() end
     session.discord = true
     local cle = 'discord:' .. id
     if GetResourceState('gf_discord') == 'started' then
         local ok, user = pcall(function() return exports.gf_discord:ProfilMembre(id) end)
+        if not actuel(src, session) then return end
         if ok and type(user) == 'table' and user.id == id then
             local profil = Cfx.lireDiscord(user)
             noter(cle, profil)
-            if profil then return attribuer(src, profil) end
+            if profil then return attribuer(session, profil) end
             return suite()
         end
     end
-    local connu, trouve = depuisCache(src, cle)
+    local connu, trouve = depuisCache(session, cle)
     if connu then
         if not trouve then suite() end
         return
@@ -118,7 +133,7 @@ local function essayerDiscord(src, identifiants, suite)
             local ok, user = pcall(json.decode, corps or '')
             local profil = ok and type(user) == 'table' and user.id == id and Cfx.lireDiscord(user) or nil
             noter(cle, profil)
-            if profil then attribuer(src, profil) elseif essai == 1 then suite() end
+            if profil then attribuer(session, profil) elseif essai == 1 then suite() end
         end
         SetTimeout(8000, function() reponse(-1) end)
         PerformHttpRequest(Cfx.urlDiscord(id), reponse, 'GET', '', entetes)
@@ -131,14 +146,15 @@ local function essayerSteam(src, identifiants)
     local id = Cfx.idSteam(identifiants)
     if not id or not disponible('steam') then return essayerDiscord(src, identifiants) end
     local cle = 'steam:' .. id
-    local connu, profil = depuisCache(src, cle)
+    local session = visite(src)
+    if not session then return end
+    local connu, profil = depuisCache(session, cle)
     if connu then
         if not profil then essayerDiscord(src, identifiants) end
         return
     end
-    local session = sessions[src]
     PerformHttpRequest(Cfx.urlSteam(id), function(code, corps)
-        if not actuel(src, session) or (Etat.Cfx[src] and Etat.Cfx[src].source == 'discord') then return end
+        if not actuel(src, session) or (session.profil and session.profil.source == 'discord') then return end
         if code ~= 200 then
             echecs.steam = os.time()
             Etat.log(('profil Steam indisponible (HTTP %s)'):format(tostring(code)))
@@ -146,20 +162,17 @@ local function essayerSteam(src, identifiants)
         end
         local trouve = Cfx.lireSteam(corps)
         noter(cle, trouve)
-        if trouve then attribuer(src, trouve) else essayerDiscord(src, identifiants) end
+        if trouve then attribuer(session, trouve) else essayerDiscord(src, identifiants) end
     end, 'GET', '', { ['User-Agent'] = ENTETES['User-Agent'] })
 end
 
-local function secours(src)
-    if GetPlayerName(src) then essayerSteam(src, GetPlayerIdentifiers(src)) end
+local function secours(session)
+    if actuel(session.route, session) then essayerSteam(session.route, GetPlayerIdentifiers(session.route)) end
 end
 
--- 1. Cartes du forum Cfx.re, groupées.
-local function envoyerCfx()
-    envoiPrevu = false
-    local ids, joueurs = {}, attenteCfx
-    attenteCfx = {}
-    for id in pairs(joueurs) do ids[#ids + 1] = id end
+-- Une même visite peut disparaître entre la mise en file et la réponse.
+-- Un lot entier est limité au nombre de comptes accepté par le forum.
+local function consulter(ids, joueurs)
     local url = Cfx.urlCartes(ids)
     if not url then return end
     PerformHttpRequest(url, function(code, corps)
@@ -171,60 +184,73 @@ local function envoyerCfx()
             echecs.cfx = os.time()
             Etat.log(('profil Cfx.re indisponible (HTTP %s)'):format(tostring(code)))
         end
-        for id, srcs in pairs(joueurs) do
-            local profil = profils[id]
+        for _, id in ipairs(ids) do
+            local session, profil = joueurs[id], profils[id]
+            local present = actuel(session.route, session)
+            local cle = 'cfx:' .. id
+            -- Une réponse tardive peut compléter une fiche publique absente.
+            -- Elle ne remplace ni une fiche plus récente, ni une autre visite.
             if profil and profil.avatar then
-                noter('cfx:' .. id, profil)
-                for src, session in pairs(srcs) do
-                    if actuel(src, session) and not Etat.Cfx[src] then attribuer(src, profil) end
-                end
-            else
-                if code == 200 then noter('cfx:' .. id, nil) end
-                for src, session in pairs(srcs) do
-                    if actuel(src, session) and not Etat.Cfx[src] then secours(src) end
-                end
+                if present or (not sessions[session.compte] and not cache[cle]) then noter(cle, profil) end
+                if present and not session.profil then attribuer(session, profil) end
+            elseif present then
+                if code == 200 then noter(cle, nil) end
+                if not session.profil then secours(session) end
             end
         end
     end, 'GET', '', ENTETES)
 end
 
-local function demanderCfx(src)
-    if not GetPlayerName(src) then return end
-    local id = Cfx.idCfx(GetPlayerIdentifiers(src))
-    if not id or not disponible('cfx') then return secours(src) end
-    local connu, profil = depuisCache(src, 'cfx:' .. id)
+local function envoyerCfx()
+    envoiPrevu = false
+    local lot, joueurs = {}, attenteCfx
+    attenteCfx = {}
+    for id, session in pairs(joueurs) do
+        if actuel(session.route, session) then
+            lot[#lot+1] = id
+            if #lot == Cfx.MAX_PAR_REQUETE then
+                consulter(lot, joueurs)
+                lot = {}
+            end
+        end
+    end
+    if #lot > 0 then consulter(lot, joueurs) end
+end
+
+local function demanderCfx(session)
+    if not actuel(session.route, session) then return end
+    local id = Cfx.idCfx({ session.compte })
+    if not id or not disponible('cfx') then return secours(session) end
+    local connu, profil = depuisCache(session, 'cfx:' .. id)
     if connu then
-        if not profil then secours(src) end
+        if not profil then secours(session) end
         return
     end
-    attenteCfx[id] = attenteCfx[id] or {}
-    attenteCfx[id][src] = sessions[src]
+    attenteCfx[id] = session
     if not envoiPrevu then
         envoiPrevu = true
         SetTimeout(REGROUPEMENT_MS, envoyerCfx)
     end
 end
 
-local function demander(src)
+local function demander(src, compte, jeton)
     src = tonumber(src)
     if not src or not GetPlayerName(src) then return end
+    local session
+    if compte then session = Etat.rouvrir(src, compte, jeton)
+    else session = GfVisites.lire(src) end
+    if not session or sessions[session.compte] == session then return end
     purgerCache()
-    sessions[src], Etat.Cfx[src] = {}, nil
+    sessions[session.compte] = session
     local identifiants = GetPlayerIdentifiers(src)
     if Cfx.premiereSource(identifiants, jetonDiscord() ~= '') == 'discord' then
-        return essayerDiscord(src, identifiants, function() demanderCfx(src) end)
+        return essayerDiscord(src, identifiants, function() demanderCfx(session) end)
     end
-    demanderCfx(src)
+    demanderCfx(session)
 end
 
-AddEventHandler('playerJoining', function()
-    demander(source)
-end)
-
-AddEventHandler('playerDropped', function()
-    local src = tonumber(source)
-    sessions[src], Etat.Cfx[src] = nil, nil
-end)
+AddEventHandler('playerJoining', function() demander(source) end)
+AddEventHandler('gf_db:sessionRouverte', demander)
 
 -- Redémarrage de la ressource : les joueurs déjà connectés retrouvent leur photo.
 AddEventHandler('onResourceStart', function(resource)
@@ -233,6 +259,8 @@ AddEventHandler('onResourceStart', function(resource)
 end)
 
 --- Profil du joueur ({ source, avatar, pseudo, depuis, titre }) ou nil.
-exports('GetCfxProfile', function(src)
-    return Etat.Cfx[tonumber(src)]
-end)
+function Etat.profil(src)
+    local v = visite(tonumber(src))
+    return v and v.profil
+end
+exports('GetCfxProfile', Etat.profil)

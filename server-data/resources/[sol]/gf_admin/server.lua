@@ -6,11 +6,9 @@
 -- =============================================================================
 
 local core = exports.gf_core
-local DERNIERE_DEMANDE = {}  -- [src] = GetGameTimer() de la dernière demande admise
-local DERNIERE_FIN_SPECTATE = {} -- [src] = GetGameTimer() du dernier arrêt local signalé
 local DELAI_MS = 500
-local Geles = {}             -- [src] = true tant que le joueur est gelé par un admin
-local Spectating = {}        -- [admin] = { target = id, bucket = monde d'origine }
+local Spectating = {} -- une vue par compte administrateur
+local reference = GetGameTimer() % 2147483647
 
 -- Texte libre : supprime contrôles et séparateurs, réduit les espaces, tronque.
 -- Aucun identifiant ne doit passer par là (license, IP, Discord, steam...).
@@ -32,21 +30,41 @@ end
 
 -- Droits : gf_core décide (Peut). Un refus ne produit RIEN d'autre que la
 -- notification d'origine. `cible` (id) active la hiérarchie et l'auto-ciblage.
-local function estAdmin(src, action, cible)
-    if src == 0 then return true end
-    local ok, admin = pcall(function() return core:Peut(src, action, cible) end)
-    admin = ok and admin == true
-    if not admin then GfAudit.refus(src, action, GetGameTimer()) end
-    return admin
-end
+local estAdmin = GfDroitsAdmin.estAdmin
 
--- Cible connectée : GetPlayerName est vérifié avant toute action.
-local function cibleValide(args)
-    local cible = tonumber(args[1])
-    if not cible then return nil, nil end
-    local nom = GetPlayerName(cible)
-    if not nom then return nil, nil end
-    return cible, nom
+-- Fixer les deux visites avant le premier accès aux droits. Une adresse
+-- réattribuée ne doit pas permettre de viser son nouvel occupant.
+local function commande(src, args, action, usage, enJeu)
+    local present, _, auteur = GfDroitsAdmin.garde(src)
+    if not present() then return end
+    local permanence = auteur.permanence
+    local demande, initiale
+    if action == 'spectate' then
+        demande, initiale = {}, auteur.vue
+        auteur.demandeVue = demande
+        if not args[1] and initiale then return auteur end
+    end
+    local cible, joueur = GfDroitsAdmin.route(args[1])
+    local nom = cible and GetPlayerName(cible)
+    local function courante()
+        return present() and (not joueur or joueur.presente())
+            and (action ~= 'bring' or permanence == auteur.permanence)
+            and (not demande or (auteur.demandeVue == demande and auteur.vue == initiale))
+    end
+    if not courante() then return end
+    local permis = estAdmin(src, action)
+    if not courante() then return end
+    if not permis then core:Notify(src, 'Réservé aux administrateurs.') return end
+    if enJeu and src == 0 then reply(src, 'Commande à utiliser en jeu.') return end
+    if args[1] == nil then reply(src, usage) return end
+    if not nom then
+        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
+        return
+    end
+    permis = estAdmin(src, action, cible)
+    if not courante() then return end
+    if not permis then reply(src, 'Tu ne peux pas agir sur ce joueur.') return end
+    return auteur, joueur, nom, courante
 end
 
 local function joindreArgs(args, depart)
@@ -57,202 +75,79 @@ local function joindreArgs(args, depart)
     return table.concat(morceaux, ' ')
 end
 
--- Un seul événement réseau, sans argument : tout vient de `source`.
 -- Voitures déclarées par gf_vehicles (dépôt et pack carspack), pour le don de
 -- voiture du panneau : { { model, label, marque? }, ... }.
-local function voituresDeclarees()
-    if GetResourceState('gf_vehicles') ~= 'started' then return {} end
-    local ok, liste = pcall(function() return exports.gf_vehicles:GetVehicles() end)
-    local voitures = {}
-    for _, v in ipairs(ok and type(liste) == 'table' and liste or {}) do
-        if type(v) == 'table' and type(v.model) == 'string' then
-            voitures[#voitures + 1] = { model = v.model, label = v.label or v.model, marque = v.marque }
-        end
+local voituresDeclarees = GfDroitsAdmin.voituresDeclarees
+
+-- Le numéro de demande sert uniquement à rattacher la réponse au panneau.
+local function envoyerPanneau(visite, numero, actif)
+    local src = visite.route
+    local demande = { instant = GetGameTimer(), actif = actif, permanence = visite.permanence }
+    visite.panneauDemande = demande
+    local function present()
+        return visite.panneauDemande == demande and not demande.suivante
+            and visite.permanence == demande.permanence and visite.presente()
     end
-    return voitures
-end
 
-RegisterNetEvent('gf_admin:requestData', function()
-    local src = tonumber(source)
-    if not src or src < 1 or not GetPlayerName(src) then return end
-
-    -- Filtrer les répétitions avant la lecture des permissions.
-    local maintenant = GetGameTimer()
-    -- La confirmation et l'ouverture du panneau sont deux étapes distinctes.
-    local actif = Service.actif(src)
-    local precedente = DERNIERE_DEMANDE[src]
-    if precedente and precedente.actif == actif and maintenant - precedente.instant < DELAI_MS then
-        return
-    end
-    DERNIERE_DEMANDE[src] = { instant = maintenant, actif = actif }
-
-    -- Les droits sont vérifiés avant toute lecture de données.
+    -- Le contrôle des droits peut attendre la base. La réponse appartient
+    -- toujours à la visite qui a ouvert le panneau.
     local okAdmin, admin = pcall(function() return core:Peut(src, 'panneau') end)
-    if not okAdmin or admin ~= true then return end
+    if not okAdmin or admin ~= true or not present() then return end
 
     if not actif then
         local mode = core:GetMode(src)
-        if mode and mode ~= 'staff' then TriggerClientEvent('gf_admin:proposerService', src) end
+        if mode and mode ~= 'staff' and present() then TriggerClientEvent('gf_admin:proposerService', src, numero) end
         return
     end
 
     local players = GfDroitsAdmin.joueurs()
-    local droits = GfDroitsAdmin.droitsDe(src)
+    if not present() then return end
+    local droits = GfDroitsAdmin.droitsDe(src, present)
     local okCatalogue, catalogue = pcall(function() return droits.donArme and core:GetWeaponCatalog() end)
     local weapons = okCatalogue and type(catalogue) == 'table' and catalogue or {}
 
-    if not Service.actif(src) then return end
+    local vehicles = droits.donVoiture and voituresDeclarees() or {}
+    if not present() or not core:Peut(src, 'panneau') or not present() or not Service.actif(src) then return end
     TriggerClientEvent('gf_admin:data', src, {
-        players = players, weapons = weapons, vehicles = droits.donVoiture and voituresDeclarees() or {}, droits = droits,
-    })
-end)
+        players = players(), weapons = weapons, vehicles = vehicles, droits = droits,
+    }, numero)
+end
 
--- ------------------------------------------------------------------ Don d'arme
--- Bouton DONNER ARME du panneau : événement serveur (la commande `give` tapée
--- côté client n'arrivait pas toujours) et résultat renvoyé au panneau. Le
--- casier (gf_inventory) débloque l'arme et tous les coloris de sa famille.
-local MESSAGES_DON = {
-    already = '%s possède déjà %s (tous les coloris).',
-    offline = 'Joueur introuvable.',
-    unknown = 'Arme inconnue.',
-    unavailable = 'Inventaire indisponible. Réessaie dans un instant.',
-}
-
-RegisterNetEvent('gf_admin:give', function(cible, arme)
+RegisterNetEvent('gf_admin:requestData', function(numero)
+    if type(numero) ~= 'number' or numero % 1 ~= 0 or numero < 1 or numero > 2147483647 then return end
     local src = tonumber(source)
-    if not estAdmin(src, 'don.arme') then return end
-    local function repondre(ok, message)
-        TriggerClientEvent('gf_admin:giveResult', src, { ok = ok, message = message })
-    end
-    cible = tonumber(cible)
-    local nom = cible and GetPlayerName(cible)
-    if not nom then return repondre(false, MESSAGES_DON.offline) end
-    local choisie
-    local okCatalogue, catalogue = pcall(function() return core:GetWeaponCatalog() end)
-    for _, item in ipairs(okCatalogue and type(catalogue) == 'table' and catalogue or {}) do
-        if item.id == arme then choisie = item break end
-    end
-    if not choisie then return repondre(false, MESSAGES_DON.unknown) end
-    if GetResourceState('gf_inventory') ~= 'started' then return repondre(false, MESSAGES_DON.unavailable) end
-    local okDon, donne, statut = pcall(function()
-        return exports.gf_inventory:GiveWeaponToLocker(cible, choisie.id, 'admin')
-    end)
-    if not okDon then statut = 'unavailable' end
-    if okDon and donne and statut == 'granted' then
-        repondre(true, ('%s ajoutée au casier de %s, avec tous ses coloris.'):format(choisie.label, nom))
-        core:Notify(cible, ('%s ajoutée à ton casier par un administrateur.'):format(choisie.label))
-        pcall(function() exports.gf_admin:LogAction(src, 'give', cible, 'arme=' .. choisie.id) end)
-        return
-    end
-    repondre(false, (MESSAGES_DON[statut] or MESSAGES_DON.unavailable):format(nom, choisie.label))
-end)
+    if not src or src < 1 or not GetPlayerName(src) then return end
+    local visite = GfVisites.commencer(src)
+    if not visite or not visite.presente() then return end
 
--- ------------------------------------------------------------------ Don de voiture
--- Onglet OUTILS, « DONNER UNE VOITURE » : `cible` = id d'un joueur connecté, ou
--- 'moi' pour l'admin lui-même. La voiture va au garage du casier (gf_inventory).
-local MESSAGES_VOITURE = {
-    already = '%s possède déjà %s.',
-    offline = 'Joueur introuvable.',
-    unknown = 'Voiture inconnue.',
-    unavailable = 'Garage indisponible. Réessaie dans un instant.',
-}
-
-RegisterNetEvent('gf_admin:giveVehicle', function(cible, modele)
-    local src = tonumber(source)
-    if not estAdmin(src, 'don.voiture') then return end
-    local function repondre(ok, message)
-        TriggerClientEvent('gf_admin:vehicleResult', src, { ok = ok, message = message })
-    end
-    cible = cible == 'moi' and src or tonumber(cible)
-    local nom = cible and GetPlayerName(cible)
-    if not nom then return repondre(false, MESSAGES_VOITURE.offline) end
-    local choisie
-    for _, v in ipairs(voituresDeclarees()) do
-        if v.model == modele then choisie = v break end
-    end
-    if not choisie then return repondre(false, MESSAGES_VOITURE.unknown) end
-    if GetResourceState('gf_inventory') ~= 'started' then return repondre(false, MESSAGES_VOITURE.unavailable) end
-    local okDon, donne, statut = pcall(function()
-        return exports.gf_inventory:GiveVehicleToLocker(cible, choisie.model, 'admin')
-    end)
-    if not okDon then statut = 'unavailable' end
-    if okDon and donne and statut == 'granted' then
-        local qui = cible == src and 'ton garage' or ('au garage de %s'):format(nom)
-        repondre(true, ('%s ajoutée %s.'):format(choisie.label, cible == src and ('à ' .. qui) or qui))
-        if cible ~= src then
-            core:Notify(cible, ('%s ajoutée à ton garage par un administrateur.'):format(choisie.label))
-        end
-        pcall(function() exports.gf_admin:LogAction(src, 'give_vehicle', cible, 'modele=' .. choisie.model) end)
-        return
-    end
-    repondre(false, (MESSAGES_VOITURE[statut] or MESSAGES_VOITURE.unavailable):format(nom, choisie.label))
-end)
-
--- ------------------------------------------------------------------ Trèfles
--- Section TRÈFLES du panneau : `cible` = id d'un joueur connecté, ou 'tous'
--- pour chaque joueur connecté. gf_stats crédite (et revalide le montant),
--- prévient chaque joueur ; le résultat revient au panneau.
-local DON_TREFLES_MAX = 1000000
-
-RegisterNetEvent('gf_admin:trefles', function(cible, montant)
-    local src = tonumber(source)
-    if not estAdmin(src, 'don.trefles') then return end
-    local function repondre(ok, message)
-        TriggerClientEvent('gf_admin:trefleResult', src, { ok = ok, message = message })
-    end
-    montant = math.floor(tonumber(montant) or 0)
-    if montant < 1 or montant > DON_TREFLES_MAX then
-        return repondre(false, 'Montant invalide : de 1 à 1 000 000 trèfles.')
-    end
-    local cibles, libelle = {}, nil
-    if cible == 'tous' then
-        for _, id in ipairs(GetPlayers()) do cibles[#cibles + 1] = tonumber(id) end
-    else
-        cible = tonumber(cible)
-        libelle = cible and GetPlayerName(cible)
-        if libelle then cibles[1] = cible end
-    end
-    if #cibles == 0 then return repondre(false, 'Joueur introuvable.') end
-    if GetResourceState('gf_stats') ~= 'started' then return repondre(false, 'Trèfles indisponibles.') end
-    local ok = pcall(function()
-        exports.gf_stats:OffrirTrefles(cibles, montant, function(credites)
-            credites = tonumber(credites) or 0
-            if credites == 0 then return repondre(false, 'Aucun joueur crédité (base indisponible).') end
-            if libelle then
-                repondre(true, ('%d 🍀 trèfles offerts à %s.'):format(montant, libelle))
-            else
-                repondre(true, ('%d 🍀 trèfles offerts à %d joueurs.'):format(montant, credites))
-            end
-            pcall(function()
-                exports.gf_admin:LogAction(src, 'trefles', libelle and cibles[1] or nil,
-                    ('montant=%d cibles=%s'):format(montant, libelle and '1' or tostring(credites)))
+    -- Deux envois espacés de 500 ms peuvent arriver plus près l'un de l'autre.
+    -- Garder le dernier numéro avec au plus un rappel par visite et par service.
+    local actif = Service.actif(src)
+    local avant = visite.panneauDemande
+    local ecart = avant and GetGameTimer() - avant.instant
+    if avant and avant.actif == actif and avant.permanence == visite.permanence
+        and ecart >= 0 and ecart < DELAI_MS then
+        if not avant.suivante then
+            SetTimeout(DELAI_MS - ecart, function()
+                if visite.panneauDemande == avant and visite.permanence == avant.permanence
+                    and visite.presente() and Service.actif(src) == actif then
+                    envoyerPanneau(visite, avant.suivante, actif)
+                end
             end)
-        end)
-    end)
-    if not ok then repondre(false, 'Trèfles indisponibles.') end
+        end
+        avant.suivante = numero
+        return
+    end
+    envoyerPanneau(visite, numero, actif)
 end)
 
 -- ------------------------------------------------------------------ Commandes
--- kick <id> [raison...]
+-- kick <uid> [raison...]
 RegisterCommand('kick', function(src, args)
-    if not estAdmin(src, 'kick') then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
-    if args[1] == nil then
-        reply(src, 'Usage : kick <id> [raison] (ex. kick 12 triche)')
-        return
-    end
-
-    local cible, nom = cibleValide(args)
-    if cible and not estAdmin(src, 'kick', cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
-    if not cible then
-        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
-        return
-    end
+    local _, joueur, nom, courante = commande(src, args, 'kick',
+        'Usage : kick <uid> [raison] (ex. kick 12 triche)')
+    if not joueur then return end
+    local cible = joueur.route
     if src ~= 0 and cible == src then
         reply(src, 'Tu ne peux pas t’expulser toi-même.')
         return
@@ -263,34 +158,17 @@ RegisterCommand('kick', function(src, args)
     if GetResourceState('gf_admin') == 'started' then
         pcall(function() exports.gf_admin:LogAction(src, 'kick', cible, 'raison=' .. raison) end)
     end
+    if not courante() then return end
     DropPlayer(cible, 'Expulsé par un administrateur : ' .. raison)
     reply(src, ('%s expulsé.'):format(nom))
 end, false)
 
--- goto <id> : déplace l'administrateur près de la cible (en jeu seulement).
+-- goto <uid> : déplace l'administrateur près de la cible (en jeu seulement).
 RegisterCommand('goto', function(src, args)
-    if not estAdmin(src, 'goto') then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
-    if src == 0 then
-        reply(src, 'Commande à utiliser en jeu.')
-        return
-    end
-    if args[1] == nil then
-        reply(src, 'Usage : goto <id> (ex. goto 12)')
-        return
-    end
-
-    local cible, nom = cibleValide(args)
-    if cible and not estAdmin(src, 'goto', cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
-    if not cible then
-        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
-        return
-    end
+    local _, joueur, nom = commande(src, args, 'goto',
+        'Usage : goto <uid> (ex. goto 12)', true)
+    if not joueur then return end
+    local cible = joueur.route
     if cible == src then
         reply(src, 'Tu ne peux pas te téléporter toi-même.')
         return
@@ -311,36 +189,20 @@ RegisterCommand('goto', function(src, args)
     end
 end, false)
 
--- bring <id> : amène la cible près de l'administrateur (en jeu seulement).
+-- bring <uid> : amène la cible près de l'administrateur (en jeu seulement).
 RegisterCommand('bring', function(src, args)
-    if not estAdmin(src, 'bring') then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
-    if src == 0 then
-        reply(src, 'Commande à utiliser en jeu.')
-        return
-    end
-    if args[1] == nil then
-        reply(src, 'Usage : bring <id> (ex. bring 12)')
-        return
-    end
-
-    local cible, nom = cibleValide(args)
-    if cible and not estAdmin(src, 'bring', cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
-    if not cible then
-        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
-        return
-    end
+    local _, joueur, nom, courante = commande(src, args, 'bring',
+        'Usage : bring <uid> (ex. bring 12)', true)
+    if not joueur then return end
+    local cible = joueur.route
     if cible == src then
         reply(src, 'Tu ne peux pas te ramener toi-même.')
         return
     end
     if Service.actif(src) and core:GetMode(src) == 'staff' and core:GetMode(cible) ~= 'staff' then
-        if Service.convoquer(src, cible) then
+        local convoque = Service.convoquer(src, cible)
+        if not courante() then return end
+        if convoque then
             reply(src, nom .. ' rejoint la zone staff.')
             core:Notify(cible, 'Tu as été convoqué dans la zone staff. /lobby pour revenir.')
             pcall(function() exports.gf_admin:LogAction(src, 'bring', cible, nil) end)
@@ -366,27 +228,12 @@ RegisterCommand('bring', function(src, args)
     end
 end, false)
 
--- heal <id> : soin accordé, tracé par gf_audit avant le signalement client.
+-- heal <uid> : soin accordé, tracé par gf_audit avant le signalement client.
 RegisterCommand('heal', function(src, args)
-    if not estAdmin(src, 'soin') then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
-    if args[1] == nil then
-        reply(src, 'Usage : heal <id> (ex. heal 12)')
-        return
-    end
-
-    local cible, nom = cibleValide(args)
-    if cible and not estAdmin(src, 'soin', cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
-    if not cible then
-        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
-        return
-    end
-
+    local _, joueur, nom = commande(src, args, 'soin',
+        'Usage : heal <uid> (ex. heal 12)')
+    if not joueur then return end
+    local cible = joueur.route
     TriggerEvent('gf:healGranted', cible)
     TriggerClientEvent('gf_admin:heal', cible)
     core:Notify(cible, 'Un administrateur t’a soigné.')
@@ -396,29 +243,14 @@ RegisterCommand('heal', function(src, args)
     end
 end, false)
 
--- freeze <id> : bascule le gel côté cible.
+-- freeze <uid> : bascule le gel côté cible.
 RegisterCommand('freeze', function(src, args)
-    if not estAdmin(src, 'freeze') then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
-    if args[1] == nil then
-        reply(src, 'Usage : freeze <id> (ex. freeze 12)')
-        return
-    end
-
-    local cible, nom = cibleValide(args)
-    if cible and not estAdmin(src, 'freeze', cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
-    if not cible then
-        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
-        return
-    end
-
-    local nouvelEtat = not Geles[cible]
-    if nouvelEtat then Geles[cible] = true else Geles[cible] = nil end
+    local _, joueur, nom = commande(src, args, 'freeze',
+        'Usage : freeze <uid> (ex. freeze 12)')
+    if not joueur then return end
+    local cible = joueur.route
+    local nouvelEtat = not joueur.gele
+    joueur.gele = nouvelEtat
     core:Freeze(cible, nouvelEtat)
     if nouvelEtat then
         core:Notify(cible, 'Un administrateur t’a gelé.')
@@ -434,11 +266,14 @@ end, false)
 
 -- announce <texte...> : annonce globale, sans identifiant dans le texte.
 RegisterCommand('announce', function(src, args)
+    local present = GfDroitsAdmin.garde(src)
+    if not present() then return end
     if not estAdmin(src, 'annonce') then
-        core:Notify(src, 'Réservé aux administrateurs.')
+        if present() then core:Notify(src, 'Réservé aux administrateurs.') end
         return
     end
 
+    if not present() then return end
     local usage = 'Usage : announce <texte> (ex. announce Redémarrage dans 5 minutes)'
     local texte = nettoyerTexte(joindreArgs(args, 1))
     if texte == '' or #texte > 120 then
@@ -452,143 +287,179 @@ RegisterCommand('announce', function(src, args)
     reply(src, 'Annonce envoyée.')
 
     local auteur = 'console'
-    if src ~= 0 then auteur = GetPlayerName(src) or ('joueur %d'):format(src) end
+    if src ~= 0 then auteur = GetPlayerName(src) or 'Joueur' end
     print(('[gf_admin] Annonce de %s : %s'):format(auteur, texte))
     if GetResourceState('gf_admin') == 'started' then
         pcall(function() exports.gf_admin:LogAction(src, 'announce', nil, 'texte=' .. texte) end)
     end
 end, false)
 
--- spectate <id> : l'admin suit la cible sans la prévenir (jeu seulement).
--- stop : restaure le monde d'origine et coupe la vue ; silencieux = vrai uniquement
--- lors d'un changement de cible (aucun reply, mais spectateStop bien envoyé).
-local function stop(admin, message, silencieux)
-    local etat = Spectating[admin]
-    if not etat then return end
-    if admin ~= 0 then
-        SetPlayerRoutingBucket(admin, etat.bucket)
-    end
-    Spectating[admin] = nil
-    TriggerEvent('gf:spectating', admin, false) -- gf_audit
-    TriggerClientEvent('gf_admin:spectateStop', admin)
-    if not silencieux and GetPlayerName(admin) ~= nil then
-        reply(admin, message or 'Vue arrêtée.')
-    end
+-- Une fin locale ou une position tardive ne s'applique qu'à sa propre vue.
+local function retirer(etat)
+    local admin = etat.admin
+    if Spectating[admin.compte] == etat then Spectating[admin.compte] = nil end
+    if admin.vue == etat then admin.vue, admin.quitterVue = nil, nil end
+    local suivis = etat.joueur.suivis
+    if suivis then suivis[etat] = nil end
 end
 
--- L'ancien monde ne doit plus être restauré après le changement de mode.
+local function stop(etat, message, silencieux, dejaFermee, reprise)
+    if not etat or etat.admin.vue ~= etat then return end
+    local admin = reprise or etat.admin
+    if not admin.presente() then return end
+    local src = admin.route
+    retirer(etat)
+    if not etat.modeQuitte then SetPlayerRoutingBucket(src, etat.bucket) end
+    TriggerEvent('gf:spectating', src, false)
+    if not dejaFermee then TriggerClientEvent('gf_admin:spectateStop', src, etat.reference) end
+    if not silencieux and GetPlayerName(src) ~= nil then reply(src, message or 'Vue arrêtée.') end
+end
+
+local function quitter(id)
+    local admin = GfVisites.contact(id)
+    if not admin then return end
+    admin.demandeVue = nil
+    stop(admin.vue, nil, true)
+end
 AddEventHandler('gf:modeLeft', function(id)
-    if Spectating[id] then stop(id, nil, true) end
+    local v = GfVisites.contact(id)
+    if v then v.gele = nil end
+    quitter(id)
+    -- Si la présence est inconnue, le prochain mode choisira le monde
+    -- avant que la vue puisse être fermée. Ne plus le remplacer ensuite.
+    if v and v.vue then v.vue.modeQuitte = true end
 end)
+AddEventHandler('gf:spawned', function(id)
+    local v = GfVisites.contact(id)
+    if v then v.gele = nil end
+end)
+AddEventHandler('gf_admin:roleRetire', quitter)
+
+-- L'UID est public. Seul l'objet réseau courant désigne le personnage
+-- à charger. Une réapparition peut donner un autre objet au même joueur.
+local function position(joueur, numero)
+    local ped = GetPlayerPed(tostring(joueur.route))
+    if not ped or ped == 0 then return end
+    local reseau = NetworkGetNetworkIdFromEntity(ped)
+    if not reseau or reseau <= 0 then return end
+    local coords = GetEntityCoords(ped)
+    return { reference = numero, reseau = reseau, x = coords.x, y = coords.y, z = coords.z }
+end
 
 RegisterCommand('spectate', function(src, args)
-    if not estAdmin(src, 'spectate') then
-        core:Notify(src, 'Réservé aux administrateurs.')
-        return
-    end
-    if src == 0 then
-        reply(src, 'Commande à utiliser en jeu.')
-        return
-    end
-
-    -- Sans argument : arrêt si une vue est en cours, sinon l'usage.
-    if args[1] == nil then
-        if Spectating[src] then
-            stop(src)
-        else
-            reply(src, 'Usage : spectate <id> (ex. spectate 12) ; spectate seul pour arrêter.')
-        end
-        return
-    end
-
-    local cible, nom = cibleValide(args)
-    if cible and not estAdmin(src, 'spectate', cible) then
-        reply(src, 'Tu ne peux pas agir sur ce joueur.')
-        return
-    end
-    if not cible then
-        reply(src, ('Joueur %s introuvable.'):format(tostring(args[1])))
-        return
-    end
-    if cible == src then
-        reply(src, "Tu ne peux pas te regarder toi-même.")
-        return
-    end
-
-    -- Même cible : arrêt simple. Autre cible : arrêt muet puis nouvelle vue.
-    if Spectating[src] then
-        if Spectating[src].target == cible then
-            stop(src)
-            return
-        end
-        stop(src, nil, true)
-    end
-
+    local admin, joueur, nom = commande(src, args, 'spectate',
+        'Usage : spectate <uid> (ex. spectate 12) ; spectate seul pour arrêter.', true)
+    if not admin then return end
+    if not joueur or (admin.vue and admin.vue.joueur == joueur) then stop(admin.vue) return end
+    if joueur == admin then reply(src, "Tu ne peux pas te regarder toi-même.") return end
+    reference = reference % 2147483647 + 1
+    local debut = position(joueur, reference)
+    if not debut then reply(src, 'Personnage indisponible pour le moment.') return end
+    stop(admin.vue, nil, true)
+    local cible = joueur.route
     local bucket = GetPlayerRoutingBucket(src)
     if GetPlayerRoutingBucket(cible) ~= bucket then
         SetPlayerRoutingBucket(src, GetPlayerRoutingBucket(cible))
     end
-    local coords = GetEntityCoords(GetPlayerPed(cible))
-    Spectating[src] = { target = cible, bucket = bucket }
-    TriggerEvent('gf:spectating', src, true) -- gf_audit : le ped suit la cible
-    TriggerClientEvent('gf_admin:spectateStart', src, {
-        target = cible, name = nom, x = coords.x, y = coords.y, z = coords.z,
-    })
+    local etat = { admin = admin, joueur = joueur, bucket = bucket, reference = reference }
+    Spectating[admin.compte], admin.vue = etat, etat
+    admin.quitterVue = function() retirer(etat) end
+    joueur.suivis = joueur.suivis or {}
+    joueur.suivis[etat] = true
+    joueur.suivie = function()
+        for suivi in pairs(joueur.suivis) do
+            stop(suivi, 'Le joueur a quitté le serveur : vue arrêtée.')
+        end
+    end
+    TriggerEvent('gf:spectating', src, true)
+    debut.target, debut.name = joueur.uid, nom
+    TriggerClientEvent('gf_admin:spectateStart', src, debut)
     reply(src, ('Vue de %s. Tape spectate pour arrêter.'):format(nom))
     if GetResourceState('gf_admin') == 'started' then
         pcall(function() exports.gf_admin:LogAction(src, 'spectate', cible, nil) end)
     end
 end, false)
 
--- Suivi : une seule boucle, une passe complète avant chaque Wait (global).
+-- Si le registre est déjà arrêté, ne pas restaurer un monde à l'aveugle.
+-- La réouverture de la même connexion permet de terminer la restauration.
+AddEventHandler('onResourceStop', function(nom)
+    if nom ~= 'gf_db' and nom ~= 'gf_admin' then return end
+    for _, etat in pairs(Spectating) do stop(etat, nil, true) end
+end)
+function GfDroitsAdmin.fermerVue(v)
+    local etat = Spectating[v.compte]
+    if etat and etat.admin.route == v.route and etat.admin.uid == v.uid then
+        stop(etat, nil, true, false, v)
+    end
+end
+
+-- Le client ne réémet pas sa fin. Si le registre est momentanément absent,
+-- la vue garde sa demande jusqu'au prochain contrôle de la même visite.
+local function fermerEnAttente(etat)
+    if etat.modeQuitte then stop(etat, nil, true) return true end
+    if not etat.finDemandee then return false end
+    local v, maintenant = etat.admin, GetGameTimer()
+    if v.vue ~= etat then return true end
+    local ecart = v.finVue and maintenant - v.finVue
+    if ecart and ecart >= 0 and ecart < DELAI_MS then
+        if not etat.finDifferee then
+            etat.finDifferee = true
+            SetTimeout(DELAI_MS - ecart, function() fermerEnAttente(etat) end)
+        end
+        return false
+    end
+    if v.presente() then
+        v.finVue = maintenant
+        stop(etat, nil, true, true)
+    end
+    return true
+end
+
+local function suivre(etat)
+    local admin, joueur = etat.admin, etat.joueur
+    local src, cible = admin.route, joueur.route
+    if not GetPlayerName(src) then retirer(etat) return end
+    if not admin.presente() then
+        local v = GfVisites.lire(src)
+        if v and v ~= admin then retirer(etat) end
+        return
+    end
+    if fermerEnAttente(etat) then return end
+    if not GetPlayerName(cible) or not joueur.presente() then
+        stop(etat, 'Le joueur a quitté le serveur : vue arrêtée.')
+        return
+    end
+    local permis = estAdmin(src, 'spectate', cible, true)
+    if admin.vue ~= etat or not admin.presente() then return end
+    if fermerEnAttente(etat) then return end
+    if not permis or not joueur.presente() then
+        stop(etat, 'Autorisation retirée : vue arrêtée.')
+        return
+    end
+    local point = position(joueur, etat.reference)
+    if not point then return end
+    if GetPlayerRoutingBucket(cible) ~= GetPlayerRoutingBucket(src) then
+        SetPlayerRoutingBucket(src, GetPlayerRoutingBucket(cible))
+    end
+    TriggerClientEvent('gf_admin:spectatePos', src, point)
+end
+
 CreateThread(function()
     while true do
-        -- Une passe complète sur Spectating.
-        for admin, etat in pairs(Spectating) do
-            if GetPlayerName(admin) == nil then
-                -- Admin parti : nettoyage muet, sans changer de monde ni d'événement.
-                Spectating[admin] = nil
-            elseif GetPlayerName(etat.target) == nil then
-                -- Cible partie : retour dans le monde d'origine de l'admin.
-                stop(admin, 'Le joueur a quitté le serveur : vue arrêtée.')
-            else
-                if GetPlayerRoutingBucket(etat.target) ~= GetPlayerRoutingBucket(admin) then
-                    SetPlayerRoutingBucket(admin, GetPlayerRoutingBucket(etat.target))
-                end
-                local coords = GetEntityCoords(GetPlayerPed(etat.target))
-                TriggerClientEvent('gf_admin:spectatePos', admin, {
-                    x = coords.x, y = coords.y, z = coords.z,
-                })
-            end
+        local enCours = {}
+        for _, etat in pairs(Spectating) do enCours[#enCours + 1] = etat end
+        for _, etat in ipairs(enCours) do
+            if etat.admin.vue == etat then suivre(etat) end
         end
         Wait(1000)
     end
 end)
 
--- Le client peut arrêter sa caméra seul (respawn de l'admin, cible introuvable
--- après 5 s). On réconcilie cet arrêt local sans rien renvoyer au client.
--- Aucun contrôle admin : cet événement ne retire que l'état propre à `src`
--- (Spectating[src]), il ne peut donc pas toucher un autre joueur.
-RegisterNetEvent('gf_admin:spectateEnded', function(...)
-    local src = tonumber(source)
-    -- arguments ignorés : le contrat n'en transmet aucun
-    if select('#', ...) > 0 then return end
-    -- rate-limit 1 / 500 ms par joueur, AVANT le contrôle d'état
-    local maintenant = GetGameTimer()
-    if DERNIERE_FIN_SPECTATE[src] and maintenant - DERNIERE_FIN_SPECTATE[src] < 500 then return end
-    DERNIERE_FIN_SPECTATE[src] = maintenant
-    local etat = Spectating[src]
-    if not etat then return end
-    -- le client a déjà arrêté sa caméra : restauration silencieuse
-    if src ~= 0 then SetPlayerRoutingBucket(src, etat.bucket) end
-    Spectating[src] = nil
-end)
-
-AddEventHandler('playerDropped', function()
-    local src = tonumber(source)
-    DERNIERE_DEMANDE[src] = nil
-    DERNIERE_FIN_SPECTATE[src] = nil
-    Geles[src] = nil
-    -- Admin parti : nettoyage muet, sans changer son monde ni envoyer d'événement.
-    if Spectating[src] then Spectating[src] = nil end
+RegisterNetEvent('gf_admin:spectateEnded', function(numero, ...)
+    if select('#', ...) > 0 or type(numero) ~= 'number' then return end
+    local v = GfVisites.contact(tonumber(source))
+    local etat = v and v.vue
+    if not etat or etat.reference ~= numero then return end
+    etat.finDemandee = true
+    fermerEnAttente(etat)
 end)

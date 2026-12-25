@@ -15,7 +15,8 @@ local sb = F.sandbox({resource='gf_admin', source=65535, globals={
     GetAspectRatio = function() return 16/9 end,
     PlayerId = function() return 2 end,
     GetActivePlayers = function() return active end,
-    GetPlayerServerId = function(i) return i+100 end,
+    NetworkGetEntityIsNetworked = yes,
+    NetworkGetNetworkIdFromEntity = function(i) return i+100 end,
     GetPlayerPed = function(i) return i end,
     DoesEntityExist = yes,
     GetPedBoneCoords = function(i) bones=bones+1 return {x=i,y=0,z=100} end,
@@ -48,6 +49,11 @@ local function frame()
     return tick()
 end
 local function toggle() sb:nuiCall('raccourcis',{action='noms'}) end
+local function recevoir()
+    local message = assert(sb.sent[#sb.sent])
+    assert(message.nom == 'gf_admin:demandeIdentites' and message.args[1] > 0)
+    sb:emit('gf_admin:identites',profiles,message.args[1])
+end
 local function profile(i, uid)
     profiles[tostring(i+100)] = setmetatable({uidValue=uid, nom='J'..i}, {__index=function(t, key)
         if key=='uid' then reads=reads+1 return t.uidValue end
@@ -62,7 +68,7 @@ sb.env.TriggerEvent('gf_admin:identites',profiles)
 frame()
 local unknown = bones
 assert(#draws==0 and #batches==0 and #sb.sent==1)
-sb:emit('gf_admin:identites',profiles)
+recevoir()
 frame()
 assert(#draws==0 and batches[1]==64, 'une image avant de montrer les nouvelles fiches')
 frame()
@@ -82,29 +88,28 @@ active[1],active[65]=65,1
 armour[1],health[2],dead[3]=11,145,true
 profiles['104'].nom='Renommé'
 profiles['105'].avatar='photo'
-sb:emit('gf_admin:identites',profiles)
 frame()
 assert(draws[1]==2 and draws[2]==65 and draws[64]==1 and batches[3]==5)
 assert(cards[1].armure==11 and cards[0].vie==45 and cards[2].vie==0)
 assert(cards[3].nom=='Renommé' and cards[4].avatar=='photo')
 -- Réattribution du numéro serveur à un nouvel UID. Jamais de fiche héritée.
+sb:advance(999)
+frame()
+assert(#batches==3 and #sb.sent==1)
+sb:advance(1)
+frame()
+assert(batches[4]==64 and #sb.sent==1)
+sb:advance(1000)
+frame()
+assert(batches[5]==64 and #sb.sent==2)
 profile(5,5005)
-sb:emit('gf_admin:identites',profiles)
+recevoir()
 frame()
 assert(#draws==63)
 frame()
-assert(#draws==63 and batches[4]==1)
+assert(#draws==63 and batches[6]==1)
 frame()
 assert(#draws==64 and cards[4].uid==5005)
-sb:advance(999)
-frame()
-assert(#batches==4 and #sb.sent==1)
-sb:advance(1)
-frame()
-assert(batches[5]==64 and #sb.sent==1)
-sb:advance(1000)
-frame()
-assert(batches[6]==64 and #sb.sent==2)
 local allocations=0
 for _ in pairs(buffers) do allocations=allocations+1 end
 assert(allocations==1, 'tampons de mises à jour successives : '..allocations)
@@ -112,7 +117,7 @@ toggle()
 toggle()
 frame()
 assert(#draws==0)
-sb:emit('gf_admin:identites',profiles)
+recevoir()
 frame()
 assert(#draws==0 and batches[7]==64)
 sb:emit('gf_admin:enService',false)

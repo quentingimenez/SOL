@@ -232,6 +232,16 @@ function F.sandbox(options)
         env[key] = value
     end
 
+    -- Respecter aussi les imports du manifeste des autres ressources SOL.
+    -- Les bibliothèques externes comme oxmysql sont fournies par le test.
+    function sb:script(dossier, nom)
+        if nom:match('^@gf_') then
+            self:load('server-data/resources/[sol]/' .. nom:sub(2))
+        elseif nom:sub(1, 1) ~= '@' then
+            self:load(dossier .. nom)
+        end
+    end
+
     function sb:load(relativePath)
         local chunk = assert(loadfile(F.root() .. '/' .. relativePath, 't', env))
         chunk()

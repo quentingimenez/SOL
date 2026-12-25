@@ -8,12 +8,14 @@
   "consomme": [
     "gf_admin:LogAction",
     "gf_core:BuildWeaponList",
+    "gf_core:CloseLife",
     "gf_core:DeleteModeVehicle",
     "gf_core:GetEquippedWeapons",
     "gf_core:GetMode",
     "gf_core:GetModeVehicle",
     "gf_core:GetSelectionSettings",
     "gf_core:GiveModeVehicle",
+    "gf_core:IsDeathPending",
     "gf_core:Notify",
     "gf_core:Peut",
     "gf_core:RegisterMode",
@@ -22,15 +24,20 @@
     "gf_core:SetProtected",
     "gf_core:Spawn",
     "gf_core:UpdateWeapons",
+    "gf_db:MemeSession",
+    "gf_db:Route",
+    "gf_db:Session",
     "gf_killcam:RemainingMs",
     "gf_maps:GetActiveMaps"
   ],
   "emet": [
     "gf:healGranted",
+    "gf:matchAborted",
     "gf:matchEnded",
     "gf:matchResults",
     "gf:matchStarted",
     "gf:modeKill",
+    "gf:participationRetiree",
     "gf:phase",
     "gf_ui:announce",
     "gf_ui:hud",
@@ -41,8 +48,10 @@
     "gf:modeJoined",
     "gf:modeLeft",
     "gf:playerKilled",
+    "gf:spawned",
     "gf_core:modeChanged",
     "gf_core:spawned",
+    "gf_db:sessionRouverte",
     "gf_inventory:selectionChanged",
     "gf_ui:scoreboardOpen"
   ],
@@ -58,6 +67,7 @@
     ],
     "optionnelles": [
       "gf_admin",
+      "gf_db",
       "gf_killcam"
     ]
   },

@@ -56,9 +56,11 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 
 ## Devenir administrateur
 
-1. Connecte-toi une fois au serveur. Dans les journaux (fenêtre de `start.bat`) tu verras :
-   `[gf_core] TonPseudo connecté. Identifiants : license:xxxx, fivem:1234567, ...`
-2. Copie par exemple `fivem:1234567` dans `.env` :
+1. Connecte ton compte Cfx.re à FiveM et rejoins le serveur. Dans la console
+   F8 de ton jeu, saisis `whoami`. La réponse est personnelle. Les journaux
+   ordinaires ne contiennent plus la liste des identifiants.
+2. Recopie la valeur complète commençant par `fivem:` dans ton fichier local
+   `.env`. Exemple fictif
    ```
    ADMIN_IDENTIFIERS=fivem:1234567
    ```

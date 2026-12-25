@@ -159,7 +159,8 @@ local function nouveauServeur()
             print = function(texte) s.journal[#s.journal + 1] = tostring(texte) end,
             os = setmetatable({ time = function() return horloge end }, { __index = os }),
             json = B.json,
-            MySQL = B.MySQL,
+            promise = { new = function() return { resolve = function() end } end },
+            MySQL = { query = B.nouvelleBase().query, single = { await = function() return nil end } },
             vector2 = vecteur, vector3 = vecteur,
             GetResourceState = function(nom)
                 if s.arretees[nom] then return 'stopped' end
@@ -188,9 +189,10 @@ local function nouveauServeur()
         return sb
     end
 
-    s.core = bac('gf_core', { gf_attack = { CanJoin = function() return s.attaqueOuverte end } })
+    s.core = bac('gf_core', { gf_db = B.gf_db, gf_attack = { CanJoin = function() return s.attaqueOuverte end } })
+    s.core:load(BASE .. 'gf_db/visites.lua')
     for _, f in ipairs({ 'config', 'config_serveur', 'config_degats', 'validation', 'rate_limit', 'shot_validation', 'state_guard',
-        'droits', 'bans_pur', 'roles', 'modes', 'server_modes', 'apparition', 'server_apparition', 'depart_combat', 'server' }) do
+        'droits', 'bans_pur', 'roles', 'joueurs', 'modes', 'server_modes', 'apparition', 'server_apparition', 'server_armes', 'depart_combat', 'server' }) do
         s.core:load(BASE .. 'gf_core/' .. f .. '.lua')
     end
 
@@ -198,16 +200,19 @@ local function nouveauServeur()
         CanJoin = function() return s.attaqueOuverte end,
         GetMapChoices = function() return { { id = 'a', name = 'Alpha' } } end,
     } })
+    s.lobby:load(BASE .. 'gf_db/visites.lua')
     for _, f in ipairs({ 'config', 'config_serveur', 'queue', 'diffusion', 'etat', 'character_store', 'characters', 'fichier',
         'escouade', 'lancement', 'server' }) do
         B.charger(s.lobby, BASE .. 'gf_lobby/' .. f .. '.lua')
     end
 
     s.lobby.env.Config.Matchmaking.readySeconds = 0
-    s.redzone = bac('gf_redzone', { gf_core = exportsCore })
+    s.redzone = bac('gf_redzone', { gf_core = exportsCore, gf_db = B.gf_db })
+    s.redzone:load(BASE .. 'gf_db/participants.lua')
+    s.redzone:load(BASE .. 'gf_db/visites.lua')
     invoquant = 'gf_redzone'
     s.redzone:load(BASE .. 'gf_core/rate_limit.lua')
-    for _, f in ipairs({ 'config', 'config_serveur', 'regles', 'tableau', 'server', 'mode' }) do
+    for _, f in ipairs({ 'config', 'config_serveur', 'regles', 'tableau', 'apparitions', 'server', 'mode' }) do
         s.redzone:load(BASE .. 'gf_redzone/' .. f .. '.lua')
     end
 
@@ -300,7 +305,8 @@ local function nouveauServeur()
             s.avancer(5000)
             s.reseau(s.lobby, 'gf_lobby:invite', ids[1], { id = ids[i] })
             s.reseau(s.lobby, 'gf_lobby:respondInvite', ids[i],
-                { partyId = s.etat(ids[1]).party.id, accept = true })
+                { partyId = s.etat(ids[1]).party.id, accept = true,
+                    inviteId = s.lobby.env.GfLobbyEtat.Invites[ids[i]].inviteId })
         end
         T.equal(s.etat(ids[1]).party.size, #ids, 'préparation : escouade formée')
         s.oublier()
@@ -348,7 +354,7 @@ do
     T.equal(s.presents(), 100, 'jamais plus de 100')
     T.equal(contient(s.messages(1), PLEINE), false, 'le premier ne reçoit aucun refus')
     T.deepEqual(s.messages(2), { PLEINE }, 'le second reçoit le refus, avec les places')
-    T.equal(journalContient(s, 'SetMode refusé pour Joueur2 (id 2) : ' .. PLEINE), true, 'refus journalisé')
+    T.equal(journalContient(s, 'SetMode refusé pour Joueur2 (UID 2) : ' .. PLEINE), true, 'refus journalisé')
     T.deepEqual(s.bus, { 'gf:modeLeft 1 lobby', 'gf:modeJoined 1 redzone' },
         'le refus ne déclenche ni départ ni arrivée')
 
@@ -559,6 +565,22 @@ do -- un membre entré tout seul, ou parti, ne demande plus de place
     T.equal(s.mode(3), 'redzone', 'membre restant : entre')
     T.equal(s.mode(4), nil, 'membre déconnecté : absent')
     T.equal(s.presents(), 100, 'trois places pour trois')
+end
+
+for _, enLecture in ipairs({ false, true }) do -- même siège pendant la transition
+    local s = nouveauServeur()
+    s.escouade({ 1, 2 })
+    s.jouer(1, 'redzone')
+    local state = s.lobby.env.GfLobbyEtat
+    local joueur = state.Players[2]
+    local copie = {}
+    for cle, valeur in pairs(joueur) do copie[cle] = valeur end
+    if enLecture then copie.inLobby, copie.characterReady = false, false end
+    state.Players[2] = copie
+    s.avancer(700)
+    T.equal(s.mode(2), 'lobby', 'aucun transfert de la nouvelle visite')
+    T.equal(s.mode(1), 'lobby', 'escouade encore groupée')
+    T.equal(s.etat(1).party.launching, false, 'nouvel essai autorisé')
 end
 
 do -- un membre qui n'est plus dans l'escouade, ou plus au lobby, ne compte pas

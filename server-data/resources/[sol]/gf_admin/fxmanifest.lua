@@ -15,17 +15,20 @@ server_scripts {
     'texte.lua',
     'file_journal.lua',
     'audit.lua',
+    '@gf_db/visites.lua',
+    'droits.lua',
     'sanctions.lua',
     'panneau.lua',
-    'droits.lua',
     'service.lua',
     'annuaire.lua',
+    'dons.lua',
     'server.lua',
 }
-client_scripts { 'client.lua', 'terrasse.lua', 'raccourcis.lua' }
+client_scripts { 'demandes.lua', 'client.lua', 'terrasse.lua', 'raccourcis.lua' }
 
 data_file 'DLC_ITYP_REQUEST' 'stream/sol_staff_types_v2.ytyp'
 
+mysql_option 'return_callback_errors'
 dependencies { 'oxmysql', 'gf_core', 'gf_ui', 'gf_lobby' }
 
 files {

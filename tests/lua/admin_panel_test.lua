@@ -21,6 +21,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Données de fonctionnement et enregistrements du harnais.
 -- ---------------------------------------------------------------------------
+local jetons = {}
 local admins = { [1] = true, [2] = false }
 local modes = { [1] = 'staff', [2] = 'lobby', [3] = 'redzone' }
 local teams = { [1] = 'A', [2] = 'B', [3] = 'A' }
@@ -93,16 +94,22 @@ local stats = {
 local env = setmetatable({
     Service = { actif = function(id) return id == 1 end },
     source = 1,
-    exports = { gf_core = core, gf_inventory = inventaire, gf_stats = stats, gf_vehicles = vehicules },
+    exports = { gf_db = dofile('tests/lua/lib/visites.lua')({
+        uid = function(src) return src + 70000 end,
+        route = function(uid) return uid - 70000 end,
+        nom = function(src) return names[src] end,
+        jeton = function(src) return jetons[src] end,
+    }), gf_core = core, gf_inventory = inventaire, gf_stats = stats, gf_vehicles = vehicules },
     GetResourceState = function() return 'started' end,
     GetPlayers = function() return { '3', '1', '2' } end,
     GetPlayerName = function(id) return names[id] end,
     GetPlayerPing = function(id) return pings[id] end,
     GetGameTimer = function() return now end,
+    SetTimeout = function(delai) assert(delai > 0 and delai <= 500) end,
     -- Journal des refus (audit.lua, chargé avant server.lua dans le manifeste).
-    GfAudit = { refus = function() return false end },
-    TriggerClientEvent = function(name, target, data)
-        events[#events + 1] = { name = name, target = target, data = data }
+    GfAudit = { preparer = function() return function() end end, refus = function() return false end },
+    TriggerClientEvent = function(name, target, data, numero)
+        events[#events + 1] = { name = name, target = target, data = data, numero = numero }
     end,
     RegisterNetEvent = function(name, handler) handlers[name] = handler end,
     AddEventHandler = function(name, handler) eventHandlers[name] = handler end,
@@ -117,12 +124,19 @@ local env = setmetatable({
 
 local base = root .. '/server-data/resources/[sol]/gf_admin/'
 assert(loadfile(base .. 'commands.lua', 't', env))()
+assert(loadfile(base .. '../gf_db/visites.lua', 't', env))()
 assert(loadfile(base .. 'droits.lua', 't', env))()
+assert(loadfile(base .. 'dons.lua', 't', env))()
 assert(loadfile(base .. 'server.lua', 't', env))()
 
 local build = assert(env.GFAdminCommands and env.GFAdminCommands.build, 'GFAdminCommands.build absent')
 local opensUi = assert(env.GFAdminCommands.opensUi, 'GFAdminCommands.opensUi absent')
-local requestData = assert(handlers['gf_admin:requestData'], 'event gf_admin:requestData absent')
+local demander = assert(handlers['gf_admin:requestData'], 'event gf_admin:requestData absent')
+local numero = 0
+local function requestData()
+    numero = numero + 1
+    demander(numero)
+end
 local onDrop = assert(eventHandlers.playerDropped, 'handler playerDropped absent')
 
 for _, nom in ipairs({ 'kick', 'goto', 'bring', 'heal', 'freeze', 'announce', 'spectate' }) do
@@ -399,6 +413,7 @@ requestData()
 
 check(#events == 1, 'admin : un seul événement')
 local dataEvent = events[1]
+check(dataEvent and dataEvent.numero == numero, 'la réponse du panneau vise la demande en cours')
 check(dataEvent ~= nil and dataEvent.name == 'gf_admin:data' and dataEvent.target == 1,
     'admin : gf_admin:data vers 1')
 check(evenement('gf_admin:denied', 1) == nil, 'admin : aucun gf_admin:denied')
@@ -412,12 +427,12 @@ check(type(data.vehicles) == 'table' and #data.vehicles == 2 and data.vehicles[2
     'admin : voitures déclarées envoyées au panneau (modèle, nom, marque)')
 
 local attendus = {
-    { id = 1, name = 'Alpha', mode = 'service', team = 'A', ping = 11 },
-    { id = 2, name = 'Bravo', mode = 'lobby', team = 'B', ping = 22 },
-    { id = 3, name = 'Charlie', mode = 'redzone', team = 'A', ping = 33 },
+    { uid = 70001, name = 'Alpha', mode = 'service', team = 'A', ping = 11 },
+    { uid = 70002, name = 'Bravo', mode = 'lobby', team = 'B', ping = 22 },
+    { uid = 70003, name = 'Charlie', mode = 'redzone', team = 'A', ping = 33 },
 }
 -- « role » est un libellé de rôle affiché dans la liste : ce n'est pas un identifiant.
-local champsAttendus = { id = true, name = true, mode = true, team = true, ping = true, role = true }
+local champsAttendus = { uid = true, name = true, mode = true, team = true, ping = true, role = true }
 
 local function joueurExact(p, attendu)
     if type(p) ~= 'table' then return false end
@@ -427,7 +442,7 @@ local function joueurExact(p, attendu)
         if not champsAttendus[cle] then return false end
     end
     if compte ~= 6 then return false end
-    return p.id == attendu.id and p.name == attendu.name and p.mode == attendu.mode
+    return p.uid == attendu.uid and p.name == attendu.name and p.mode == attendu.mode
         and p.team == attendu.team and p.ping == attendu.ping and p.role == 'joueur'
 end
 
@@ -499,8 +514,8 @@ end
 
 reinitialiser(); dons = {}; statutDon = 'granted'
 env.source = 1
-donner(3, 'carbine')
-check(#dons == 1 and dons[1].cible == 3 and dons[1].arme == 'carbine' and dons[1].origine == 'admin',
+donner(70003, 'carbine')
+check(#dons == 1 and dons[1].cible == 70003 and dons[1].arme == 'carbine' and dons[1].origine == 'admin',
     'don : arme donnée au joueur choisi, origine admin')
 check(resultatDon().ok == true and resultatDon().message:find('Carbine', 1, true)
     and resultatDon().message:find('Charlie', 1, true), 'don : réussite affichée au panneau')
@@ -509,11 +524,11 @@ for _, n in ipairs(notices) do if n.src == 3 then prevenu = true end end
 check(prevenu, 'don : le joueur est prévenu')
 
 reinitialiser(); statutDon = 'already'
-donner(3, 'carbine')
+donner(70003, 'carbine')
 check(resultatDon().ok == false and resultatDon().message:find('déjà', 1, true), 'don : arme déjà possédée signalée')
 
 reinitialiser(); dons = {}
-donner(3, 'inconnue')
+donner(70003, 'inconnue')
 check(#dons == 0 and resultatDon().ok == false, 'don : arme hors catalogue refusée sans appel')
 reinitialiser(); dons = {}
 donner(99, 'carbine')
@@ -521,7 +536,7 @@ check(#dons == 0 and resultatDon().ok == false, 'don : joueur absent refusé san
 
 reinitialiser(); dons = {}
 env.source = 2
-donner(3, 'carbine')
+donner(70003, 'carbine')
 check(#dons == 0 and evenement('gf_admin:giveResult', 2) == nil, 'don : non-admin ignoré')
 env.source = 1
 
@@ -536,19 +551,21 @@ end
 
 reinitialiser(); offres = {}
 env.source = 1
-offrirTrefles(3, 500)
-check(#offres == 1 and #offres[1].cibles == 1 and offres[1].cibles[1] == 3 and offres[1].montant == 500,
+offrirTrefles(70003, 500)
+check(#offres == 1 and #offres[1].cibles == 1 and offres[1].cibles[1] == 70003 and offres[1].montant == 500,
     'trèfles : 500 offerts au joueur choisi')
 check(resultatTrefles().ok == true and resultatTrefles().message:find('Charlie', 1, true), 'trèfles : réussite affichée')
 
 reinitialiser(); offres = {}
 offrirTrefles('tous', 250)
 check(#offres == 1 and #offres[1].cibles == 3, 'trèfles : offerts à tous les joueurs connectés')
+check(offres[1].cibles[1] == 70003 and offres[1].cibles[2] == 70001 and offres[1].cibles[3] == 70002,
+    'trèfles : tout le monde est désigné par UID')
 check(resultatTrefles().message:find('3 joueurs', 1, true), 'trèfles : nombre de joueurs crédités affiché')
 
 reinitialiser(); offres = {}
-offrirTrefles(3, 0)
-offrirTrefles(3, 2000000)
+offrirTrefles(70003, 0)
+offrirTrefles(70003, 2000000)
 offrirTrefles(99, 100)
 check(#offres == 0 and resultatTrefles().ok == false, 'trèfles : montant ou joueur invalide refusé sans appel')
 
@@ -569,8 +586,8 @@ end
 
 reinitialiser(); donsVoiture = {}; statutVoiture = 'granted'
 env.source = 1
-donnerVoiture(3, 'senna')
-check(#donsVoiture == 1 and donsVoiture[1].cible == 3 and donsVoiture[1].modele == 'senna'
+donnerVoiture(70003, 'senna')
+check(#donsVoiture == 1 and donsVoiture[1].cible == 70003 and donsVoiture[1].modele == 'senna'
     and donsVoiture[1].origine == 'admin', 'voiture : donnée au joueur choisi, origine admin')
 check(resultatVoiture().ok == true and resultatVoiture().message:find('McLaren SENNA', 1, true)
     and resultatVoiture().message:find('Charlie', 1, true), 'voiture : réussite affichée au panneau')
@@ -580,21 +597,21 @@ check(voiturePrevenu, 'voiture : le joueur est prévenu')
 
 reinitialiser(); donsVoiture = {}
 donnerVoiture('moi', 'senna')
-check(#donsVoiture == 1 and donsVoiture[1].cible == 1, 'voiture : « moi » vise l’admin lui-même')
+check(#donsVoiture == 1 and donsVoiture[1].cible == 70001, 'voiture : « moi » vise l’admin lui-même')
 
 reinitialiser(); statutVoiture = 'already'
-donnerVoiture(3, 'senna')
+donnerVoiture(70003, 'senna')
 check(resultatVoiture().ok == false and resultatVoiture().message:find('déjà', 1, true), 'voiture : déjà possédée signalée')
 statutVoiture = 'granted'
 
 reinitialiser(); donsVoiture = {}
-donnerVoiture(3, 'inconnue')
+donnerVoiture(70003, 'inconnue')
 donnerVoiture(99, 'senna')
 check(#donsVoiture == 0 and resultatVoiture().ok == false, 'voiture : modèle inconnu ou joueur absent refusé sans appel')
 
 reinitialiser(); donsVoiture = {}
 env.source = 2
-donnerVoiture(3, 'senna')
+donnerVoiture(70003, 'senna')
 check(#donsVoiture == 0 and evenement('gf_admin:vehicleResult', 2) == nil, 'voiture : non-admin ignoré')
 env.source = 1
 
@@ -610,4 +627,93 @@ check(rolesAppels == 1, 'ouverture : une seule lecture groupée des rôles (Role
 check(roleAppels == 0, 'ouverture : aucun appel de rôle par joueur (Role)')
 env.source = 1
 
+reinitialiser(); dons = {}; offres = {}
+donner(3, 'carbine')
+offrirTrefles(3, 5)
+check(#dons == 0 and #offres == 0, 'un numéro de connexion ne remplace jamais un UID')
+
+do
+    local avantArme, avantVoiture = core.GetWeaponCatalog, vehicules.GetVehicles
+    local preparer = env.GfAudit.preparer
+    for _, acteur in ipairs({ 1, 3 }) do
+        reinitialiser()
+        dons, donsVoiture, offres = {}, {}, {}
+        core.GetWeaponCatalog = function() jetons[acteur] = 'arme' return avantArme() end
+        donner(70003, 'carbine')
+        check(#dons == 0, 'aucun don si une visite change pendant le catalogue des armes')
+        core.GetWeaponCatalog = avantArme
+        vehicules.GetVehicles = function() jetons[acteur] = 'voiture' return avantVoiture() end
+        donnerVoiture(70003, 'senna')
+        check(#donsVoiture == 0, 'aucun don si une visite change pendant le catalogue des voitures')
+        vehicules.GetVehicles = avantVoiture
+        env.GfAudit.preparer = function(_, action) jetons[acteur] = action return preparer() end
+        donner(70003, 'carbine')
+        donnerVoiture(70003, 'senna')
+        offrirTrefles(70003, 7)
+        check(#dons == 0 and #donsVoiture == 0 and #offres == 0, 'aucun don après changement au journal')
+        env.GfAudit.preparer = preparer
+    end
+    local arme, voiture = inventaire.GiveWeaponToLocker, inventaire.GiveVehicleToLocker
+    local gardes = {}
+    local function recevoir(_, _, _, _, present)
+        gardes[#gardes + 1] = present
+        return false, 'unavailable'
+    end
+    inventaire.GiveWeaponToLocker, inventaire.GiveVehicleToLocker = recevoir, recevoir
+    donner(70003, 'carbine')
+    donnerVoiture(70003, 'senna')
+    check(#gardes == 2 and gardes[1]() and gardes[2](), 'chaque remise F10 vérifie la présence de l’auteur')
+    jetons[1] = 'retour'
+    check(not gardes[1]() and not gardes[2](), 'garde périmée après retour de l’auteur')
+    inventaire.GiveWeaponToLocker, inventaire.GiveVehicleToLocker = arme, voiture
+    local db = env.exports.gf_db
+    local route, session, encore = db.Route, db.Session, db.MemeSession
+    db.Route = function() return 2 end
+    donner(70003, 'carbine')
+    check(#dons == 0, 'refus en cas de divergence entre UID et visite')
+    db.Route = function() error('redémarrage') end
+    donnerVoiture(70003, 'senna')
+    check(#donsVoiture == 0, 'annuaire arrêté au moment du don')
+    db.Route = route
+    db.MemeSession = function() error('redémarrage') end
+    donner(70003, 'carbine')
+    db.Session = function() error('redémarrage') end
+    donner(70003, 'carbine')
+    check(#dons == 0, 'registre arrêté, aucune remise')
+    db.Session, db.MemeSession = session, encore
+end
+
+reinitialiser()
+local suiteDon
+stats.OffrirTrefles = function(_, _, _, suite) suiteDon = suite end
+offrirTrefles(70003, 10)
+jetons[1] = 'nouvelle visite'
+suiteDon(1)
+check(#events == 0, 'pas de réponse à la prochaine visite du staff')
+
+now = now + 5000
+core.Roles = function() jetons[1] = 'autre visite' return {} end
+requestData()
+check(#events == 0, 'la lecture groupée ne livre pas le panneau à la prochaine visite')
+core.Roles = function() return {} end
+local avantPermission = core.Peut
+for _, moment in ipairs({'proposition', 'ouverture', 'validation', 'véhicules'}) do
+    reinitialiser()
+    local appels = 0
+    now = now + 5000
+    env.source = moment == 'proposition' and 2 or 1
+    admins[2] = true
+    local function reloger() jetons[env.source] = moment end
+    core.Peut = function(_, _, droit)
+        if droit == 'panneau' then
+            appels = appels + 1
+            if appels == (moment == 'validation' and 2 or 1) and moment ~= 'véhicules' then reloger() end
+        end
+        return true
+    end
+    if moment == 'véhicules' then vehicules.GetVehicles = function() reloger() return {} end end
+    requestData()
+    check(#events == 0, 'réponse F10 supprimée au changement de visite pendant ' .. moment)
+end
+core.Peut = avantPermission
 print(('%d test(s) réussi(s), 0 échec(s)'):format(ok))

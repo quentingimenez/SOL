@@ -46,6 +46,7 @@ end
 -- base, `new` la ligne proposée (VALUES(colonne)).
 local function evaluate(expression, row, new)
     local lua = expression:gsub('VALUES%((%w[%w_]*)%)', 'new.%1')
+    lua = lua:gsub(' AND ', ' and ')
     lua = lua:gsub('IF%(', 'iff('):gsub('GREATEST%(', 'max('):gsub('([^<>=])=([^=])', '%1==%2')
     local chunk = assert(load('return ' .. lua, 'sql', 't', setmetatable({
         new = new,
@@ -83,7 +84,11 @@ local function runInsert(self, sql, params)
         if not current then
             self.tables[name][key] = row
         else
-            for _, assignment in ipairs(splitTop(update)) do
+            local suite = update:gsub('%?', function()
+                cursor = cursor + 1
+                return tostring(assert(math.tointeger(params[cursor])))
+            end)
+            for _, assignment in ipairs(splitTop(suite)) do
                 local column, expression = assignment:match('^([%w_]+)%s*=%s*(.+)$')
                 assert(column, 'affectation non comprise : ' .. assignment)
                 current[column] = evaluate(expression, current, row)
@@ -120,6 +125,18 @@ function D:execute(op)
         ('%d paramètres attendus, %d reçus : %s'):format(placeholders, #op.params, sql))
     if sql:find('^INSERT') then return runInsert(self, sql, op.params) end
     return runSelect(self, sql, op.params)
+end
+
+-- Serveur de test sans latence, avec un stockage isolé à chaque démarrage.
+function D.immediate()
+    local db = D.new()
+    local source = 'characters.json'
+    db.tables.gf_character_imports[source] = { source = source }
+    return {
+        query = function(sql, params, cb)
+            cb(db:execute({ sql = sql, params = params }))
+        end,
+    }
 end
 
 function D:query(sql, params, cb)

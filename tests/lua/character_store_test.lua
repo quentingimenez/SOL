@@ -410,12 +410,20 @@ test('écriture tardive', function()
     w.advance(0)
     T.equal(w.row(ID).character_data, nil, 'réinitialisation')
     w.db.mode = 'late'
-    w.store:save(ID, { name = 'A', value = 3 })
+    local reponses = {}
+    local function verdict(ok) reponses[#reponses + 1] = ok end
+    w.store:save(ID, { name = 'A', value = 3 }, verdict)
     w.advance(5000)
-    w.store:save(ID, nil)
+    w.store:save(ID, nil, verdict)
     w.db.mode = 'ok'
     w.advance(4000)
     w.db:release()
+    T.deepEqual(reponses, { false }, 'ancienne retouche expirée, réinitialisation à vérifier')
+    -- Les deux requêtes sont revenues. Exécuter aussi leurs relectures,
+    -- au même instant et sans déclencher le moindre délai de reprise.
+    w.advance(0)
+    T.deepEqual(reponses, { false, true }, 'seule la réinitialisation est confirmée')
+    T.equal(w.row(ID).revision, 5, 'dernière demande confirmée sans sauter une révision')
     T.equal(w.row(ID).character_data, nil, 'une vieille écriture n\'annule pas la réinitialisation')
 end)
 
@@ -424,13 +432,108 @@ test('réinitialisation tardive', function()
     w.load(ID)
     w.advance(0)
     w.db.mode = 'late'
-    w.store:save(ID, nil)
+    local reponses = {}
+    local function verdict(ok) reponses[#reponses + 1] = ok end
+    w.store:save(ID, nil, verdict)
     w.advance(5000)
-    w.store:save(ID, { name = 'A', value = 2 })
+    w.store:save(ID, { name = 'A', value = 2 }, verdict)
     w.db.mode = 'ok'
     w.advance(4000)
     w.db:release()
+    T.deepEqual(reponses, { false }, 'ancienne réinitialisation expirée, retouche à vérifier')
+    w.advance(0)
+    T.deepEqual(reponses, { false, true }, 'seule la dernière retouche est confirmée')
+    T.equal(w.row(ID).revision, 2, 'deux requêtes et aucune écriture de plus')
     T.equal(w.value(ID), 2, 'une vieille réinitialisation n\'efface pas le nouveau personnage')
+end)
+
+test('reconnexion pendant création, modification et effacement', function()
+    for _, action in ipairs({ 'création', 'modification', 'effacement' }) do
+        for _, succes in ipairs({ true, false }) do
+            local w = world()
+            local initial
+            if action ~= 'création' then
+                initial = 1
+                w.put(ID, { name = 'A', value = initial }, 1)
+            end
+            w.load(ID)
+            w.advance(0)
+            w.db.mode = succes and 'late' or 'silent'
+            local changement
+            if action ~= 'effacement' then changement = { name = 'A', value = 2 } end
+            w.store:save(ID, changement)
+            local retour = w.load(ID)
+            T.equal(retour.status, nil, action .. ' : attend le résultat')
+            w.db.mode = 'ok'
+            if succes then w.db:release() end
+            w.advance(60000)
+            T.equal(retour.status, 'ready', action .. ' : base relue')
+            local attendu = initial
+            if succes then attendu = changement and changement.value end
+            T.equal(retour.character and retour.character.value, attendu, action .. ' : état confirmé uniquement')
+        end
+    end
+end)
+
+test('réconciliation des confirmations SQL reçues après le délai', function()
+    for _, action in ipairs({ 'création', 'modification', 'effacement' }) do
+        local w = world()
+        if action ~= 'création' then w.put(ID, { name = 'A', value = 1 }, 1) end
+        local premiere = w.load(ID)
+        w.advance(0)
+        w.db.mode = 'late'
+        local appels, mutation = 0, nil
+        if action ~= 'effacement' then mutation = { name = 'A', value = 2 } end
+        w.store:save(ID, mutation, function() appels = appels + 1 end)
+        premiere.alive = false
+        local retour = w.load(ID)
+        w.db.mode = 'ok'
+        w.advance(6000)
+        T.equal(appels, 1, 'une seule réponse au demandeur avant livraison')
+        T.equal(retour.character and retour.character.value, w.value(ID), 'seul le personnage confirmé est visible')
+        w.db:release()
+        w.advance(10000)
+        T.equal(w.value(ID), mutation and mutation.value, action .. ' tardive réellement appliquée')
+        T.equal(retour.character and retour.character.value, w.value(ID), action .. ' tardive visible')
+        T.equal(appels, 1, 'aucune double réponse')
+    end
+end)
+
+test('une validation tardive pendant une autre sauvegarde est réconciliée', function()
+    local w = world()
+    w.put(ID, { name = 'A', value = 1 }, 1)
+    local premiere = w.load(ID)
+    w.advance(0)
+    w.db.mode = 'late'
+    w.store:save(ID, { name = 'A', value = 2 })
+    premiere.alive = false
+    w.db.mode = 'ok'
+    local retour = w.load(ID)
+    w.advance(6000)
+    T.equal(retour.character.value, 1, 'avant le retour SQL')
+    w.db.mode = 'silent'
+    w.store:save(ID, { name = 'A', value = 3 })
+    w.db.mode = 'ok'
+    w.db:release()
+    w.advance(6000)
+    T.equal(w.value(ID), 2, 'seule la première retouche est validée')
+    T.equal(retour.character.value, 2, 'la reprise attend la seconde retouche')
+end)
+
+test('une lecture en retard ne masque pas une écriture déjà terminée', function()
+    local w = world()
+    w.put(ID, { name = 'A', value = 1 }, 5)
+    w.load(ID)
+    w.advance(0)
+    w.db.mode = 'late'
+    local second = w.load(ID)
+    local held = w.db.held[1]
+    w.db.held, w.db.mode = {}, 'ok'
+    w.store:save(ID, { name = 'A', value = 2 })
+    w.advance(0)
+    held.cb(true, { { character_data = J.encode({ name = 'A', value = 1 }), revision = 5 } })
+    w.advance(0)
+    T.equal(second.character.value, 2, 'dernier état relu')
 end)
 
 test('lecture doublée par une écriture', function()
@@ -446,8 +549,9 @@ test('lecture doublée par une écriture', function()
     local held = w.db.held
     w.db.held = {}
     held[1].cb(true, { { character_data = J.encode({ name = 'A', value = 1 }), revision = 5 } })
-    T.equal(second.character.value, 2, 'l\'écriture en attente gagne sur la lecture')
+    T.equal(second.status, nil, 'la lecture et la sauvegarde ne sont pas encore confirmées')
     w.advance(9000)
+    T.equal(second.character.value, 1, 'après expiration la base garde la valeur antérieure')
     local stale = w.load(ID)
     w.db.queue = {}
     w.store:ask('', {}, 1, function() end)
@@ -473,6 +577,43 @@ test('révision connue', function()
     w.store:save(ID, { name = 'A', value = 3 })
     w.advance(0)
     T.equal(w.value(ID), 3, 'l\'écriture suivante passe quand même')
+end)
+
+test('ne pas dépasser la révision confirmée par un autre serveur', function()
+    for _, cas in ipairs({ 'plus récente', 'écriture déjà fermée', 'double collision', 'contenu identique' }) do
+        local w, reponses = world(), {}
+        w.load(ID)
+        w.advance(0)
+        w.store:save(ID, { name = 'A', value = 2 }, function(ok) reponses[#reponses+1] = ok end)
+        w.put(ID, { name = 'A', value = cas == 'contenu identique' and 2 or 3 }, cas == 'plus récente' and 5 or 1)
+        if cas == 'écriture déjà fermée' then w.store:flush() end
+        if cas == 'double collision' then
+            w.db:run(2)
+            w.put(ID, { name = 'A', value = 3 }, 2)
+        end
+        w.advance(20000)
+        local meme = cas == 'contenu identique'
+        T.deepEqual(reponses, { meme }, 'confirmation unique ' .. cas)
+        T.equal(w.value(ID), meme and 2 or 3, 'préserver la ligne ' .. cas)
+        T.equal(w.store.pending[ID], nil, 'libérer la file ' .. cas)
+    end
+end)
+
+test('sa propre révision doit être lue avant confirmation', function()
+    local w = world()
+    w.load(ID)
+    w.advance(0)
+    local reponses = {}
+    w.store:save(ID, { name = 'A', value = 2 }, function(ok) reponses[#reponses+1] = ok end)
+    w.db.mode = 'silent'
+    w.db:run(1)
+    T.equal(#reponses, 0, 'un accusé de requête seul ne confirme pas la valeur')
+    w.advance(10000)
+    T.deepEqual(reponses, { false }, 'sans relecture, annoncer un échec unique')
+    w.db.mode = 'ok'
+    local retour = w.load(ID)
+    w.advance(0)
+    T.equal(retour.character.value, 2, 'le retour charge la ligne réellement présente')
 end)
 
 test('arrêt', function()

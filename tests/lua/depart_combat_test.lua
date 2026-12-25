@@ -129,9 +129,18 @@ local function nouveau(ressources, reglages)
         env.GetGameTimer = function() return monde.maintenant end
         env.GetConvar = function(_, defaut) return defaut end
         env.LoadResourceFile = function() return nil end
-        env.MySQL = { insert = { await = function(_, parametres)
-            monde.sql[#monde.sql + 1] = parametres
-        end } }
+        env.promise = { new = function() return { resolve = function() end } end }
+        env.MySQL = { single = { await = function() return nil end } }
+        env.MySQL.startTransaction = function(traiter)
+            return traiter(function(sql, parametres)
+                if sql:find('INSERT INTO gf_match_events', 1, true) then
+                    monde.sql[#monde.sql + 1] = parametres
+                    local _, nombre = sql:gsub('%b()', '')
+                    return { affectedRows = nombre - 1 }
+                end
+                return { affectedRows = 1 }
+            end)
+        end
 
         local function ecouter(nom, fn)
             if not fn then return end
@@ -291,7 +300,15 @@ local function nouveau(ressources, reglages)
     for _, ressource in ipairs(ressources) do
         exportes[ressource] = {}
     end
-    exportes.gf_db = { Pret = function() return true end }
+    local comptes = dofile('tests/lua/lib/visites.lua')({
+        uid = function(src) return src + 81000 end,
+        route = function(uid) return uid - 81000 end,
+    })
+    exportes.gf_db = { Pret = function() return true end,
+        Route = function(uid) return comptes:Route(uid) end,
+        Session = function(src) return comptes:Session(src) end,
+        MemeSession = function(...) return comptes:MemeSession(...) end,
+    }
     for _, ressource in ipairs(ressources) do
         local env = nouvelEnv(ressource)
         local scripts = scriptsServeur(ressource)
@@ -372,8 +389,8 @@ local function uneMort(monde, victime, tueur, message, arme)
         T.equal(morts[1][3], arme or ARME, message .. ' : l\'arme vue par le serveur')
     end
     if kills[1] then
-        T.equal(kills[1][1].victim, victime, message .. ' : victime transmise aux statistiques')
-        T.equal(kills[1][1].killer, tueur, message .. ' : tueur transmis aux statistiques')
+        T.equal(kills[1][1].victim.compte, 'fivem:' .. (181000 + victime), message .. ' : victime transmise aux statistiques')
+        T.equal(kills[1][1].killer.compte, 'fivem:' .. (181000 + tueur), message .. ' : tueur transmis aux statistiques')
     end
     sansErreur(monde, message)
 end
@@ -543,6 +560,8 @@ do
     m.admins[3] = true
     m:toucher(1, 2)
     m:taper(3, 'setmode', '2', 'lobby')
+    T.equal(m:mode(2), 'redzone', '/setmode ignore le numéro de connexion')
+    m:taper(3, 'setmode', '81002', 'lobby')
     aucuneMort(m, '/setmode d\'un admin')
     T.equal(m:mode(2), 'lobby', '/setmode d\'un admin : au lobby')
 end

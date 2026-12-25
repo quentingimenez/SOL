@@ -86,6 +86,18 @@ verifier('vidage : une file vide n’appelle rien', function()
     egal(0, appels, 'appels sur file vide')
 end)
 
+verifier('un ajout pendant la confirmation ne retire jamais l’élément suivant', function()
+    local file, envoyes = FileJournal.nouvelle(2), {}
+    file:ajouter('a')
+    file:ajouter('b')
+    file:vider(function(valeur)
+        if valeur == 'a' then file:ajouter('c') end
+        envoyes[#envoyes + 1] = valeur
+        return true
+    end)
+    egal('abc', table.concat(envoyes), 'les trois actions traitées dans l’ordre')
+end)
+
 verifier('capacité invalide : refusée', function()
     local ok = pcall(FileJournal.nouvelle, 0)
     egal(false, ok, 'capacité 0 refusée')

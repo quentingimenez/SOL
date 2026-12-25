@@ -11,11 +11,17 @@ local function serveur()
     }
     local options = {
         resource = 'gf_lobby',
-        exports = { gf_discord = { ProfilMembre = function(_, id)
+        exports = { gf_db = require('comptes')({}, function(src)
+            local ids = s.ids[src]
+            if not ids then return end
+            for _,id in ipairs(ids) do
+                if id:match('^fivem:') then return id,tostring(ids),src end
+            end
+            return 'fivem:'..(500000+src),tostring(ids),src
+        end), gf_discord = { ProfilMembre = function(_, id)
             if s.membre then return { id = id, avatar = s.photo and 'image' .. id or nil } end
         end } },
         globals = {
-            GfLobbyEtat = { Cfx = {}, findParty = function() end, sendState = function() end, log = function() end },
             GetPlayerName = function(src) return s.ids[src] and 'Test' end,
             GetPlayerIdentifiers = function(src) return s.ids[src] end,
             GetResourceState = function() return 'started' end,
@@ -38,6 +44,9 @@ local function serveur()
         },
     }
     local sb = F.sandbox(options)
+    sb:load('server-data/resources/[sol]/gf_db/visites.lua')
+    sb:load('server-data/resources/[sol]/gf_lobby/queue.lua')
+    sb:load('server-data/resources/[sol]/gf_lobby/etat.lua')
     sb:load('server-data/resources/[sol]/gf_lobby/cfx.lua')
     sb:load('server-data/resources/[sol]/gf_lobby/cfx_serveur.lua')
     s.sb, s.profil = sb, sb.provided.GetCfxProfile
@@ -188,6 +197,37 @@ do
     T.equal(s.profil(1).source, 'discord', 'une ancienne réponse ne remplace pas le joueur suivant')
     T.equal(s:arriver(2, 'fivem:33').source, 'cfx', 'la carte reste liée au bon identifiant')
     T.equal(s.appels, 1, 'carte du bon identifiant disponible sans nouvelle requête')
+end
+
+do
+    local s = serveur()
+    s:arriver(1, 'fivem:77')
+    s.sb:advance(1500)
+    local ancienne = table.remove(s.requetes, 1)
+    s:partir(1)
+    s:arriver(5, 'fivem:77')
+    s.sb:advance(1500)
+    s.reponse = { users = { { id = 77, avatar_template = '/user_avatar/sol/{size}/2.png' } } }
+    s:repondre(200, 'forum')
+    local recente = assert(s.profil(5)).avatar
+    s.reponse.users[1].avatar_template = '/user_avatar/sol/{size}/1.png'
+    ancienne.callback(200, 'forum')
+    T.equal(s.profil(5).avatar, recente, 'une visite terminée ne remplace pas le profil courant')
+    s:partir(5)
+    T.equal(s:arriver(6, 'fivem:77').avatar, recente, 'carte de la dernière visite en cache')
+    T.equal(s.appels, 2, 'cache réutilisé après les réponses désordonnées')
+end
+
+do
+    local s = serveur()
+    s:arriver(7, 'discord:11')
+    local courant = assert(s:arriver(7, 'discord:22'))
+    s.sb:emit('playerDropped')
+    s.sb:advance(1)
+    T.equal(s.profil(7), courant, 'le départ ancien ne retire pas le profil actif')
+    s:partir(7)
+    s.sb:advance(1)
+    T.equal(s.profil(7), nil, 'le vrai départ retire le profil')
 end
 
 T.finish('Durées et mémoire des profils du lobby')

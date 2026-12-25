@@ -14,21 +14,35 @@ GFLobbyCfx.FORUM = 'https://forum.cfx.re'
 GFLobbyCfx.TAILLE = 120          -- px : photo carrée affichée jusqu'à 64 px, nette en 4K
 GFLobbyCfx.MAX_PAR_REQUETE = 50
 
---- Identifiant Cfx.re (nombre) tiré de la liste GetPlayerIdentifiers, ou nil.
-function GFLobbyCfx.idCfx(identifiants)
-    for _, identifiant in ipairs(type(identifiants) == 'table' and identifiants or {}) do
-        local id = type(identifiant) == 'string' and identifiant:match('^fivem:(%d+)$')
-        if id then return tonumber(id) end
+-- Une clé reçue sous forme de chaîne décimale reste une chaîne. Au-delà
+-- des entiers exacts, une valeur flottante du décodeur JSON est ambiguë.
+local function decimal(id)
+    if type(id) == 'number' then
+        if math.type(id) == 'float' and id > 9007199254740991 then return nil end
+        local n = math.tointeger(id)
+        return n and n > 0 and tostring(n) or nil
     end
-    return nil
+    if type(id) == 'string' and #id <= 58 then return id:match('^[1-9]%d*$') end
+end
+
+function GFLobbyCfx.idCfx(identifiants)
+    local resultat
+    for _, identifiant in ipairs(type(identifiants) == 'table' and identifiants or {}) do
+        if type(identifiant) == 'string' and identifiant:match('^fivem:') then
+            local id = decimal(identifiant:sub(7))
+            if not id or (resultat and resultat ~= id) then return nil end
+            resultat = id
+        end
+    end
+    return resultat
 end
 
 --- URL de la carte publique de ces comptes (ids uniques, MAX_PAR_REQUETE au plus).
 function GFLobbyCfx.urlCartes(ids)
     local vus, liste = {}, {}
     for _, id in ipairs(type(ids) == 'table' and ids or {}) do
-        id = math.tointeger(tonumber(id))
-        if id and id > 0 and not vus[id] and #liste < GFLobbyCfx.MAX_PAR_REQUETE then
+        id = decimal(id)
+        if id and not vus[id] and #liste < GFLobbyCfx.MAX_PAR_REQUETE then
             vus[id] = true
             liste[#liste + 1] = tostring(id)
         end
@@ -61,8 +75,8 @@ function GFLobbyCfx.lireCartes(donnees)
     local users = type(donnees) == 'table' and donnees.users
     if type(users) ~= 'table' then return profils end
     for _, carte in ipairs(users) do
-        local id = type(carte) == 'table' and math.tointeger(tonumber(carte.id))
-        if id and id > 0 then
+        local id = type(carte) == 'table' and decimal(carte.id)
+        if id then
             local pseudo = type(carte.username) == 'string' and carte.username:match('^[%w%._%-]+$')
             profils[id] = {
                 source = 'cfx',

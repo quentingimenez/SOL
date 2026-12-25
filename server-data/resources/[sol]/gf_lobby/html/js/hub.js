@@ -536,7 +536,7 @@
       row.appendChild(dot);
       row.appendChild(el('span', 'hub-row-name', friend.name));
       row.appendChild(button('btn small ghost', 'RETIRER', function () {
-        Lobby.send('hubRemoveFriend', { index: index + 1 });
+        Lobby.send('hubRemoveFriend', { index: index + 1, revision: friend.revision });
       }));
       body.appendChild(row);
     });

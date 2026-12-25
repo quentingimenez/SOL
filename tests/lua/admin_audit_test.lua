@@ -14,11 +14,11 @@ local function check(condition, message)
     end
 end
 
-local COLONNES = '(admin_identifier, admin_name, action, target_identifier, target_name, details)'
+local COLONNES = '(admin_identifier, admin_name, action, target_identifier, target_name, details, cle)'
 
-local licenses = {
-    [1] = 'license:admin',
-    [2] = 'license:cible',
+local comptes = {
+    [1] = 'fivem:71071',
+    [2] = 'fivem:72072',
 }
 local names = {
     [1] = 'Admin',
@@ -35,7 +35,9 @@ local dbReady = true
 local insertError = nil
 
 local exports = setmetatable({
-    gf_db = { Pret = function() return dbReady end },
+    gf_db = dofile(root .. '/tests/lua/lib/comptes.lua')({ Pret = function() return dbReady end }, function(src)
+        return comptes[src]
+    end),
 }, {
     -- exports('Nom', fn) enregistre la fonction dans exported.
     __call = function(_, name, fn) exported[name] = fn end,
@@ -44,11 +46,16 @@ local exports = setmetatable({
 local env = setmetatable({
     exports = exports,
     MySQL = {
-        insert = function(sql, params)
+        scalar = { await = function() return ('00000000-0000-0000-0000-%012d'):format(#writes + 1) end },
+        startTransaction = function(traiter)
             if insertError then error(insertError) end
-            writes[#writes + 1] = { sql = sql, params = params }
+            return traiter(function(sql, params)
+                writes[#writes + 1] = { sql = sql, params = params }
+                return { affectedRows = 1, insertId = #writes }
+            end)
         end,
     },
+    SetTimeout = function() end,
     -- Thread de revidage de la file : non démarré dans ce bac à sable.
     CreateThread = function() end,
     Wait = function() end,
@@ -56,14 +63,7 @@ local env = setmetatable({
         return resource == 'gf_db' and dbState or 'started'
     end,
     GetPlayerName = function(src) return names[src] end,
-    GetPlayerIdentifiers = function(src)
-        if src == 7 then return nil end
-        if src == 8 then return 'license:pas-une-table' end
-        local id = licenses[src]
-        if not id then return {} end
-        -- Le préfixe license n'est pas le premier : il ne doit pas être ignoré au profit de fivem/ip.
-        return { 'fivem:' .. tostring(src), id, 'ip:1.2.3.4' }
-    end,
+    GetPlayerIdentifiers = function() error('ne pas résoudre à nouveau les identifiants') end,
     -- Le print du serveur est capturé ; le print du test (hors env) reste réel.
     print = function(...)
         local parts = {}
@@ -76,9 +76,10 @@ local env = setmetatable({
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_admin/texte.lua', 't', env))()
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_admin/file_journal.lua', 't', env))()
 assert(loadfile(root .. '/server-data/resources/[sol]/gf_admin/audit.lua', 't', env))()
+env.CreateThread = function(fn) fn() end
 local logAction = assert(exported.LogAction, 'export LogAction absent')
 
---- Vérifie la requête et les paramètres réellement passés à MySQL.insert.
+--- Vérifie la requête et les paramètres réellement passés à l’insertion SQL.
 --- attendues[i] == nil signifie NULL dans le SQL et aucun paramètre ajouté.
 local function expectWrite(write, attendues, label)
     check(write ~= nil, label .. ' : un insert est attendu')
@@ -90,7 +91,7 @@ local function expectWrite(write, attendues, label)
     check(group ~= nil, label .. ' : clause VALUES absente')
     local champs = {}
     for champ in group:gmatch('[^(),%s]+') do champs[#champs + 1] = champ end
-    check(#champs == 6, label .. ' : 6 valeurs attendues dans VALUES')
+    check(#champs == 7, label .. ' : 7 valeurs attendues dans VALUES')
 
     local params = {}
     for i = 1, 6 do
@@ -100,6 +101,8 @@ local function expectWrite(write, attendues, label)
             label, i, voulu, tostring(champs[i])))
         if valeur ~= nil then params[#params + 1] = valeur end
     end
+    check(champs[7] == '?' and #write.params[#write.params] == 36, 'clé de reprise paramétrée')
+    params[#params + 1] = write.params[#write.params]
     check(#write.params == #params, ('%s : %d paramètres attendus, %d obtenus'):format(
         label, #params, #write.params))
     for i = 1, #params do
@@ -139,14 +142,14 @@ do
     logAction(1, 'give_weapon', 2, 'carbine')
     check(#writes == before + 1 and #prints == p + 1, 'cas c : un insert et un print')
     expectWrite(writes[#writes], {
-        'license:admin', 'Admin', 'give_weapon', 'license:cible', 'Cible', 'carbine',
+        'fivem:71071', 'Admin', 'give_weapon', 'fivem:72072', 'Cible', 'carbine',
     }, 'cas c')
     check(prints[#prints] == '[gf_admin] Admin give_weapon Cible carbine',
         'cas c : print exact, sans license')
 
     logAction(1, 'give_weapon', '2', 'carbine')
     expectWrite(writes[#writes], {
-        'license:admin', 'Admin', 'give_weapon', 'license:cible', 'Cible', 'carbine',
+        'fivem:71071', 'Admin', 'give_weapon', 'fivem:72072', 'Cible', 'carbine',
     }, 'cas c (cible en chaîne)')
 
     -- GetPlayerIdentifiers nil ou non-table : aucun identifiant retenu, pas d'erreur.
@@ -165,7 +168,7 @@ do
     logAction(1, 'long_action', nil, long)
     check(#writes == before + 1 and #prints == p + 1, 'cas d : un insert et un print')
     expectWrite(writes[#writes], {
-        'license:admin', 'Admin', 'long_action', nil, nil, court,
+        'fivem:71071', 'Admin', 'long_action', nil, nil, court,
     }, 'cas d')
     check(prints[#prints] == '[gf_admin] Admin long_action ' .. court, 'cas d : print tronqué')
     ok = ok + 1
@@ -188,7 +191,7 @@ do
     ok = ok + 1
 end
 
--- f) MySQL.insert lève une erreur : appel direct (sans pcall externe), rien ne
+-- f) l’insertion SQL lève une erreur : appel direct (sans pcall externe), rien ne
 -- propage, le print reste présent.
 do
     local before, p = #writes, #prints
@@ -198,6 +201,9 @@ do
     check(#writes == before, 'cas f : aucun insert enregistré')
     check(#prints == p + 1, 'cas f : print présent malgré l’erreur MySQL')
     check(prints[#prints] == '[gf_admin] Admin db_fail Cible details', 'cas f : print exact')
+    env.GfAudit.viderFile()
+    check(#writes == before + 3, 'cas f : deux actions en attente et l’écriture refusée sont reprises')
+    expectWrite(writes[#writes], { 'fivem:71071', 'Admin', 'db_fail', 'fivem:72072', 'Cible', 'details' }, 'reprise')
     ok = ok + 1
 end
 
@@ -207,7 +213,7 @@ do
     logAction(1, 'offline_target', 9, 'x')
     check(#writes == before + 1 and #prints == p + 1, 'cas g : un insert et un print')
     expectWrite(writes[#writes], {
-        'license:admin', 'Admin', 'offline_target', nil, nil, 'x',
+        'fivem:71071', 'Admin', 'offline_target', nil, nil, 'x',
     }, 'cas g')
     check(prints[#prints] == '[gf_admin] Admin offline_target x', 'cas g : print sans cible')
     ok = ok + 1
@@ -216,6 +222,7 @@ end
 -- h) Sécurité finale : aucun identifiant ne fuit dans les journaux texte.
 do
     for _, line in ipairs(prints) do
+        check(not line:find('fivem:', 1, true), 'cas h : fuite de Cfx dans un print')
         check(not line:find('license:', 1, true), 'cas h : fuite de license dans un print')
         check(not line:find('ip:', 1, true), 'cas h : fuite d’ip dans un print')
     end

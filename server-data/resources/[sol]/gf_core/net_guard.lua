@@ -46,10 +46,10 @@ end
 
 local creations = { vehicule = true, personnage = true, objet = true }
 
-function GardeReseau.debitDepasse(etat, src, categorie, maintenant)
-    if not src or src <= 0 then return false end
-    local joueur = etat[src] or {}
-    etat[src] = joueur
+function GardeReseau.debitDepasse(etat, uid, categorie, maintenant)
+    if not uid or uid <= 0 then return false end
+    local joueur = etat[uid] or {}
+    etat[uid] = joueur
     local individuel = recharger(joueur, categorie, maintenant)
     if individuel and individuel.credit < 1000 then return true end
     local commun = recharger(joueur, creations[categorie] and 'creations' or 'actions', maintenant)
@@ -141,7 +141,7 @@ function GardeReseau.refusePersonnage(evenement, data, expediteur, entiteDe)
         local entite = entiteDe(id)
         if entite and entite.type == PED and entite.proprietaire ~= nil
             and entite.proprietaire ~= -1 and entite.proprietaire ~= expediteur then
-            return ('personnage id=%d, proprietaire=%s'):format(id, tostring(entite.proprietaire))
+            return ('personnage réseau=%d'):format(id), entite.proprietaire
         end
     end
     -- Les modes équipent le joueur localement sur ordre du serveur. Toutes

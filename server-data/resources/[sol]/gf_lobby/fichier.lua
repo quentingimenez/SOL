@@ -33,9 +33,26 @@ local function queueMax(mode)
 end
 
 -- Un joueur est éligible s'il est présent, dans le lobby et a un personnage.
-local function isEligible(src)
-    local player = Players[src]
+local function isEligible(uid)
+    local player = Players[uid]
     return player ~= nil and player.inLobby == true and type(player.character) == 'table'
+        and Etat.actuel(uid, player)
+end
+
+-- Le joueur sélectionné doit être celui de la visite initiale, y compris si
+-- le compte retrouve la même place dans son escouade après un redémarrage.
+local function selected(id, partyId, visit)
+    local party = Parties[partyId]
+    return visit ~= nil and Players[id] == visit and party ~= nil and findParty(id) == party and isEligible(id)
+end
+
+local function transfer(id, mode, partyId, visit)
+    if not selected(id, partyId, visit) then return false end
+    local ok, current = pcall(function() return exports.gf_core:GetMode(visit.route) end)
+    if not selected(id, partyId, visit) then return false end
+    if ok and current == mode then return true end
+    local applied, result = pcall(function() return exports.gf_core:SetMode(visit.route, mode) end)
+    return applied and result ~= false and Etat.actuel(id, visit)
 end
 
 -- Choix de carte proposés par gf_attack, dans l'ordre de la rotation. Le cache
@@ -118,15 +135,15 @@ local function resumeCourant()
     return resume
 end
 
-local function messagePour(commun, src)
-    local party = findParty(src)
+local function messagePour(commun, uid)
+    local party = findParty(uid)
     local inscrit = party ~= nil and LobbyQueue.has(Queue, party.id)
     local mode = inscrit and Queue.entries[party.id].mode or 'attack'
     local file = commun.file
     if mode == 'domination' then file = commun.domination end
     if not file and not inscrit and commun.modes.domination then mode,file='domination',commun.domination end
-    local vote = Votes[src]
-    if not (file and inscrit and vote and isEligible(src) and file.connues[vote]) then vote = nil end
+    local vote = Votes[uid]
+    if not (file and inscrit and vote and isEligible(uid) and file.connues[vote]) then vote = nil end
 
     local cle = mode .. ':' .. tostring(vote or inscrit)
     if not commun.messages[cle] then
@@ -151,19 +168,21 @@ local function messagePour(commun, src)
 end
 
 -- File vue par un joueur, pour l'état complet ; nil si le mode est indisponible.
-local function queueState(src)
-    return messagePour(resumeCourant(), src).queue or nil
+local function queueState(uid)
+    return messagePour(resumeCourant(), uid).queue or nil
+end
+
+local function envoyer(commun, uid, player)
+    if not player or not player.inLobby then return end
+    local message = messagePour(commun, uid)
+    if Etat.actuel(uid, player) then TriggerClientEvent('gf_lobby:queue', player.route, message) end
 end
 
 local function diffuser()
     LobbyDiffusion.partir(diffusion, GetGameTimer())
     perime = true
     local commun = resumeCourant()
-    for src, player in pairs(Players) do
-        if player.inLobby then
-            TriggerClientEvent('gf_lobby:queue', src, messagePour(commun, src))
-        end
-    end
+    for uid, player in pairs(Players) do envoyer(commun, uid, player) end
 end
 
 -- Quelque chose a changé dans la file, les votes ou les présents.
@@ -177,16 +196,16 @@ end
 -- de suite, le reste du lobby à la prochaine diffusion.
 local function changementFile(membres)
     broadcastQueueState()
-    for _, src in ipairs(membres) do
-        if Players[src] and Players[src].inLobby then
-            TriggerClientEvent('gf_lobby:queue', src, messagePour(resumeCourant(), src))
+    for _, uid in ipairs(membres) do
+        if Players[uid] and Players[uid].inLobby then
+            envoyer(resumeCourant(), uid, Players[uid])
         end
     end
 end
 
 -- Inscrit l'escouade du chef dans la file d'Attaque de zone. Tous les membres
 -- doivent être présents et avoir créé leur personnage.
-local function joinQueue(src, mode, party)
+local function joinQueue(uid, mode, party)
     if LobbyQueue.has(Queue, party.id) then
         changementFile(party.members)
         return
@@ -194,26 +213,26 @@ local function joinQueue(src, mode, party)
 
     for _, member in ipairs(party.members) do
         local memberPlayer = Players[member]
-        if not memberPlayer or not memberPlayer.inLobby then
-            notify(src, 'Tous les membres doivent être dans le lobby.', 'error')
+        if not Etat.actuel(member, memberPlayer) or not memberPlayer.inLobby then
+            notify(uid, 'Tous les membres doivent être dans le lobby.', 'error')
             return
         end
         if type(memberPlayer.character) ~= 'table' then
-            notify(src, 'Tous les membres doivent avoir créé leur personnage.', 'error')
+            notify(uid, 'Tous les membres doivent avoir créé leur personnage.', 'error')
             return
         end
     end
 
     LobbyQueue.join(Queue, party.id, mode.id)
-    Players[src].lastMode = GetGameTimer()
+    Players[uid].lastMode = GetGameTimer()
     changementFile(party.members)
 end
 
 -- Retrait volontaire par le chef via le bouton QUITTER LA FILE.
-local function cancelQueue(src)
-    local party = findParty(src)
-    if not party or party.leader ~= src then
-        notify(src, "Seul le chef peut retirer l'escouade de la file.", 'error')
+local function cancelQueue(uid)
+    local party = findParty(uid)
+    if not party or party.leader ~= uid then
+        notify(uid, "Seul le chef peut retirer l'escouade de la file.", 'error')
         return false
     end
     if not LobbyQueue.has(Queue, party.id) then
@@ -228,10 +247,34 @@ local function cancelQueue(src)
     return true
 end
 
+-- Le moteur reçoit uniquement les adresses des visites retenues. Une
+-- disparition entre le tirage et la réservation annule tout le groupe.
+local function routes(membres, visites)
+    local liste = {}
+    for i, uid in ipairs(membres) do
+        if not Etat.actuel(uid, visites[uid]) then return end
+        liste[i] = visites[uid].route
+    end
+    return liste
+end
+
+local function adresses(groupes, visites)
+    local liste = {}
+    for i, groupe in ipairs(groupes) do
+        liste[i] = routes(groupe.members, visites)
+        if not liste[i] then return end
+    end
+    return liste
+end
+
 GfLobbyFichier = {
+    adresses = adresses,
+    routes = routes,
     queueMin = queueMin,
     queueMax = queueMax,
     isEligible = isEligible,
+    selected = selected,
+    transfer = transfer,
     mapChoices = mapChoices,
     broadcastQueueState = broadcastQueueState,
     changementFile = changementFile,

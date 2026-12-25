@@ -48,7 +48,11 @@ function Journal.nouveau(capacite)
     if capacite == nil then capacite = math.maxinteger end
     assert(type(capacite) == 'number' and math.tointeger(capacite) and capacite > 0, 'capacité du journal invalide')
     local file = { cases = {}, debut = 1, taille = 0, capacite = capacite }
-    return { lignes = setmetatable(file, LIGNES), rejetees = 0 }
+    return { lignes = setmetatable(file, LIGNES), rejetees = 0, perdues = 0, limite = capacite }
+end
+
+function Journal.taille(tampon)
+    return #tampon.lignes
 end
 
 --- Ajoute une ligne valide au tampon.
@@ -89,13 +93,18 @@ function Journal.ajouter(tampon, ligne)
     if copie.donnees == nil then copie.donnees = {} end
 
     local file = tampon.lignes
-    local pleine = file.taille == file.capacite
-    file.cases[(file.debut + file.taille - 1) % file.capacite + 1] = copie
+    -- Les lots déjà scellés occupent une partie de la capacité physique.
+    -- Une saturation laisse ces lots intacts, même si la place libre est nulle.
+    local pleine = file.taille >= tampon.limite
     if pleine then
+        tampon.perdues = tampon.perdues + 1
+        if file.taille == 0 then return true, true end
+        file.cases[file.debut] = nil
         file.debut = file.debut % file.capacite + 1
-    else
-        file.taille = file.taille + 1
+        file.taille = file.taille - 1
     end
+    file.cases[(file.debut + file.taille - 1) % file.capacite + 1] = copie
+    file.taille = file.taille + 1
     return true, pleine
 end
 

@@ -1,5 +1,7 @@
 # ADR 0015 — Boutique v1 sans paiement réel
 
+> L’[ADR 0033](0033-compte-cfx.md) remplace les dispositions relatives à la clé de compte et au règlement des achats et récompenses.
+
 - **Statut** : accepté
 - **Date** : 2026-12-03
 - **Décideurs** : Warden696
@@ -19,7 +21,8 @@ attendre cette relecture.
   réel** : pas de Tebex, pas de webhook, pas de lien store actif. Le bouton
   « OBTENIR DES COINS » est désactivé, sous-titré « LIEN BOUTIQUE EN LIGNE —
   BIENTÔT ».
-- Les coins sont crédités par la commande console/admin `coins <id> <montant>`
+- Les coins sont crédités par la commande `coins <uid> <montant>`
+  (console serveur ou fondateur en jeu)
   ou l'export `gf_stats:OffrirCoins` (don d'admin), calqués sur les trèfles.
 - **Aucune conversion entre coins et trèfles**, dans aucun sens : un pont
   vendrait des loot-boxes (les caisses) contre de l'argent réel.

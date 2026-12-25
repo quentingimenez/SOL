@@ -20,8 +20,10 @@ files {
 
 shared_scripts { 'config.lua', 'index.lua' }
 server_scripts {
+    '@gf_db/visites.lua',
     'config_serveur.lua',
     '@gf_core/rate_limit.lua',
+    '@gf_core/stockage.lua',
     'base64.lua',
     'server.lua',
 }

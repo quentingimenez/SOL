@@ -18,7 +18,8 @@ Règles testées (identiques à celles du script et du code serveur) :
   d'égalité kills+deaths est libre et ignoré à la comparaison ;
 * la ligne `resultats` sert uniquement de référence de comparaison.
 
-Aucun sous-processus, ni réseau, ni base : le module est chargé par chemin.
+Le module est chargé par chemin et relit aussi un export du serveur Lua
+isolé. Aucune base ni aucun accès réseau.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,7 +84,7 @@ def ligne(
     )
 
 
-def roster(entrees: list[tuple[dict, str | None]]) -> list[dict]:
+def roster(entrees: list[tuple[dict, str | int | None]]) -> list[dict]:
     """Liste `joueurs` d'une ligne `debut_match` (joueur + équipe optionnelle)."""
     return [{"joueur": joueur_obj, "equipe": equipe} for joueur_obj, equipe in entrees]
 
@@ -349,6 +351,148 @@ class RecalculRedzone(unittest.TestCase):
         self.assertIn("Match rz-1", sortie)
 
 
+class Presences(unittest.TestCase):
+    def test_retour_redzone_et_mort_avant_arrivee_differee(self) -> None:
+        alice = {"id": "fivem:120301", "uid": 38, "nom": "Alice"}
+        bob = {"id": "fivem:99801", "uid": 112, "nom": "Bob"}
+        for premiere_action in ("arrivee", "kill"):
+            with self.subTest(premiere_action=premiere_action):
+                texte = [
+                    ligne("rz", "debut_match", "redzone", joueurs=roster([(alice, None), (bob, None)])),
+                    ligne("rz", "kill", "redzone", victime=alice, tueur=bob),
+                    ligne("rz", "depart", "redzone", joueur=alice),
+                ]
+                if premiere_action == "kill":
+                    texte.append(ligne("rz", "kill", "redzone", victime=alice, tueur=False))
+                texte.extend([
+                    ligne("rz", "arrivee", "redzone", joueur=alice),
+                    ligne("rz", "arrivee", "redzone", joueur=alice),
+                    ligne("rz", "fin_match", "redzone"),
+                    ligne("rz", "resultats", "redzone", rows=[
+                        {"name": "Bob", "kills": 1, "deaths": 0},
+                        {"name": "Alice", "kills": 0, "deaths": int(premiere_action == "kill")},
+                    ]),
+                ])
+                code, sortie, erreur = ecrire_et_executer("\n".join(texte), [])
+                self.assertEqual(0, code, erreur + sortie)
+                self.assertNotIn("fivem:", sortie + erreur)
+
+    def test_transfert_et_mort_avant_selection_en_attaque(self) -> None:
+        resultat = subprocess.run(
+            ["lua5.4", "tests/lua/journal_participations_test.lua", "--export"],
+            cwd=RACINE, capture_output=True, check=True, encoding="utf-8",
+        )
+        code, sortie, erreur = ecrire_et_executer(resultat.stdout, [])
+        self.assertEqual(0, code, erreur + sortie)
+        self.assertNotIn("fivem:", sortie + erreur)
+
+    def test_visite_remplacee_avant_le_bilan(self) -> None:
+        resultat = subprocess.run(
+            ["lua5.4", "tests/lua/journal_participations_test.lua", "--retrait"],
+            cwd=RACINE, capture_output=True, check=True, encoding="utf-8",
+        )
+        code, sortie, erreur = ecrire_et_executer(resultat.stdout, [])
+        self.assertEqual(0, code, erreur + sortie)
+        self.assertNotIn("fivem:", sortie + erreur)
+
+    def test_exports_de_deux_mondes_lua(self) -> None:
+        resultat = subprocess.run(
+            ["lua5.4", "tests/lua/journal_modes_test.lua", "--export"],
+            cwd=RACINE, capture_output=True, check=True, encoding="utf-8",
+        )
+        lignes = M.charger_lignes(io.StringIO(resultat.stdout))
+        parties = [l["match_id"] for l in lignes if l["type"] == "debut_match"]
+        self.assertEqual(len(set(parties)), 2)
+        code, sortie, erreur = ecrire_et_executer(resultat.stdout, ["--match", parties[0]])
+        self.assertEqual(0, code, erreur + sortie)
+        self.assertNotIn("fivem:", sortie + erreur)
+        code, _, erreur = ecrire_et_executer(resultat.stdout, ["--match", parties[1]])
+        self.assertEqual(M.SORTIE_ILLISIBLE, code)
+        self.assertIn("aucune ligne resultats", erreur)
+
+    def test_domination_conserve_les_equipes_numeriques(self) -> None:
+        lignes = [
+            ligne("dom", "debut_match", "domination", joueurs=roster([(ALICE, 2), (BOB, 1)])),
+            ligne("dom", "kill", "domination", victime=ALICE, tueur=BOB),
+            ligne("dom", "resultats", "domination", rows=[
+                {"name": "Bob", "team": 1, "kills": 1, "deaths": 0},
+                {"name": "Alice", "team": 2, "kills": 0, "deaths": 1},
+            ]),
+        ]
+        code, sortie, erreur = ecrire_et_executer("\n".join(lignes), [])
+        self.assertEqual(0, code, erreur + sortie)
+        self.assertIn("équipe=2", sortie)
+        lignes[-1] = lignes[-1].replace('"team": 2', '"team": 1')
+        self.assertEqual(1, ecrire_et_executer("\n".join(lignes), [])[0])
+
+    def test_homonymes_a_egalite_dans_des_equipes_differentes(self) -> None:
+        def verifier(attendu: int, mode: str, debut: str, rangs: list[dict]) -> None:
+            fin = ligne("match", "resultats", mode, rows=rangs)
+            code, sortie, erreur = ecrire_et_executer(debut + "\n" + fin, [])
+            self.assertEqual(attendu, code, erreur + sortie)
+            self.assertNotIn("fivem:", sortie + erreur)
+
+        for mode, equipes in (("attack", ["A", "B", "A"]), ("domination", [1, 2] * 6)):
+            with self.subTest(mode=mode):
+                membres = [
+                    ({"id": f"fivem:{3001 + i}", "nom": "Alex"}, equipe)
+                    for i, equipe in enumerate(equipes)
+                ]
+                debut = ligne("match", "debut_match", mode, joueurs=roster(membres))
+                rangs = [{"name": "Alex", "team": e, "kills": 0, "deaths": 0} for e in equipes]
+                rangs[0], rangs[1] = rangs[1], rangs[0]
+
+                verifier(0, mode, debut, rangs)
+                for cle, valeur in (("team", equipes[0]), ("kills", 1), ("deaths", 1), ("name", "Max")):
+                    premier = rangs[0]
+                    rangs[0] = {**premier, cle: valeur}
+                    verifier(1, mode, debut, rangs)
+                    rangs[0] = premier
+
+    def test_resultats_sans_compteurs_entiers_illisibles(self) -> None:
+        for mode, equipes in (("attack", ("A", "B")), ("domination", (1, 2))):
+            debut = ligne("match", "debut_match", mode, joueurs=roster([
+                ({"id": "fivem:3001", "nom": "Alex"}, equipes[0]),
+                ({"id": "fivem:3002", "nom": "Alex"}, equipes[1]),
+            ]))
+            for champ in ("kills", "deaths"):
+                for valeur in (None, False, -1, 0.0, "0"):
+                    with self.subTest(mode=mode, champ=champ, valeur=valeur):
+                        rangs = [{"name": "Alex", "team": e, "kills": 0, "deaths": 0} for e in reversed(equipes)]
+                        if valeur is None:
+                            del rangs[0][champ]
+                        else:
+                            rangs[0][champ] = valeur
+                        fin = ligne("match", "resultats", mode, rows=rangs)
+                        code, _, _ = ecrire_et_executer(debut + "\n" + fin, [])
+                        self.assertEqual(M.SORTIE_ILLISIBLE, code)
+
+    def test_equipe_booleenne_invalide_en_domination(self) -> None:
+        a = {"nom": "Alex", "team": 1, "kills": 1, "deaths": 0}
+        self.assertTrue(M.comparer([a], [{**a, "team": True}], "domination"))
+
+    def test_egalite_de_nom_et_de_score_indispensable(self) -> None:
+        a = {"nom": "Alex", "team": "A", "kills": 1, "deaths": 0}
+        for modif in ({"nom": "Max"}, {"kills": 0}, {"deaths": 1}):
+            b = {**a, "team": "B", **modif}
+            self.assertTrue(M.comparer([a, b], [b, a], "attack"))
+            self.assertTrue(M.comparer([a, b], [{**a, "team": "B"}, {**b, "team": "A"}], "attack"))
+
+    def test_attaque_fige_la_participation_quittee(self) -> None:
+        lignes = [
+            ligne("atk", "debut_match", "attack", joueurs=roster([(ALICE, "A")])),
+            ligne("atk", "kill", "attack", victime=ALICE, tueur=False),
+            ligne("atk", "depart", "attack", joueur=ALICE),
+            ligne("atk", "arrivee", "attack", joueur=ALICE, equipe="B"),
+            ligne("atk", "resultats", "attack", rows=[
+                {"name": "Alice", "team": "B", "kills": 0, "deaths": 0},
+                {"name": "Alice", "team": "A", "kills": 0, "deaths": 1},
+            ]),
+        ]
+        code, sortie, erreur = ecrire_et_executer("\n".join(lignes), [])
+        self.assertEqual(0, code, erreur + sortie)
+
+
 class Erreurs(unittest.TestCase):
     """Les données illisibles et les matches absents donnent le code 2."""
 
@@ -356,6 +500,13 @@ class Erreurs(unittest.TestCase):
         code, _, erreurs = ecrire_et_executer("{\"match_id\": ", [])
         self.assertEqual(M.SORTIE_ILLISIBLE, code)
         self.assertIn("JSON illisible", erreurs)
+
+    def test_formats_de_ligne_invalides(self) -> None:
+        for valeur in ([], {"match_id": 1}, {"type": 1}, {"type": "x", "donnees": False}):
+            with self.subTest(valeur=valeur):
+                code, _, erreur = ecrire_et_executer(json.dumps(valeur), [])
+                self.assertEqual(M.SORTIE_ILLISIBLE, code)
+                self.assertIn("ligne 1", erreur)
 
     def test_match_introuvable(self) -> None:
         code, _, erreurs = ecrire_et_executer(

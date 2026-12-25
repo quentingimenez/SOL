@@ -27,7 +27,7 @@ Le lobby n'est pas un monde ouvert :
 │  SOL PVP             LOBBY   ARMES 🔒   PERSONNAGE 🔒      3 EN LIGNE  ●   │
 │                                                                            │
 │  ┌──────────────┐                                      ┌────────────────┐  │
-│  │ PROFIL       │                                      │ ESCOUADE 1/4   │  │
+│  │ PROFIL       │                                      │ ESCOUADE 1/10  │  │
 │  │  [avatar]    │                                      │ ● Warden  CHEF │  │
 │  │  Warden      │              scène 3D                │ ○ Inviter      │  │
 │  │  Lobby       │         personnage + escouade        │ ○ Inviter      │  │
@@ -87,12 +87,12 @@ Aucune grille ni ligne de balayage ne recouvre la scène.
 
 ### Zone basse — modes
 
-- Attaque de zone et Redzone sont visibles. Les modes en préparation restent masqués.
+- Attaque de zone, Domination et Redzone sont visibles. Les modes en préparation restent masqués.
 - chaque carte affiche le nom du mode, le format, le nombre de joueurs et la disponibilité.
 - le mode sélectionné est souligné par la couleur d'accent ;
 - le chef choisit le mode ; les autres membres voient la sélection mais les
   cartes sont verrouillées avec l'indication « Le chef choisit le mode » ;
-- bouton **JOUER** à droite : lance le mode. Pour **Attaque de zone**, le chef
+- bouton **JOUER** à droite : lance le mode. Pour **Attaque de zone** et **Domination**, le chef
   inscrit **son escouade** dans la file (tous les membres doivent être dans le
   lobby et avoir un personnage) ; le bouton devient **QUITTER LA FILE** pour le
   chef inscrit et **EN FILE** désactivé avec l'indice « Le chef gère la file »
@@ -158,9 +158,9 @@ celle de GTA.
 
 1. `gf_core` connecte le joueur, le place en mode `lobby` (bucket 0), déclenche
    `gf:modeJoined(src, 'lobby')`.
-2. `gf_lobby` lit la ligne du joueur en base (§ 9, clé : identifiant
-   `license:…`). Tant que la réponse n'est pas là, le joueur n'entre pas dans
-   le lobby : le créateur ne s'ouvre donc jamais à tort.
+2. L'admission a vérifié le compte Cfx.re. `gf_lobby` lit sa ligne en base
+   (§ 9, clé `fivem:…`) avant de présenter l'interface et de décider
+   si le créateur doit s'ouvrir.
 3. Aucun personnage : le serveur envoie l'état avec `me.character = nil`.
 4. Le client bascule la caméra en gros plan, applique un aperçu par défaut,
    ouvre la NUI sur l'écran de création.
@@ -183,32 +183,50 @@ Le personnage existe : le lobby s'affiche directement, sans écran de création.
 2. Le serveur renvoie uniquement les joueurs du lobby hors de son escouade.
 3. `invite` : le serveur crée une invitation de 30 s, prévient la cible et
    confirme à l'expéditeur (`inviteResult`).
-4. La cible accepte (`respondInvite`) : le serveur l'ajoute si l'escouade a de
-   la place, met à jour le routing bucket et renvoie l'état aux membres.
-5. Chaque client replace son propre personnage dans la formation (2 à 4
-   personnes), recadre la caméra en douceur et met à jour la NUI.
+4. À la réponse (`respondInvite`), le serveur vérifie que l'invitation est
+   valide et que le groupe a de la place, se trouve encore au lobby et
+   n'est ni en file ni en cours de lancement. Il met à jour le monde de
+   l'escouade et renvoie le nouvel état aux membres.
+5. Le client replace son personnage dans la formation de deux à dix
+   membres, recadre la caméra en douceur et met à jour la NUI.
 
 ### 3.4 Lancement
 
 1. Le chef choisit un mode (`selectMode`), diffusé à l'escouade.
-2. **Attaque de zone**. Le chef inscrit son escouade en cliquant sur **Jouer**.
+2. En **Attaque de zone** et en **Domination**, le chef inscrit son escouade avec **Jouer**.
    Tous ses membres doivent être au lobby avec un personnage. Le chef peut
    quitter la file sans affecter l'escouade. La recherche laisse les onglets
    accessibles et les compteurs se mettent à jour sur la carte du mode.
-   - À 20 joueurs, `gf_lobby:matchPrompt` ouvre la confirmation. Espace valide
-     la participation. Les retardataires peuvent rejoindre jusqu'à 30 joueurs.
+   - La confirmation `gf_lobby:matchPrompt` s'ouvre pour une sélection de 20 à 30
+     joueurs en Attaque et de 12 à 20 en Domination. Espace valide la participation.
+     D'autres escouades peuvent se joindre au groupe dans la limite des places.
      Un arrivant dispose d'au moins quatre secondes pour accepter.
-   - En cas d'expiration, seuls les absents sont retirés. Les joueurs prêts
-     gardent leur priorité. Un membre absent est séparé du reste de son groupe.
+   - En cas d'expiration, chaque groupe incomplet quitte la file et garde ses
+     membres. Son chef peut relancer. Les groupes prêts conservent leur priorité.
    - Une fois tous les joueurs prêts, le vote dure dix secondes. Les neuf
      emplacements privilégient les cartes les moins récemment proposées.
-     Une égalité ou une absence de vote donne lieu à un tirage au sort.
-   - Depuis le lobby, `/startround` inclut l'admin et son groupe et ignore le
-     minimum de joueurs. La confirmation dure dix secondes même en solo,
+     Le serveur tire au sort parmi les cartes à égalité ou, sans vote, parmi
+     toutes les propositions. En lancement direct (`readySeconds = 0`), l'Attaque
+     conserve la rotation en l'absence de vote. Domination se joue sur Nuketown.
+   - Depuis le lobby, `startround` dans F8 inclut le fondateur et son groupe et ignore le
+     minimum de joueurs. Par défaut, la confirmation dure dix secondes même en solo,
      puis le vote dure dix secondes.
-   - `gf_attack:PrepareMatch` réserve une instance pour la carte retenue.
+   - `gf_attack:PrepareMatch` ou `gf_domination:PrepareMatch` réserve une instance.
+     En lancement direct, `gf_attack:RegisterSquads(groupes, force, cle)` doit
+     réussir pour que le transfert commence. Un essai reprend la clé de
+     `ForceLaunchQueue(places, uid, cle)` et attend une arrivée effective.
+     Une annulation ne lance personne en solo. Si le fondateur part après le
+     transfert, les autres membres peuvent poursuivre leur essai. Le second
+     résultat de l'export est vrai quand l'Attaque ne doit rien déclencher,
+     y compris pour Domination en lancement direct.
      Le départ retire l'escouade de la file. Si aucun membre ne peut entrer,
      elle garde sa place.
+     En Attaque, la réservation dure cinq secondes. Le monde attend le
+     dernier transfert ou la fin de ce délai. Une arrivée hors délai
+     retourne au lobby. Si le registre a rouvert la session avant l'entrée,
+     la file doit obtenir une nouvelle réservation. Une place déjà occupée
+     reprend ses équipes et ses objets après confirmation du même compte
+     et du même UID. Les choix en cours doivent être confirmés à nouveau.
 3. **Redzone** : `minPlayers = 1`, lancement pour l'escouade via `play`.
    100 joueurs au plus (`gf_redzone`, `Config.MaxPlayers`,
    [ADR 0016](adr/0016-redzone-100-places.md)). Après les 700 ms de
@@ -319,12 +337,12 @@ Transport : `fetch('https://gf_lobby/<callback>', {method:'POST', body: JSON})`.
 | `previewAngle` | `{angle}` | fait pivoter le ped de -180° à 180° pour voir le profil ou le dos |
 | `requestPlayers` | — | liste des joueurs invitables |
 | `invite` | `{id}` | invitation |
-| `respondInvite` | `{partyId, accept}` | accepter/refuser |
+| `respondInvite` | `{partyId, inviteId, accept}` | accepter/refuser |
 | `leaveParty` | — | quitter l'escouade |
 | `kickMember` | `{id}` | exclure (chef) |
 | `selectMode` | `{mode}` | choisir le mode (chef) |
-| `selectMode` | `{mode, cancel=true}` | retirer l'escouade de la file Attaque (chef) |
-| `play` | `{mode}` | inscrire l'escouade à la file Attaque (chef) / lancer Redzone |
+| `selectMode` | `{mode, cancel=true}` | retirer l'escouade de la file Attaque ou Domination (chef) |
+| `play` | `{mode}` | inscrire l'escouade en Attaque ou Domination (chef) ou lancer Redzone |
 | `acceptMatch` | `{token}` | confirmer la participation |
 | `voteMap` | `{token,id}` | choisir une carte ou retirer sa voix en cliquant de nouveau |
 | `settingsGet` | — | renvoie `{ok, prefs, touches, viseur}` : préférences d'affichage (`gf_ui`), touches réglées dans le jeu, et `viseur` (vrai si `gf_menu` est démarré) |
@@ -378,9 +396,10 @@ Enveloppe unique : `{type = "...", data = {...}}`.
     mode = "attack",     -- même si l'escouade n'est pas inscrite
     size = 22,           -- joueurs dans les escouades prêtes
     min = 20, max = 30,
+    attackSize = 22, dominationSize = 13,
     joined = true,       -- l'escouade du joueur est-elle dans la file ?
     parties = 3,         -- nombre d'escouades prêtes
-    maps = {             -- cartes votables, avec leur décompte
+    maps = {             -- lancement direct uniquement, sinon dans matchPrompt
       { id = "a", name = "Alpha", votes = 2 },
       { id = "b", name = "Bravo", votes = 1 },
     },
@@ -389,9 +408,13 @@ Enveloppe unique : `{type = "...", data = {...}}`.
   modes = {
     { id = "attack", label = "Attaque de zone", short = "ATTAQUE",
       description = "2 équipes, dernière équipe en vie.", icon = "target",
+      queueMin = 20, queueMax = 30,
+      players = 0, minPlayers = 1, available = true, placeholder = false },
+    { id = "domination", label = "Domination", short = "DOMINATION",
+      queueMin = 12, queueMax = 20, icon = "target",
       players = 0, minPlayers = 1, available = true, placeholder = false },
     { id = "redzone", label = "Redzone", short = "REDZONE",
-      description = "Chacun pour soi dans la zone.", icon = "zone",
+      description = "Chacun pour soi dans une zone de rayon fixe.", icon = "zone",
       players = 0, maxPlayers = 100, -- maxPlayers absent : pas de plafond
       minPlayers = 1, available = true, placeholder = false },
     { id = "gungame", label = "Gun Game", short = "GUN GAME",
@@ -411,7 +434,11 @@ donc `slot` est toujours présent.
 
 #### `queue`
 
-Petit message de file. La page l'ajoute à l'état qu'elle a déjà (`js/file.js`)
+Les champs `queueMin` et `queueMax` de la carte proviennent de
+`Config.Matchmaking`. Les compteurs `attackSize` et `dominationSize` peuvent
+dépasser ces plafonds. Le nombre de joueurs en partie est indépendant.
+
+La page ajoute le petit message de file à l'état qu'elle a déjà (`js/file.js`)
 et ne redessine que les compteurs, le bouton JOUER / QUITTER LA FILE et les
 votes. Le personnage, l'escouade et la scène ne bougent pas.
 
@@ -457,7 +484,7 @@ serveur.
 #### `invite`
 
 ```lua
-{ partyId = 4, from = {id=18, name="Nova"},
+{ partyId = 4, inviteId = "inv-1760000000-8432-7", from = {id=18, name="Nova"},
   leader = {id=12, name="Vex"}, expiresIn = 30000 }
 ```
 
@@ -497,12 +524,12 @@ serveur.
 |---|---|---|
 | `gf_lobby:createCharacter` | nom, genre, seed, skin | lobby, pas déjà créé, nom, limites, cadence |
 | `gf_lobby:requestPlayers` | — | lobby, cadence |
-| `gf_lobby:invite` | id cible | lobby, membre, cible invitables, place, cadence |
-| `gf_lobby:respondInvite` | partyId, accept | invitation existante et non expirée |
+| `gf_lobby:invite` | UID public de la cible | lobby, membre, cible invitables, place, cadence |
+| `gf_lobby:respondInvite` | `partyId`, `inviteId`, `accept` | invitation en cours du même groupe et de la même visite, référence exacte et décision booléenne |
 | `gf_lobby:leaveParty` | — | membre, lobby |
-| `gf_lobby:kickMember` | id cible | chef, cible du groupe |
+| `gf_lobby:kickMember` | UID public de la cible | chef, cible du groupe |
 | `gf_lobby:selectMode` | mode, `cancel?` | chef ; si `cancel`, retire l'escouade du chef de la file |
-| `gf_lobby:play` | mode | chef, mode disponible ; Attaque : inscrit l'escouade (lobby + personnage pour tous les membres) ; Redzone : tous les membres dans le lobby, une place pour chacun |
+| `gf_lobby:play` | mode | chef, mode disponible, tout le groupe au lobby. Les modes en équipe exigent un personnage par membre. La Redzone exige une place par membre |
 | `gf_lobby:acceptMatch` | numéro de session | membre de la recherche avant la fin de la confirmation |
 | `gf_lobby:voteMap` | `token` et `id` de carte | joueur prêt, session ouverte, carte proposée, délai de 500 ms |
 | `gf_lobby:requestState` | — | réinscription si le joueur est en lobby |
@@ -535,20 +562,25 @@ et le restaure en sortant.
 
 ### 6.1 Autorité serveur
 
-Le serveur tient :
+La fiche active d’un compte Cfx est indexée par son UID public.
+Les champs `leader`, `members` et `from` emploient tous cet UID.
+Le serveur conserve les références de visite pour vérifier les deux
+participants à une invitation et les réponses qui arrivent en retard.
 
 ```lua
-Players[src] = { character, partyId, inLobby, lastInvite, lastMode }
-Parties[id]  = { id, leader, members = {src...}, selectedMode, launching }
-Invites[src] = { partyId, from, expiresAt }
-Queue        = LobbyQueue.new()   -- module queue.lua, file par escouade
-Votes[src]   = id                 -- vote d'un joueur pour la carte du prochain match
+Players[uid] = { identifier, visite, arrivee, character, partyId, inLobby }
+Parties[id]  = { id, leader, members, selectedMode, launching }
+Invites[uid] = { partyId, inviteId, from, auteur, destinataire, expiresAt }
+Queue        = LobbyQueue.new()   -- file par escouade
+Votes[uid]   = id                 -- carte du prochain match
 ```
 
 Règles :
 
-- toute action est validée à partir de `src`, jamais d'un identifiant de groupe
-  fourni par le client ;
+- Le serveur retrouve le compte Cfx et sa visite via `gf_db:Session`.
+  Il contrôle l'escouade et l'UID public de la cible. Les adresses de
+  transport n'identifient aucun compte. Une [réouverture explicite de la visite](adr/0033-compte-cfx.md)
+  conserve le groupe et la durée de présence. Elle invalide les demandes et les votes précédents.
 - 10 membres maximum ;
 - seul le chef choisit le mode, exclut et lance ;
 - n'importe quel membre peut inviter ;
@@ -568,19 +600,26 @@ Règles :
 | Contexte | Bucket |
 |---|---|
 | Lobby (escouade `id`) | `1000 + id` |
-| Custom d'une voiture (joueur `src`) | `1 000 000 + src` |
-| Attaque de zone | 1 |
+| Personnalisation de voiture | Une place libre entre `1 000 001` et `1 065 536`, proposée à partir de l’UID et réservée à la visite Cfx. Le serveur traite les collisions. |
+| Attaque de zone | 101 à 999 par match, 1 pour le mode historique |
+| Domination | À partir de 600 001, un monde par match |
 | Redzone | 2 |
 
 Le bucket est appliqué par le serveur à l'entrée dans le lobby, à chaque
-changement d'escouade et lors d'une réinscription. Le client ne le définit
-| Attaque de zone | 101 à 999 par match, 1 pour le mode historique |
-et les invitations sont le seul moyen de la rejoindre.
+changement d'escouade et lors d'une réinscription. Le client ne choisit
+jamais ce numéro. Une invitation permet de rejoindre une escouade.
 
 Le menu CUSTOM d'une voiture (`gf_inventory`) sort le joueur du monde de son
 escouade. À la fermeture, `exports.gf_lobby:RestoreLobbyWorld(src)` l'y remet,
 d'après son escouade du moment ; l'export rend `false` et ne change rien si le
-joueur n'est pas au lobby.
+joueur n'est pas au lobby. Chaque ouverture `gf_vehicles:openMenu` fournit
+une référence `edition` liée à la visite Cfx et au modèle. Le client la
+joint en dernier argument à `gf_inventory:saveVehicleCustom` et la renvoie
+dans `gf_inventory:customClosed`. Un renouvellement de session entraîne
+`gf_vehicles:annulerCustom(edition)`, y compris si le chargement est en
+cours. Le joueur peut alors rouvrir le menu depuis le casier.
+La sortie du lobby ferme l'édition dès `gf_core:modeChanged`, avant
+l'apparition dans le mode suivant.
 
 ### 6.3 Placement et apparence
 
@@ -611,8 +650,8 @@ joueur n'est pas au lobby.
   1. applique l'apparence stockée aux peds des autres membres (même seed et même
      apparence enregistrée = même rendu sur tous les clients), seulement si
      l'apparence a changé ou si le ped ou son modèle est nouveau
-     (`GFLobbyScene.remoteChanged`). Le ped d'un membre vient de son identifiant
-     serveur (`GetPlayerFromServerId`), sans parcourir les personnages du jeu. Un
+     (`GFLobbyScene.remoteChanged`). Le client retrouve le personnage grâce à son
+     adresse moteur (`GetPlayerFromServerId`), sans parcourir les personnages du jeu. Un
      essai toutes les 3 s rattrape les peds arrivés après l'état.
 - Le client réapplique le placement après `gf_core:spawned` (le spawn de
   `gf_core` peut se terminer après l'arrivée de l'état). `gf_core` termine son
@@ -812,13 +851,14 @@ Config.Stage = {
 
 ### Profil Cfx.re
 
-À l'arrivée d'un joueur, `cfx_serveur.lua` lit son identifiant `fivem:` (son
-compte Cfx.re, qui est aussi son compte du forum) et demande sa carte publique
-au forum : `https://forum.cfx.re/user-cards.json?user_ids=…`, une requête pour
-les arrivées des 1,5 s suivantes, cache de 6 h, nouvel essai 5 min après un
-échec. `cfx.lua` (module pur, `tests/lua/lobby_cfx_test.lua`) n'en garde que
-des valeurs vérifiées : photo (`avatar_template` du forum, taille 120), pseudo,
-date d'inscription et titre.
+À l'arrivée, `cfx_serveur.lua` utilise le compte `fivem:` validé par `gf_db`.
+Il conserve les chiffres du compte sous forme de texte et regroupe les demandes
+pendant 1,5 s. Chaque requête à `https://forum.cfx.re/user-cards.json?user_ids=…`
+porte sur 50 comptes au maximum. Le cache dure 6 h. En cas d'échec, la prochaine
+tentative est possible après 5 min. Avant de publier la réponse, le serveur
+vérifie que la visite du titulaire est toujours ouverte. `cfx.lua`, testé dans
+`tests/lua/lobby_cfx_test.lua`, ne retient que la photo vérifiée
+(`avatar_template` du forum, taille 120), le pseudo, la date d'inscription et le titre.
 
 - Discord passe **en premier** quand la convar secrète `gf_discord_bot_token`
   contient un jeton de bot et que le joueur a lié Discord (`discord:`, API
@@ -898,7 +938,7 @@ Un personnage = une ligne de la table `gf_characters` (migration `0013`,
 
 | Colonne | Contenu |
 |---|---|
-| `identifier` | clé : premier identifiant `license:`, sinon `fivem:`, `discord:`, `steam:`, en minuscules, 64 caractères au plus |
+| `identifier` | clé de compte `fivem:<chiffres>` fournie par le serveur selon l’[ADR 0033](adr/0033-compte-cfx.md) |
 | `character_data` | le personnage en JSON (16 384 octets au plus), ou `NULL` après `/resetchar` |
 | `revision` | 0 = venu de l'ancien fichier, 1 et plus = écrit en jeu ; une ligne n'est jamais remplacée par une révision plus petite ou égale |
 
@@ -909,14 +949,17 @@ Règles (`character_store.lua`) :
 - rien n'est écrit pour un joueur dont la ligne n'a pas été lue ;
 - création, retouche et `/resetchar` n'écrivent que sa ligne, sans bloquer le
   serveur. **Le personnage n'apparaît et la réponse n'arrive qu'après la
-  confirmation de la base.** Une seule écriture à la fois par joueur : une
-  demande arrivant pendant une autre reçoit « Patiente » ;
-- sans réponse en 5 s ou en erreur, la demande est annoncée « non enregistrée »
-  et n'est pas rejouée. La base peut tout de même l'avoir reçue : une version plus
-  ancienne n'écrase jamais une plus récente ;
-- joueur sans identifiant stable : personnage de session, jamais enregistré.
+  relecture de la révision et des données en base.** Une demande arrivant
+  pendant une autre reçoit « Patiente ». Une collision au redémarrage donne
+  lieu à une seule nouvelle tentative par le lobby actif.
+- si une requête reste sans réponse pendant 5 s ou échoue, la demande est
+  annoncée « non enregistrée » et ne sera pas rejouée. La base peut tout de
+  même l'avoir reçue. Une version ancienne ne remplace jamais une plus récente.
+- si une lecture croise une écriture en cours, la dernière version confirmée
+  est relue avant publication. Une validation tardive déclenche aussi une relecture.
+  Une connexion sans compte Cfx.re est refusée avant le lobby.
 
-**Base en panne** (pas de réponse en 5 s, erreur, ou `gf_db` pas prêt) :
+**Panne de lecture après admission** (absence de réponse en 5 s ou erreur)
 
 - le joueur entre avec un personnage **provisoire** (`Config.Character.temporary`)
   et un message ; création et retouche sont refusées ;
@@ -926,7 +969,7 @@ Règles (`character_store.lua`) :
   (message à l'admin) : il ne peut pas effacer une ligne qu'il ne voit pas.
 
 **Ligne illisible** : personnage provisoire, une ligne de journal, la donnée
-n'est pas touchée. Un admin peut faire `/resetchar [id]` : c'est la seule façon de
+n'est pas touchée. Un admin peut faire `/resetchar [uid]` : c'est la seule façon de
 la remplacer.
 
 **Import de l'ancien fichier** (`data/characters.json`) :
@@ -935,16 +978,15 @@ la remplacer.
   lots de 100, et chaque lot est relu pour vérification ;
 - une coupure au milieu fait tout reprendre ; une ligne écrite en jeu n'est
   jamais touchée ;
-- pendant l'import, un joueur pas encore importé est lu dans le fichier ;
+- tant que l'import n'est pas terminé, les nouvelles admissions sont refusées
+  pour éviter de rattacher un compte avant l'arrivée des anciennes lignes.
 - une fois fini, `gf_character_imports` le note et le fichier n'est plus lu.
   Journal : « import des personnages terminé : … » ;
 - le fichier n'est jamais modifié ni supprimé : c'est le secours ;
 - fichier absent : rien à faire, rien n'est noté.
-- fichier **illisible** (JSON cassé, par exemple tronqué) : erreur au journal,
-  rien n'est noté, et les joueurs **sans ligne** entrent avec un personnage
-  provisoire sans pouvoir créer le leur (un personnage se trouve peut-être dans
-  le fichier). Les joueurs qui ont une ligne en base jouent normalement. Réparer
-  ou restaurer le fichier, puis redémarrer `gf_lobby`.
+- si le fichier est illisible, une erreur est journalisée. Les nouvelles
+  admissions restent suspendues. Réparer ou restaurer le fichier, puis
+  redémarrer `gf_lobby`.
 - fichier lisible sans aucun personnage valable : rien n'est noté, aucun
   joueur n'est bloqué (ces entrées étaient déjà inutilisables).
 
@@ -984,7 +1026,7 @@ des nombres ou des chaînes ; le schéma accepte les deux. `thirdMix` est toujou
 zéro et conservé pour la forme GTA.
 
 - `data/characters.json` est ignoré par Git ;
-- commande admin `/resetchar [id]` pour retester la création d'un joueur.
+- commande admin `/resetchar [uid]` pour retester la création d'un joueur.
 
 ## 10. Contrat JavaScript
 
@@ -1134,12 +1176,11 @@ Manuel en jeu :
 
 - Escouade **conservée pendant un match** : quitter le lobby ne la dissout pas
   et ne change pas `partyId` ; elle est retirée seulement à la déconnexion, au
-  départ explicite (`leaveParty`, `kickMember`) ou si elle se vide. Attaque de
-  zone utilise une file **par escouade** de 20 à 30 joueurs. Le chef relance
-  la recherche après chaque match. Les escouades sont réparties en deux camps.
-  chaque escouade est placée entièrement dans le même camp et l'équilibrage ne
-  déplace que des escouades entières, en acceptant un écart d'effectif plutôt
-  que de couper une escouade.
+  départ explicite (`leaveParty`, `kickMember`) ou si elle se vide. La recherche
+  privilégie les plus anciens inscrits parmi les combinaisons possibles.
+  Pour 10, 1 et 10 inscrits en Domination, les deux groupes de dix partent,
+  le joueur seul reste premier. Le serveur minimise l'écart entre les deux
+  camps en gardant les groupes entiers ([ADR 0031](adr/0031-parties-escouades.md)).
 - Pas de liste d'amis Cfx.re ni de présence hors ligne : invitations des joueurs
   présents dans le lobby uniquement. Extension : `txAdmin`/base de données,
   amis persistants.

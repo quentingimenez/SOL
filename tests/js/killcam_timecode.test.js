@@ -119,17 +119,19 @@ test('ecouleMs negatif ou non fini : T+00:00:00.000', () => {
 
 test('nom : vide devient ?, 32 caracteres maximum, controles retires', () => {
   assert.equal(Timecode.lignes({ nom: '', id: 7 })[2], '? [7]');
-  assert.equal(Timecode.lignes({ nom: null, id: 0 })[2], '? [0]');
+  assert.equal(Timecode.lignes({ nom: null, id: 0 })[2], '?');
   assert.equal(Timecode.lignes({ nom: 'a'.repeat(50), id: 7 })[2], 'a'.repeat(32) + ' [7]');
   assert.equal(Timecode.lignes({ nom: 'A\u0000B\nC\u001f', id: 3 })[2], 'ABC [3]');
   assert.equal(Timecode.lignes({ nom: Symbol('n'), id: 1 })[2], 'Symbol(n) [1]');
 });
 
-test('l id de la ligne 3 est affiche sans rembourrage, zero si invalide', () => {
+test('la ligne 3 affiche le nom seul en attendant un UID public valide', () => {
   assert.equal(Timecode.lignes({ nom: 'N', id: 12 })[2], 'N [12]');
   assert.equal(Timecode.lignes({ nom: 'N', id: 1234567 })[2], 'N [1234567]');
-  assert.equal(Timecode.lignes({ nom: 'N', id: Infinity })[2], 'N [0]');
-  assert.equal(Timecode.lignes({ nom: 'N', id: NaN })[2], 'N [0]');
+  for (const id of [undefined, null, '', '0', 0, -1, 1.5, '1.0', '01', '1e2', 'fivem:85', Infinity, NaN, 4294967296]) {
+    assert.equal(Timecode.lignes({ nom: 'N', id })[2], 'N');
+  }
+  assert.equal(Timecode.lignes({ nom: 'N', id: '4294967295' })[2], 'N [4294967295]');
 });
 
 test('entree nulle ou hostile : trois chaines, aucune exception', () => {
