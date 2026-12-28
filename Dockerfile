@@ -12,7 +12,7 @@
 # si le digest Debian ou la version FXServer change ; la CI la met seule en
 # cache. L'étape finale ajoute server-data, qui change à chaque commit : il
 # serait inutile, et très lent, de l'exporter dans le cache.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS base
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS base
 
 # Quelle version de FXServer télécharger :
 #   FX_CHANNEL = recommended (stable, conseillé) | latest
