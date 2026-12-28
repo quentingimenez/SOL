@@ -9,7 +9,7 @@
 #  vérifiés par `sha256sum -c` avant installation, comme les actions GitHub le
 #  sont par leur SHA de commit.
 # =============================================================================
-FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # pipefail pour que les téléchargements vérifiés ne masquent aucun échec.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
